@@ -788,15 +788,16 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             target_kind, target_id, idempotency_key=idempotency_key
         )
 
-    # Liveness: every call refreshes last-seen (and usage counts again).
+    # Liveness: every call refreshes last-seen (and usage counts again). The
+    # session's own timer sends the same PUT (mcp/checkins.py).
     @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
     def heartbeat_agent_run(
         run_id: RunId | None = None, usage: dict | None = None
     ) -> dict:
-        """Say you are still working on this session's run (omit run_id); call
-        it repeatedly. Optional usage is the work since your last report (keys:
-        docs/CLOSEOUT_RECIPE.md). Takes no idempotency key: report each usage
-        interval only once."""
+        """Report usage for this session's run (omit run_id); athena-mcp
+        checks the run in by itself. Optional usage is the work since your
+        last report (keys: docs/CLOSEOUT_RECIPE.md). Takes no idempotency key:
+        report each usage interval only once."""
         return client.heartbeat_agent_run(run_id, usage)
 
     # In the seat profiles (AD10, D32): a seat continues the run my_desk names

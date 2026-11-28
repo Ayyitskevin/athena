@@ -300,6 +300,12 @@ without paths is unchanged and reserves no files.
 
 ## 5. Check in, and show progress
 
+Over MCP the session checks in for you: `athena-mcp` reports its own run every
+`ATHENA_MCP_CHECKIN_SECONDS` (45), from your first write until the session ends,
+so a claim you hold while you work is not raised as silent. Call
+`heartbeat_agent_run` to report `usage`, or to check in at once. A REST client
+sends the PUT itself.
+
 MCP `heartbeat_agent_run(run_id?)` · REST `PUT /agent-runs/heartbeat`
 
 ```http

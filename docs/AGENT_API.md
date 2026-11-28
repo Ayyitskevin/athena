@@ -196,7 +196,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `clear_watch_preference` | `DELETE /watches/{target_kind}/{target_id}/preference` | destructive, idempotent | Delete YOUR preference for a watch, restoring target/default priority. |
 | `complete_run_control` | `POST /run-controls/{control_id}/complete` | idempotent | Complete a control addressed to your run: steer and … |
 | `decline_run_control` | `POST /run-controls/{control_id}/decline` | idempotent | Decline a control addressed to your run, with the reason the operator … |
-| `heartbeat_agent_run` | `PUT /agent-runs/heartbeat` | additive | Say you are still working on this session's run (omit run_id); call … |
+| `heartbeat_agent_run` | `PUT /agent-runs/heartbeat` | additive | Report usage for this session's run (omit run_id); athena-mcp … |
 | `link_mention` | `POST /{base}/{source_id}/link-mention` | additive | Rewrite the SOURCE document so its first unlinked mention of the target … |
 | `mark_notification_read` | `POST /notifications/read_all`<br>`POST /notifications/{notification_id}/read` | idempotent | Mark your notifications read, after handling them. Pass exactly one: |
 | `mark_notifications_read` | `POST /notifications/read_all` | additive | Mark ALL unread notifications in YOUR inbox as read, including rows not shown … |

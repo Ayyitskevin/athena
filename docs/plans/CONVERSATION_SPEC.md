@@ -3,7 +3,7 @@
 Date: 2026-11-28. Baseline: `d116910` (`main` after the consolidation, #499).
 Status: **specified; decisions accepted by the owner's delegation of
 2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5, Q7 (#500);
-Q2, Q3 (#501); Q6 (this change).**
+Q2, Q3 (#501); Q6 (#502); Q8 (this change).**
 Requirement IDs begin `Q`. Decision IDs continue the consolidation
 specification's, from D41.
 
@@ -215,10 +215,14 @@ on the operator's card, so the card flagged every agent that was simply
 working.
 
 **Q8.1** While an `athena-mcp` process has a run and has made a write under
-it, the process checks that run in on a timer. A check-in then means what the
-card says it means: the session that holds the claim is alive. A session that
-dies stops checking in and is flagged within the threshold, not at the
-lease's end. One setting turns it off.
+it, the process checks that run in on a timer
+(`ATHENA_MCP_CHECKIN_SECONDS`, 45). A check-in then means what the card says
+it means: the session that holds the claim is alive. A session that dies stops
+checking in and is flagged within the threshold, not at the lease's end. `0`
+turns it off. A session that only reads sends none, and neither does a
+person's: a check-in is an agent's, and the account is read once so no
+refusal is recorded against a person. A 401 or 403 ends the check-ins; any
+other failure is tried again at the next beat and never raised.
 
 *Done when* a claim held by a live session is not flagged in the acceptance
 run, and a test shows the check-ins stop with the process.

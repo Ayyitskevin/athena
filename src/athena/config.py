@@ -472,6 +472,16 @@ _DECLARED: tuple[Setting, ...] = (
         shown_default="*(unset: probe the token's scopes)*",
     ),
     Setting(
+        "ATHENA_MCP_CHECKIN_SECONDS",
+        45.0,
+        "How often `athena-mcp` checks its own run in, from its first write "
+        "until the process ends, so a live session's claim is not flagged as "
+        "silent. `0` sends none. Keep it under "
+        "`ATHENA_AGENT_RUN_STALE_SECONDS`.",
+        "client",
+        shown_default="`45`",
+    ),
+    Setting(
         "ATHENA_RUN_ID",
         None,
         "The run identity the MCP session tags its writes with.",
