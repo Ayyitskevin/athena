@@ -98,6 +98,14 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         CLOSED,
         "warning codes the packet builder emits (archived, ...)",
     ),
+    # --- an answer's next call (K2.1); on a comment since Q1.2 ------------------------
+    "core.next_call.NextCallOut.tool": (SERVER, "a fixed tool name"),
+    "core.next_call.NextCallOut.hint": (SERVER, "fixed guidance"),
+    "core.next_call.NextCallOut.arguments": (
+        OPAQUE,
+        "what the server already knows for the call: ids, a lease generation "
+        "and closed vocabulary, never a peer's text",
+    ),
     "aegis.work_context_api.IssueWorkContextBriefOut.warnings": (
         CLOSED,
         "warning codes the packet builder emits (archived, ...)",
