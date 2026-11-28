@@ -145,6 +145,29 @@ renders the empty issues list, board, projects, spaces, a space's pages,
 labels, tokens, filters, inbox and activity as a member and as a viewer, and
 the agents, webhooks, automation and sprints pages as an admin.
 
+A new instance is the same case for the whole product: the dashboard carries a
+**Start here** panel for an administrator (onboard an agent, create an issue,
+assign it) until an agent and an issue exist, each step ticking off as it is
+taken.
+
+## An ask is answered where it is listed
+
+A page that lists something asked of the operator carries the control that
+answers it, in the row: the pending approvals have their three decisions, and
+each open question has an answer box. The answer is a comment on the issue
+(that is what answers a question), posted through the issue's own comment
+route, which returns to the panel. A form names where it came from with a word
+from a closed set (`return_to=questions`), never with a path. A claim links to
+the steer form for its holder's run from the issue page and from its Mission
+Control row; on the run's page the controls come before everything else an
+operator can do there.
+
+## A secret shown once is the first panel
+
+A new agent's token and its MCP configuration are the first panel of the page
+that answers the form, with a heading, a body and a copy button each, and one
+line on what to do next. Never below panels that were on the page before.
+
 ## Information architecture
 
 Navigation follows the README's own operator loop. Don't invent a new one, and
@@ -188,7 +211,10 @@ that shows an agent, show these — the data already exists:
   examined". Not "input completeness unknown" or "considered candidates".
 - **Names, not row ids or identifiers.** A page names the account ("Created by
   Ann"), never its id, and words a machine's detail ("claimed until 15:38 UTC")
-  with the stored text in the element's title.
+  with the stored text in the element's title. A completion reads "completed
+  the claim" with its generation in the title, and a history line says its
+  verb in words ("asked for approval", "set parent"): `event_words` in
+  `web/render.py` is the one place that does it.
 
 ## Things that are load-bearing and easy to break
 

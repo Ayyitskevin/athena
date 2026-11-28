@@ -56,6 +56,7 @@ from athena.web.issue_html import (
 from athena.web import live
 from athena.web.render import (
     MAX_PREVIEW_CHARS,
+    event_words,
     render_issue_body,
 )
 from athena.web.router import get_templates
@@ -957,11 +958,9 @@ def issue_history_view(
                 "kind": "event",
                 "at": event["created_at"],
                 "actor_name": event["actor_name"],
-                "summary": (
-                    f"{event['verb']} {event['detail']}"
-                    if event["detail"]
-                    else event["verb"]
-                ),
+                # In words, not identifiers (Q6.5): "asked for approval",
+                # "set parent", a claim's expiry without its generation.
+                "summary": event_words(event),
                 "signal": None,
                 "source_label": f"activity #{event['id']}",
                 "action_href": (

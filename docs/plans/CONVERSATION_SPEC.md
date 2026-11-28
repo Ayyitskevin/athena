@@ -3,7 +3,7 @@
 Date: 2026-11-28. Baseline: `d116910` (`main` after the consolidation, #499).
 Status: **specified; decisions accepted by the owner's delegation of
 2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5, Q7 (#500);
-Q2, Q3 (this change).**
+Q2, Q3 (#501); Q6 (this change).**
 Requirement IDs begin `Q`. Decision IDs continue the consolidation
 specification's, from D41.
 
@@ -175,8 +175,9 @@ panel has an answer box. It posts a comment on the issue, which is what
 answers the question.
 
 **Q6.2 Steer from the claim.** The issue page of a claimed issue, and its
-Mission Control row, link to the steer form for the claim's run. On the run's
-page the controls come before the learning forms.
+Mission Control row, link to the steer form for the claim's run (on the issue
+page: the holder's newest tagged event on that issue). On the run's page the
+controls come before the learning forms.
 
 **Q6.3 An empty dashboard says where to start**: create an agent, create an
 issue, assign it.
@@ -186,7 +187,10 @@ two others.
 
 **Q6.5 Words for the last raw identifiers.** A claim's "lexical, root
 unknown" fence and a completion's generation hash read as words, as a claim
-does since K3.2. "Open claim" leads to the issue.
+does since K3.2, and a history line says its verb in words ("asked for
+approval", "set parent"). The Now queue's link on a claim row is named for
+where it goes ("Runs of this agent"); the issue is the row's subject, linked
+beside it.
 
 *Done when* the owner has before and after screenshots of each, and the page
 tests hold them.

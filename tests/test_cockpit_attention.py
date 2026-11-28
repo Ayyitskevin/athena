@@ -422,8 +422,10 @@ def test_the_dashboard_shows_the_rollup_to_admins_only(tmp_path):
         assert f"/aegis/issues/{urgent['id']}/history" in page.text
         assert "Held by Sol: missed its check-in" in page.text
         assert "owner Sol" in page.text
-        # The link says where it goes in the row's own word (K3.3).
-        assert ">Open claim</a>" in page.text
+        # The link says where it goes (K3.3, Q6.5): a claim's own link is its
+        # holder's runs in Mission Control; the issue is linked beside it.
+        assert ">Runs of this agent</a>" in page.text
+        assert ">Open claim</a>" not in page.text
         assert "owning surface" not in page.text
         assert "heartbeat_agent_run" not in page.text
         # And the nav now reaches the surfaces that had no link at all.

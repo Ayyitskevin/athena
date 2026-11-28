@@ -1000,6 +1000,14 @@ SIGNAL_WORDS: dict[str, str] = {
     "security_refusal": "Boundary refusal",
 }
 
+#: What a row's own link is called when "Open <kind>" would promise another
+#: page than it reaches (Q6.5): a claim's link is its holder's runs in Mission
+#: Control, and the issue is the row's subject, linked beside it.
+LINK_WORDS: dict[str, str] = {
+    "claim_needs_attention": "Runs of this agent",
+    "pending_approval": "Decide it",
+}
+
 #: Every reason ``fleet_work._item`` can give, in words.
 CLAIM_REASON_WORDS: dict[str, str] = {
     "issue_archived": "the issue was archived while claimed",
@@ -1132,6 +1140,7 @@ def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
                 "kind": SIGNAL_WORDS.get(signal, _words(signal)),
                 "subject": subject,
                 "headline": headline,
+                "link_label": LINK_WORDS.get(signal),
             }
         )
     return rows

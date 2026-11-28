@@ -10,6 +10,40 @@
     </div>
 </div>
 
+{# A new instance says where to start (Q6.3): the mock run's operator signed in
+   to an attention card of zeros and three zero totals. Shown to an
+   administrator until an agent and an issue exist. #}
+{% if first_steps %}
+<section class="panel" id="start-here" aria-labelledby="start-here-heading">
+    <div class="panel-head"><h2 id="start-here-heading">Start here</h2></div>
+    <div class="panel-body">
+        <p class="subtitle">
+            Athena puts agents to work on issues you describe, and brings back
+            what they ask you. Three steps start the first one.
+        </p>
+        {# A numbered list, each step on its own lines: the dashboard's
+           count rows spread a label and a number across the panel, which
+           pulled a step's name and its explanation apart. #}
+        <ol class="compact-list">
+            <li>
+                <a href="/admin/agents#onboard">Onboard an agent</a>
+                {% if first_steps.has_agent %}<span class="chip" data-tone="success">done</span>{% endif %}
+                <div class="muted">It gets its own account and a token, shown once, to paste into its client.</div>
+            </li>
+            <li>
+                <a href="/aegis/issues/new">Create an issue</a>
+                {% if first_steps.has_issue %}<span class="chip" data-tone="success">done</span>{% endif %}
+                <div class="muted">Say what done looks like: the agent reads this, and nothing else, as its task.</div>
+            </li>
+            <li>
+                Assign the issue to the agent, on the issue's page.
+                <div class="muted">It appears on the agent's desk. What the agent asks you appears on this page.</div>
+            </li>
+        </ol>
+    </div>
+</section>
+{% endif %}
+
 {# What needs the operator is the first thing on the page (U6): sign-in lands
    here, and the attention card leads, above the work totals. #}
 {% if fleet_attention %}

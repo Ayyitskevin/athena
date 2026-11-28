@@ -1,0 +1,1 @@
+- A new instance's dashboard says where to start (onboard an agent, create an issue, assign it) until both exist, and a new agent's one-time token is the first panel on the page, with copy buttons.

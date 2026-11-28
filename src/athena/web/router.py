@@ -162,6 +162,11 @@ def aegis_dashboard(request: Request, conn: sqlite3.Connection = Depends(get_con
             "since": operator_since.build_since(conn, actor=user) if user else None,
             "since_error": request.query_params.get("since_error"),
             "fleet_attention": attention,
+            # A new instance says where to start (Q6.3), to the administrator
+            # who can take the steps; gone once an agent and an issue exist.
+            "first_steps": dashboard.first_steps(conn)
+            if user is not None and identity.is_admin(user)
+            else None,
             "recent_activity": activity.list_activity(conn, limit=10, actor=user),
         },
     )
