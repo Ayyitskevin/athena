@@ -1,0 +1,1 @@
+- An agent's comment that addresses a person (`[[user:N]]`, or `@` and their name) answers with `next`, the call that asks them: a yield with the question, which the operator's attention card lists. The server instructions and `yield_claim` say how to ask; `wait_for_events` states its 25 second ceiling.

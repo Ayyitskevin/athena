@@ -18,10 +18,20 @@ trusts the resolved ids and owns the write + audit emission. The event targets t
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
-from athena.aegis import comments, issue_activity, issue_commands, issues
-from athena.core import access, budgets, db, identity, search, users
+from athena.aegis import comments, issue_activity, issue_commands, issues, leases
+from athena.core import (
+    access,
+    budgets,
+    db,
+    identity,
+    next_call,
+    notifications,
+    search,
+    users,
+)
 
 
 class CommentCommandError(Exception):
@@ -106,6 +116,71 @@ def create_comment(
             conn, actor_id=actor_id, issue_id=issue_id, body=body, commit=False
         )
         return comment
+
+
+#: ``@word`` at a word's start: how an agent that has not read the mention
+#: syntax addresses someone. It notifies nobody; ``[[user:N]]`` does.
+_AT_NAME = re.compile(r"(?<![\w@])@(\w{2,64})")
+#: How many distinct ``@word``s of one comment are looked up.
+_AT_NAMES_READ = 5
+ASK_HINT = (
+    "a comment is not an ask: it is on nobody's list of things asked, and "
+    "`@name` notifies nobody. To ask a person and wait for the answer, "
+)
+
+
+def ask_next(
+    conn: sqlite3.Connection, *, actor: dict, issue_id: int, body: str
+) -> dict | None:
+    """The ``next`` of an agent's comment that addresses a person (Q1.2), or
+    None. The comment was posted as written; this only tells an agent that
+    asked in a comment where an ask goes: a yield with the question, which the
+    operator's attention card lists and the ready lane waits on.
+
+    Addressing a person is ``[[user:N]]`` of an account that is not an agent,
+    or ``@`` and the first word of such an account's name. A person's own
+    comment, and an agent's that addresses no person, name nothing. The call
+    is the yield when the agent holds the issue, the claim when it does not:
+    only a holder can yield. Fixed words and ids only, never the comment's."""
+    if not actor.get("is_agent"):
+        return None
+    me = int(actor["id"])
+    addressed = any(
+        conn.execute(
+            "SELECT 1 FROM users WHERE id = ? AND is_agent = 0 AND id != ?",
+            (user_id, me),
+        ).fetchone()
+        for user_id in notifications.parse_mentions(body)
+    )
+    if not addressed:
+        words = list(dict.fromkeys(m.group(1) for m in _AT_NAME.finditer(body)))
+        addressed = any(
+            conn.execute(
+                "SELECT 1 FROM users WHERE is_agent = 0 AND id != ? "
+                "AND (lower(name) = lower(?) "
+                "OR substr(lower(name), 1, length(?) + 1) = lower(?) || ' ') LIMIT 1",
+                (me, word, word, word),
+            ).fetchone()
+            for word in words[:_AT_NAMES_READ]
+        )
+    if not addressed:
+        return None
+    lease = leases.get_lease(conn, issue_id)
+    if lease is not None and lease["active"] and int(lease["holder_id"]) == me:
+        return next_call.call(
+            "yield_claim",
+            ASK_HINT + "yield this claim with reason needs_input and the "
+            "question as blocking_question",
+            issue_id=issue_id,
+            generation=lease["generation"],
+            reason="needs_input",
+        )
+    return next_call.call(
+        "claim_issue",
+        ASK_HINT + "claim the issue, then yield_claim with reason needs_input "
+        "and the question as blocking_question",
+        issue_id=issue_id,
+    )
 
 
 def edit_comment(

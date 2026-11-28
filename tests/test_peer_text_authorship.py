@@ -98,6 +98,14 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         CLOSED,
         "warning codes the packet builder emits (archived, ...)",
     ),
+    # --- an answer's next call (K2.1); on a comment since Q1.2 ------------------------
+    "core.next_call.NextCallOut.tool": (SERVER, "a fixed tool name"),
+    "core.next_call.NextCallOut.hint": (SERVER, "fixed guidance"),
+    "core.next_call.NextCallOut.arguments": (
+        OPAQUE,
+        "what the server already knows for the call: ids, a lease generation "
+        "and closed vocabulary, never a peer's text",
+    ),
     "aegis.work_context_api.IssueWorkContextBriefOut.warnings": (
         CLOSED,
         "warning codes the packet builder emits (archived, ...)",
@@ -304,22 +312,16 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     "desk:.work.ready.schema": (ID, "the lane's contract version"),
     "desk:.work.ready.observed_at": (TIME, "server clock"),
     "desk:.work.ready.meaning": (SERVER, "fixed lane text"),
-    "desk:.work.ready.items[].open_handoff.handoff_token": (ID, "the handoff's token"),
-    "desk:.work.ready.items[].open_handoff.reason": (
-        CLOSED,
-        "needs_input, blocked or capacity",
-    ),
-    "desk:.work.ready.items[].open_handoff.yielded_by": (
-        NAME,
-        "the yielding actor's display name; the handoff's own read names its id",
-    ),
-    "desk:.work.ready.items[].open_handoff.yielded_at": (TIME, "server clock"),
+    # The offered handoff carries its blocking question (Q5.1), so the object
+    # is marked with its yielder like every other handoff read; only the
+    # server's own `next` beneath it is classified here.
     "desk:.work.ready.items[].open_handoff.next.tool": (SERVER, "fixed tool name"),
     "desk:.work.ready.items[].open_handoff.next.hint": (SERVER, "fixed guidance"),
     "desk:.work.ready.items[].open_handoff.next.arguments.handoff_token": (
         ID,
         "the handoff's token",
     ),
+    "desk:.work.sub_issues_done.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.items[].kind": (CLOSED, "question or approval"),
     "desk:.work.waiting_on_operator.items[].action_kind": (

@@ -488,6 +488,63 @@ def unclaimed_delegations(
     }
 
 
+#: How many finished parents the desk names; the lane's total says the rest.
+SUB_ISSUES_DONE_LIMIT = 5
+SUB_ISSUES_DONE_MEANING = (
+    "open issues you created or are assigned whose every sub-issue is done "
+    "(archived ones aside). Nothing closes an issue for you: check each against "
+    "what it asked for, then close it or say what is missing"
+)
+
+
+def sub_issues_done(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    owner_id: int,
+    limit: int = SUB_ISSUES_DONE_LIMIT,
+) -> dict:
+    """Open issues ``owner_id`` created or is assigned that have a sub-issue and
+    none still open (Q4.1): work that is finished underneath and waits only on
+    its owner to close it. The accounts are the ones the ``children_done``
+    notice goes to; this is the standing form of that notice, so a reader that
+    never opened its inbox still sees it.
+
+    Reads the stored ``status_closed`` verdict, as the notice does. Archived
+    sub-issues do not count either way. Visibility is the actor's, for the
+    count and the rows. A row says nothing about the sub-issues but that fact:
+    not how many there are, which a reader of the parent may not all see.
+    Read-only."""
+    vis_sql, vis_params = _visibility_clause(conn, actor)
+    base = (
+        "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
+        "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
+        "AND (i.created_by = ? OR i.assignee_id = ?) "
+        "AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = i.id "
+        "AND c.archived_at IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = i.id "
+        f"AND c.archived_at IS NULL AND c.status_closed = 0){vis_sql}"
+    )
+    params = [owner_id, owner_id, *vis_params]
+    total = int(conn.execute(f"SELECT COUNT(*) AS n {base}", params).fetchone()["n"])
+    rows = conn.execute(
+        "SELECT i.id AS issue_id, i.title, i.project_id, i.project_seq, "
+        f"p.key AS project_key {base} ORDER BY i.id LIMIT ?",
+        [*params, limit],
+    ).fetchall()
+    items = []
+    for row in rows:
+        ref = _issue_ref(row)
+        items.append({"issue": {k: ref[k] for k in ("id", "key", "title")}})
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "clipped": total > len(items),
+        "meaning": SUB_ISSUES_DONE_MEANING,
+    }
+
+
 def build_progress(
     conn: sqlite3.Connection,
     *,

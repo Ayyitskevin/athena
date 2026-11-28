@@ -326,3 +326,13 @@ reason = """
 Only an agent account has a notebook; the command refuses anyone else. The
 operator reads agents' notebooks in the cockpit as ordinary pages.
 """
+
+[[row]]
+kind = "by-design"
+api = ["aegis.comment_commands.ask_next"]
+reason = """
+It answers only an agent's comment (Q1.2 of docs/plans/CONVERSATION_SPEC.md):
+the call that asks a person, when the agent asked in a comment. An agent
+comments over the REST API and MCP. The cockpit's comment form is a person's,
+and a person's comment names nothing.
+"""

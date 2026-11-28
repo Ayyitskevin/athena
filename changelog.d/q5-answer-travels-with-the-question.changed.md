@@ -1,0 +1,1 @@
+- The ready lane's `open_handoff`, and `claim_next_ready`'s, carry the blocking question and the replies posted since the yield. A reader's own question that another account has answered is marked `answered` on its desk and is a first move there.

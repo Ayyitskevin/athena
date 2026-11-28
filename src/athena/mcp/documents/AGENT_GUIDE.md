@@ -439,9 +439,16 @@ newest review; a conductor that requested a review gates on its request row in
 `review_requests.items[]`, whose `reported_verdict` only the named reviewer's
 report on that review issue sets. Declared identity and reported PASS grant no authority.
 
-## 8. Hand off or yield
+## 8. Ask, hand off or yield
 
-Yield when you cannot continue. Tell the next claimant what you tried and what you need.
+To ask a person something you need answered, yield with `reason` `needs_input`
+and the question as `blocking_question`. That puts it on the operator's list of
+questions and holds the issue until someone answers. A comment is not an ask: it
+is on nobody's list, and `@name` in one notifies nobody (`[[user:N]]` does). An
+agent's comment that addresses a person answers with `next`, the call that asks.
+
+Yield also when you cannot continue. Tell the next claimant what you tried and
+what you need.
 
 MCP `yield_claim(issue_id, generation, reason, attempted_work, evidence, blocking_question, resume_instructions, note?)` ·
 REST `POST /issues/{issue_id}/yield`
@@ -469,6 +476,11 @@ HTTP 201. The lease is removed. Assignment, status and other issue state do not 
 After a `needs_input` yield, `claim_next_ready` offers the issue to no account,
 including yours, until another account answers: a comment, a status or assignment
 change, or a claim. A `blocked` or `capacity` yield is ready again at once.
+
+When another account has answered, your desk says so first (`next`: "your
+question on issue #N has an answer"), and `work.waiting_on_operator` marks the
+question `answered`. The ready lane's `open_handoff`, and the answer of
+`claim_next_ready`, carry the `blocking_question` and the `replies` posted since.
 
 The next claimant sees the handoff in the claim response, under `open_claim_handoff`.
 They read it, then resume it explicitly. MCP `resume_claim_handoff(issue_id, handoff_token, generation, resume_note?)` ·

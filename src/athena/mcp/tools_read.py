@@ -585,14 +585,14 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         limit: EventLimit = 50,
     ) -> dict:
         """Events you may read after `after`, ascending, in place of a sleep
-        loop: it holds up to `wait` seconds (0 answers at once) until one
-        lands. project_id or mine=true (issues you are assigned, delegated or
-        created) narrows what answers. Returns {events, next_after, has_more,
-        wait: {outcome, ...}}; outcome is event, timeout (next_after is your
-        cursor) or capacity (back off, then wait again). It first records a
-        lapsed lease you answer for as one `lease_lapsed` event. A filtered
-        read can omit events, so its next_after cannot justify advancing the
-        desk cursor."""
+        loop: it holds up to `wait` seconds (25 at most; 0 answers at once)
+        until one lands. project_id or mine=true (issues you are assigned,
+        delegated or created) narrows what answers. Returns {events,
+        next_after, has_more, wait: {outcome, ...}}; outcome is event, timeout
+        (next_after is your cursor) or capacity (back off, then wait again).
+        It first records a lapsed lease you answer for as one `lease_lapsed`
+        event. A filtered read can omit events, so its next_after cannot
+        justify advancing the desk cursor."""
         return client.wait_for_events(
             after=after,
             wait=wait,

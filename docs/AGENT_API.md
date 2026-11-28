@@ -171,7 +171,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `unlink_issues` | `DELETE /issues/{issue_id}/links/{relation}/{target_id}` | idempotent | Remove a dependency from this issue: the same relation used to add it … |
 | `update_issue` | `PATCH /issues/{issue_id}` | idempotent | Update an issue; send only the fields to change. status is one of its … |
 | `update_sprint` | `PATCH /sprints/{sprint_id}` | destructive, idempotent | Update a sprint's name, goal, or dates without changing its state. |
-| `yield_claim` | `POST /issues/{issue_id}/yield` | idempotent | Release your active claim with a handoff for whoever resumes it: what … |
+| `yield_claim` | `POST /issues/{issue_id}/yield` | idempotent | Ask a person (reason needs_input: blocking_question goes on the … |
 
 ## Mentor write tools — scope: `docs:write`
 
