@@ -103,7 +103,9 @@
             Actions an agent asked to take and cannot take without your decision.
             Approving opens the gate for exactly one retry by that agent against that
             target — it does not perform the action, and the retry re-checks
-            everything. Rejecting tells the agent to stop rather than wait.
+            everything. Rejecting is final for that action on that target: the
+            agent is told to stop. To say "not yet", write what it should do
+            first and send the request back: it reads your note and may ask again.
         </p>
         <div class="agent-checkin-table-region"
              role="region"
@@ -156,9 +158,10 @@
                         <form method="post" action="/admin/approvals/{{ approval.id }}/decision" class="agent-budget-form">
                             {% include "partials/csrf.html" %}
                             <label class="visually-hidden" for="approval-note-{{ approval.id }}">Note</label>
-                            <input id="approval-note-{{ approval.id }}" type="text" name="note" placeholder="note (optional)">
+                            <input id="approval-note-{{ approval.id }}" type="text" name="note" placeholder="note (what to do first, to send back)">
                             <button type="submit" name="decision" value="approve" class="button">Approve</button>
-                            <button type="submit" name="decision" value="reject" class="button danger">Reject</button>
+                            <button type="submit" name="decision" value="send_back" class="button secondary" title="Not yet: the agent reads your note and may ask again">Send back</button>
+                            <button type="submit" name="decision" value="reject" class="button danger" title="Final for this action on this target: the agent is told to stop">Reject</button>
                         </form>
                     </td>
                 </tr>

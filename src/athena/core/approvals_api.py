@@ -14,7 +14,7 @@ import sqlite3
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from athena.core.request_models import RequestBody
 from athena.core import approval_commands, approvals, users
@@ -55,6 +55,14 @@ class ApprovalOut(BaseModel):
     decision_note: str | None = None
     consumed_at: str | None = None
     created_at: str
+    ask_again: bool = Field(
+        default=False,
+        description=(
+            "true on a request that was sent back: rejected, with a note, and "
+            "the requester may ask again once it has read the note "
+            "(consumed_at records that)"
+        ),
+    )
 
 
 #: The states a decision produces, accepted as the decision itself (AD13,
@@ -64,7 +72,13 @@ _DECISION_ALIASES = {"approved": "approve", "rejected": "reject"}
 
 
 class ApprovalDecision(RequestBody):
-    decision: Literal["approve", "reject"]
+    decision: Literal["approve", "reject", "send_back"] = Field(
+        description=(
+            "approve; reject, which is permanent for this exact intent; or "
+            'send_back, "not yet": needs a note, and the requester may ask '
+            "again after doing what it says"
+        )
+    )
     note: str | None = None
 
     @field_validator("decision", mode="before")

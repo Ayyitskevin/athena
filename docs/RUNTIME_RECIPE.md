@@ -201,9 +201,11 @@ run's lineage page):
 
 Then watch what Athena does and does not do. It **records the ask**. It does not
 signal the agent's process, pause it, or inject anything into its context —
-Athena has no channel to do that and does not pretend otherwise. The agent sees
-the control the next time it looks (`my_desk()` or `list_run_controls()`), and
-answers with `acknowledge_run_control` and then `complete_run_control`.
+Athena has no channel to do that and does not pretend otherwise. The agent is
+told on the next answer Athena gives its run (`_asked`, naming the control and
+the call that reads it), sees it on `my_desk()` and `list_run_controls()`, and
+cannot complete its claim before acknowledging. It answers with
+`acknowledge_run_control` and then `complete_run_control`.
 
 If it never looks, the control **expires**. It reads as expired, never as obeyed.
 That distinction is the honest core of the whole feature: an operator who cannot

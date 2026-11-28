@@ -235,6 +235,29 @@ def count_open(conn: sqlite3.Connection, *, now_stamp: str) -> int:
     return int(row["n"])
 
 
+def unread_for_run(
+    conn: sqlite3.Connection, *, agent_id: int, run_id: str, now_stamp: str
+) -> tuple[dict | None, int]:
+    """The oldest control addressed to this run that its agent has not
+    acknowledged, as ``{id, kind}``, and how many such controls there are
+    (Q2.1 of docs/plans/CONVERSATION_SPEC.md).
+
+    "Not acknowledged" is the derived ``requested`` state: unsettled, unexpired
+    and with no acknowledgement, the same predicate the list reads use. A run
+    has at most one live control of each kind, so the count is small and exact.
+    One read on the agent's open-controls index; it runs on every request an
+    agent tags with a run, so it reads ids and kinds only, never a payload."""
+    clause = _state_clause(STATE_REQUESTED, "?")
+    rows = conn.execute(
+        "SELECT c.id, c.kind FROM run_controls c "
+        f"WHERE c.agent_id = ? AND c.run_id = ? AND {clause} ORDER BY c.id LIMIT ?",
+        (agent_id, run_id, now_stamp, len(CONTROL_KINDS) + 1),
+    ).fetchall()
+    if not rows:
+        return None, 0
+    return {"id": int(rows[0]["id"]), "kind": rows[0]["kind"]}, len(rows)
+
+
 def state_counts_by_agent(
     conn: sqlite3.Connection, *, now_stamp: str
 ) -> dict[int, dict[str, int]]:

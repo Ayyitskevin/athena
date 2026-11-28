@@ -284,6 +284,11 @@ def agents_admin(
         notice = "Approved: the requester may retry that action once."
     elif decided == "reject":
         notice = "Rejected: the requester is told to stop rather than wait."
+    elif decided == "send_back":
+        notice = (
+            "Sent back: the requester reads your note on its next attempt and "
+            "may ask again after it."
+        )
     elif gate_changed:
         notice = _outcome(*_OUTCOMES["gate_changed"], name)
     context = _agents_context(conn, user, notice=notice, error=error)

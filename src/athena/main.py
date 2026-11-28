@@ -878,14 +878,31 @@ def create_app(
 
     # A rejection is an ANSWER, not a delay: 409 rather than 202, so an agent stops
     # retrying instead of waiting for a decision that already arrived.
+    #
+    # A request the operator sent back is answered the same way, once, under its
+    # own code (Q3): the agent does what the note asks and makes the call again.
+    # That delivery is recorded here, on a freed connection as an ask is, and
+    # the 409 is marked non-final so the same Idempotency-Key runs again
+    # instead of replaying "sent back" for ever. If recording fails the answer
+    # still goes out, and the next attempt delivers it again.
     def _approval_rejected(request: Request, exc: Exception) -> JSONResponse:
         if not isinstance(exc, approvals.ApprovalRejected):
             raise exc
+        if exc.request.sent_back:
+            mark_response_non_final(request)
+            try:
+                conn = db.connect(request.app.state.db_path)
+                try:
+                    approval_commands.deliver_sent_back(conn, exc.request)
+                finally:
+                    conn.close()
+            except Exception:  # noqa: BLE001 — the 409 must go out regardless
+                _logger.exception("could not record a sent-back approval as read")
         return JSONResponse(
             status_code=409,
             content={
                 "detail": str(exc),
-                "code": approvals.APPROVAL_REJECTED_CODE,
+                "code": exc.code,
                 "approval": exc.request.public(),
             },
         )

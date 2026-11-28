@@ -2,8 +2,8 @@
 
 Date: 2026-11-28. Baseline: `d116910` (`main` after the consolidation, #499).
 Status: **specified; decisions accepted by the owner's delegation of
-2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5 and the
-agent half of Q7 (this change).**
+2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5, Q7 (#500);
+Q2, Q3 (this change).**
 Requirement IDs begin `Q`. Decision IDs continue the consolidation
 specification's, from D41.
 
@@ -106,7 +106,9 @@ authenticated answer to that run carries the response header
 client turns it into `_asked` on the answer, with `next`: the
 `acknowledge_run_control` call that returns the operator's text. The text
 itself never travels in a header. A request that names no run, or another
-run, carries nothing.
+run, carries nothing. The header says what is true when the answer is sent:
+the acknowledgement's own answer does not carry it, and a parked
+`wait_for_events` looks again as it wakes.
 
 **Q2.2 A claim is not completed over an unread control.** `complete_claim` by
 the holder is refused `run_control_unanswered` while a control for the
@@ -133,7 +135,8 @@ request. The 409 is not an Idempotency-Key's receipt, so a retry under the
 same key runs again. A plain rejection stays permanent and its page says so.
 
 **Q3.3 The operator's page has the third button**, beside Approve and Reject,
-wherever a request is decided.
+wherever a request is decided: the agents page and the command palette. The
+decision is recorded as its own event, `approval_sent_back`.
 
 *Done when* the acceptance run's agent, sent back with a note, does what the
 note says and gets a new request the operator approves.

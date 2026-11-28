@@ -36,6 +36,18 @@ composition root, not a transport, so the check does not follow it.
 """
 
 [[row]]
+kind = "elsewhere"
+cockpit = ["core.approval_commands.deliver_sent_back"]
+reason = """
+Both transports record that a sent-back request's note reached its requester
+(Q3 of docs/plans/CONVERSATION_SPEC.md). The cockpit calls it when an undo
+refuses with a sent-back ApprovalRejected; REST reaches it through main.py's
+_approval_rejected exception handler, which answers the 409, and through
+claim_close_commands when a close_status is sent back. As for open_request
+above, main.py is the composition root and the check does not follow it.
+"""
+
+[[row]]
 kind = "pair"
 cockpit = ["aegis.issue_commands.attach_label_by_name"]
 api = ["aegis.issue_commands.attach_label", "core.label_commands.create_label"]

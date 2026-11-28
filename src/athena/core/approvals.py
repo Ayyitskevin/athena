@@ -46,6 +46,7 @@ ACTION_KINDS: frozenset[str] = frozenset({ACTION_ISSUE_CLOSE, ACTION_DISPATCH_RE
 VERB_REQUESTED = "approval_requested"
 VERB_APPROVED = "approval_approved"
 VERB_REJECTED = "approval_rejected"
+VERB_SENT_BACK = "approval_sent_back"
 VERB_CONSUMED = "approval_consumed"
 VERB_POLICY_SET = "approval_policy_set"
 VERB_POLICY_CLEARED = "approval_policy_cleared"
@@ -54,6 +55,9 @@ VERB_POLICY_CLEARED = "approval_policy_cleared"
 # it instead of parsing prose.
 APPROVAL_REQUIRED_CODE = "approval_required"
 APPROVAL_REJECTED_CODE = "approval_rejected"
+# "Not yet": the operator sent the request back with a note (Q3). An answer the
+# agent acts on and then asks again, where a rejection is one it stops at.
+APPROVAL_SENT_BACK_CODE = "approval_sent_back"
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,13 @@ class ApprovalRequest:
     decision_note: str | None
     consumed_at: str | None
     created_at: str
+    #: A rejection that was sent back (0097): the intent may be asked again
+    #: once this answer has been delivered to its requester.
+    ask_again: bool = False
+
+    @property
+    def sent_back(self) -> bool:
+        return self.state == "rejected" and self.ask_again
 
     def public(self) -> dict:
         return {
@@ -87,6 +98,7 @@ class ApprovalRequest:
             "decision_note": self.decision_note,
             "consumed_at": self.consumed_at,
             "created_at": self.created_at,
+            "ask_again": self.ask_again,
         }
 
 
@@ -114,14 +126,33 @@ class ApprovalRequired(Exception):
 class ApprovalRejected(Exception):
     """The operator explicitly rejected this exact ask. Distinct from
     :class:`ApprovalRequired` so an agent can stop retrying instead of waiting: a
-    rejection is an answer, not a delay."""
+    rejection is an answer, not a delay.
+
+    A request that was sent back (``request.sent_back``) raises this too, once:
+    the answer is the operator's note, and the transport says
+    ``approval_sent_back``, do what it asks and make the call again. The
+    transport records that delivery (``approval_commands.deliver_sent_back``),
+    after which :func:`require` asks afresh."""
 
     def __init__(self, request: ApprovalRequest) -> None:
-        super().__init__(
-            f"{request.action_kind} was rejected by the operator"
-            + (f": {request.decision_note}" if request.decision_note else "")
-        )
+        note = f": {request.decision_note}" if request.decision_note else ""
+        if request.sent_back:
+            message = (
+                f"{request.action_kind} was sent back by the operator{note}. Do "
+                "what the note asks, then make this call again: it asks for "
+                "approval afresh"
+            )
+        else:
+            message = f"{request.action_kind} was rejected by the operator{note}"
+        super().__init__(message)
         self.request = request
+
+    @property
+    def code(self) -> str:
+        """The code every transport answers with."""
+        if self.request.sent_back:
+            return APPROVAL_SENT_BACK_CODE
+        return APPROVAL_REJECTED_CODE
 
 
 def _row(row: sqlite3.Row) -> ApprovalRequest:
@@ -138,6 +169,7 @@ def _row(row: sqlite3.Row) -> ApprovalRequest:
         decision_note=row["decision_note"],
         consumed_at=row["consumed_at"],
         created_at=row["created_at"],
+        ask_again=bool(row["ask_again"]),
     )
 
 
@@ -233,6 +265,8 @@ def require(
     * an approved, unconsumed request is **spent** here and the write proceeds;
     * an explicit rejection raises :class:`ApprovalRejected` — an answer, so the
       agent should stop rather than wait;
+    * a request that was sent back raises it once, until that answer has been
+      delivered (``consumed_at``); after that the intent is asked afresh;
     * anything else raises :class:`ApprovalRequired`.
     """
     if actor is None:
@@ -272,7 +306,9 @@ def require(
         target_id=target_id,
     )
     if live is None and rejected is not None:
-        raise ApprovalRejected(rejected)
+        delivered = rejected.sent_back and rejected.consumed_at is not None
+        if not delivered:
+            raise ApprovalRejected(rejected)
     raise ApprovalRequired(
         actor_id=actor["id"],
         action_kind=action_kind,

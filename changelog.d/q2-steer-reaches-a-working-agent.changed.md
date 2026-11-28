@@ -1,0 +1,1 @@
+- A run control reaches an agent that is working: every answer to a request tagged with the control's run carries `X-Athena-Asked` (and `_asked` over MCP, with the call that reads it) until the agent acknowledges, and `complete_claim` under that run is refused `run_control_unanswered` until then. The lease is kept.

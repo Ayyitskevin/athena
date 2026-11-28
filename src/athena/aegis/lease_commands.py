@@ -54,6 +54,8 @@ from athena.core import (
     notifications,
     packet_time,
     reported_usage,
+    run_context,
+    run_controls,
 )
 
 ClaimYieldReason = Literal["needs_input", "blocked", "capacity"]
@@ -63,6 +65,8 @@ CLAIM_YIELD_REASONS = frozenset({"needs_input", "blocked", "capacity"})
 # then claim). Kind stays "conflict"; the code travels on the error.
 CLAIM_HELD_CODE = "claim_held"
 CLAIM_REQUIRED_CODE = "claim_required"
+# The operator sent the completing run a control its agent has not read (Q2.2).
+RUN_CONTROL_UNANSWERED_CODE = "run_control_unanswered"
 # The two fence refusals (C6): a declared path overlaps another active lease's
 # fence, or the two fences cannot be compared at all. Kind stays "conflict";
 # the body's ``fence`` object says which path, on what basis, and against whom.
@@ -701,6 +705,38 @@ def _count_renewal(
 COMPLETION_NEXT = "complete_claim released the lease only; issue status is unchanged"
 #: The verdicts that say the work is not done (W4).
 HELD_VERDICTS = ("HOLD", "BLOCKED")
+
+
+def _refuse_over_unread_control(conn: sqlite3.Connection, actor: dict) -> None:
+    """Refuse a completion while the operator's control for the completing run
+    is unread (Q2.2 of docs/plans/CONVERSATION_SPEC.md).
+
+    In the mock run a steer was sent while an agent worked, and the agent
+    completed its claim nine seconds later without having seen it. A control is
+    a request and stays one: this does not make the agent obey it. It makes
+    "done" wait until the agent has acknowledged, which is reading it. Only an
+    active possession owes this, as with the open handoff above: the lease is
+    kept, one acknowledgement clears the refusal, and a lapsed row is cleared
+    as before. A person, and a request that names no run, owe nothing."""
+    run_id = run_context.get_run_id()
+    if run_id is None or not actor.get("is_agent"):
+        return
+    unread, total = run_controls.unread_for_run(
+        conn,
+        agent_id=int(actor["id"]),
+        run_id=run_id,
+        now_stamp=run_controls.stamp(clock.now()),
+    )
+    if unread is None:
+        return
+    raise IssueCommandError(
+        "conflict",
+        f"the operator sent this run a {unread['kind'].replace('_', ' ')} "
+        f"(run control #{unread['id']}) you have not acknowledged: acknowledge "
+        "and read it before completing this claim. The lease is kept",
+        code=RUN_CONTROL_UNANSWERED_CODE,
+        extra={"run_control": unread, "total": total},
+    )
 
 
 def _completion_next(report: dict | None, issue_id: int) -> dict:
@@ -1558,6 +1594,8 @@ def complete_claim(
                 "conflict",
                 "resume the open claim handoff before completing this possession",
             )
+        if mine and not lapsed:
+            _refuse_over_unread_control(conn, actor)
         if submission is not None:
             review_commands.prepare_submission(
                 conn, issue=issue, actor=actor, submission=submission

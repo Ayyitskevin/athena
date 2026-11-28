@@ -16,12 +16,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from athena.core import run_control_commands, run_controls
 from athena.core.deps import get_conn
-from athena.core.identity import current_actor
+from athena.core.identity import current_actor, note_asked
 from athena.core.packet_time import Timestamp
 from athena.core.refusals import Refusal
 
@@ -236,6 +236,7 @@ def show(
 
 @router.post("/{control_id}/acknowledge", response_model=RunControlOut)
 def acknowledge(
+    request: Request,
     control_id: ControlId,
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
@@ -244,15 +245,19 @@ def acknowledge(
 
     Idempotent: re-acknowledging returns current state without a new event."""
     try:
-        return run_control_commands.acknowledge_control(
+        read = run_control_commands.acknowledge_control(
             conn, actor=actor, control_id=control_id
         )
     except run_control_commands.RunControlCommandError as exc:
         raise _refuse(exc) from exc
+    # This answer is the reading: it must not say the control still waits.
+    note_asked(request, conn, actor)
+    return read
 
 
 @router.post("/{control_id}/decline", response_model=RunControlOut)
 def decline(
+    request: Request,
     payload: RunControlDeclineIn,
     control_id: ControlId,
     actor: dict = Depends(current_actor),
@@ -260,15 +265,18 @@ def decline(
 ) -> dict:
     """Record the bound agent's refusal, with the reason the operator will read."""
     try:
-        return run_control_commands.decline_control(
+        declined = run_control_commands.decline_control(
             conn, actor=actor, control_id=control_id, reason=payload.reason
         )
     except run_control_commands.RunControlCommandError as exc:
         raise _refuse(exc) from exc
+    note_asked(request, conn, actor)
+    return declined
 
 
 @router.post("/{control_id}/complete", response_model=RunControlOut)
 def complete(
+    request: Request,
     payload: RunControlCompleteIn,
     control_id: ControlId,
     actor: dict = Depends(current_actor),
@@ -280,7 +288,7 @@ def complete(
     an operating-system effect. Fresh-context completions carry the bounded
     structured handoff; the others a bounded summary."""
     try:
-        return run_control_commands.complete_control(
+        completed = run_control_commands.complete_control(
             conn,
             actor=actor,
             control_id=control_id,
@@ -289,3 +297,5 @@ def complete(
         )
     except run_control_commands.RunControlCommandError as exc:
         raise _refuse(exc) from exc
+    note_asked(request, conn, actor)
+    return completed

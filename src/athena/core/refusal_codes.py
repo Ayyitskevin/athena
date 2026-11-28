@@ -294,6 +294,22 @@ _ENTRIES: tuple[RefusalCode, ...] = (
         ),
     ),
     RefusalCode(
+        code="run_control_unanswered",
+        statuses=(409,),
+        meaning=(
+            "The operator sent the run that is completing this claim a control "
+            "(`run_control`: its id and kind) you have not acknowledged. The "
+            "lease is kept; nothing was released."
+        ),
+        next=NextCall(
+            tool="acknowledge_run_control",
+            hint=(
+                "control_id=run_control.id: it answers the operator's text. "
+                "Read it, then complete again or act on it first"
+            ),
+        ),
+    ),
+    RefusalCode(
         code="lease_generation_required",
         statuses=(428,),
         meaning=(
@@ -405,6 +421,16 @@ _ENTRIES: tuple[RefusalCode, ...] = (
         meaning=(
             "The operator rejected this gated action (the note is in the body); "
             "do not retry it."
+        ),
+    ),
+    RefusalCode(
+        code="approval_sent_back",
+        statuses=(409,),
+        meaning=(
+            "Not yet: the operator sent this gated action back with a note "
+            "(`approval.decision_note`). Nothing was applied. Do what the note "
+            "asks, then make the same call again: it asks for approval afresh. "
+            "Answered once; the next attempt is that new ask."
         ),
     ),
     RefusalCode(

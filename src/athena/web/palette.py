@@ -249,7 +249,13 @@ def palette_actions(
             conn, state="pending", limit=PENDING_APPROVALS_LIMIT
         )
         for req in pending:
-            for decision, verb in (("approve", "Approve"), ("reject", "Reject")):
+            for decision, verb in (
+                ("approve", "Approve"),
+                ("send_back", "Send back"),
+                ("reject", "Reject"),
+            ):
+                # "Not yet" is its note: what to do before asking again (Q3).
+                needs_note = decision == "send_back"
                 actions.append(
                     {
                         "id": f"{decision}-{req.id}",
@@ -260,8 +266,10 @@ def palette_actions(
                             {
                                 "name": "note",
                                 "type": "text",
-                                "label": "Note (optional)",
-                                "required": False,
+                                "label": "What to do first"
+                                if needs_note
+                                else "Note (optional)",
+                                "required": needs_note,
                             },
                         ],
                     }

@@ -446,6 +446,21 @@ def _declared_parked_ms(scope) -> float:
 RUN_HEADER = b"x-athena-run"
 PARENT_RUN_HEADER = b"x-athena-parent-run"
 FORK_FROM_EVENT_HEADER = b"x-athena-fork-from-event"
+# The one header it writes (Q2.1): a run control waits for this request's run.
+ASKED_HEADER = b"x-athena-asked"
+
+
+def _declared_asked(scope) -> bytes | None:
+    """What authentication left for this answer's ``X-Athena-Asked``, or None.
+
+    Read from ``scope["state"]`` like a declared park. The value is built in
+    ``core/identity.py`` from an id, a closed kind and a count; anything that
+    is not plain printable ASCII is dropped, never sent."""
+    state = scope.get("state")
+    value = state.get("asked") if isinstance(state, dict) else None
+    if not isinstance(value, str) or not value.isascii() or not value.isprintable():
+        return None
+    return value.encode("ascii")
 
 
 class RunContextMiddleware:
@@ -456,7 +471,10 @@ class RunContextMiddleware:
     as the endpoint, so the contextvar it sets reliably propagates into the handler
     (including sync handlers run in the threadpool, which copy the current context) —
     the propagation that BaseHTTPMiddleware does not guarantee. Tokens are reset in
-    a finally so run metadata never outlives its request."""
+    a finally so run metadata never outlives its request.
+
+    It also writes one response header, ``X-Athena-Asked``, when the route's
+    authentication found a run control waiting for this request's run (Q2.1)."""
 
     def __init__(self, app):
         self.app = app
@@ -492,8 +510,17 @@ class RunContextMiddleware:
         header_token = run_context.set_client_run_header(run_raw)
         parent_token = run_context.set_parent_run_id(parent_raw)
         forked_from_token = run_context.set_forked_from_event_id(forked_from_raw)
+
+        async def send_with_asked(message):
+            if message["type"] == "http.response.start":
+                asked = _declared_asked(scope)
+                if asked is not None:
+                    headers = [*message.get("headers", ()), (ASKED_HEADER, asked)]
+                    message = {**message, "headers": headers}
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_with_asked)
         finally:
             run_context.reset_forked_from_event_id(forked_from_token)
             run_context.reset_parent_run_id(parent_token)

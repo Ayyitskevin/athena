@@ -5,7 +5,7 @@ Athena). It assumes the `athena` MCP server is configured; see
 [`docs/RUNTIME_RECIPE.md`](../docs/RUNTIME_RECIPE.md) for that part.
 
 The loop is deliberately small: **look at your desk, take one thing, do it, say
-what you learned, put it down, and answer anything the operator asked you.** That
+what you learned, answer anything the operator asked you, and put it down.** That
 is the whole contract between an operator and an agent in Athena. Everything else
 is detail.
 
@@ -122,24 +122,14 @@ Write it for that reader. "Fixed the thing" helps nobody. "The stale steps were
 in the release checklist's section 3; section 4 looks stale but is load-bearing
 for the tag flow — leave it" is a real handoff.
 
-## 6. Put it down
+## 6. Answer the operator
 
-```
-complete_claim(issue_id=<id>, generation="<the lease generation you were given>")
-```
-
-Releasing the claim does not un-attribute your work; the trail keeps every row
-under your name. It just says you are no longer holding the lease, so the issue
-is free for the operator or the next agent.
-
-If you could not finish, use `yield_claim` instead and say why. Yielding is a
-legitimate, recorded outcome. Holding a lease you are not working is not.
-
-## 7. Answer the operator
-
-Check `my_desk()` again, or `list_run_controls()`. If the operator sent you a
-**run control** while you worked — a steer, a cancel request, or a request for a
-fresh-context handoff — answer it:
+Do this before you put the work down. If the operator sent your run a **run
+control** while you worked — a steer, a cancel request, or a request for a
+fresh-context handoff — every answer Athena gives you carries `_asked` until you
+acknowledge it, and `complete_claim` is refused `run_control_unanswered` until
+then: you cannot say you are done over something the operator sent that you
+have not read. Check `my_desk()` again, or `list_run_controls()`, and answer it:
 
 - `acknowledge_run_control(control_id=...)` — "I have seen this." Send it as soon
   as you notice, before you act on it.
@@ -152,6 +142,19 @@ Athena cannot interrupt your process. It can only record that the operator asked
 and whether you answered. An unanswered control expires and is shown to the
 operator as expired — never as obeyed. **Your answer is the only thing that makes
 the difference between the two.**
+
+## 7. Put it down
+
+```
+complete_claim(issue_id=<id>, generation="<the lease generation you were given>")
+```
+
+Releasing the claim does not un-attribute your work; the trail keeps every row
+under your name. It just says you are no longer holding the lease, so the issue
+is free for the operator or the next agent.
+
+If you could not finish, use `yield_claim` instead and say why. Yielding is a
+legitimate, recorded outcome. Holding a lease you are not working is not.
 
 ## 8. Report
 

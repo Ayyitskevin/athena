@@ -17,7 +17,7 @@ import re
 
 import httpx
 
-from athena.core import packet_time, refusal_codes
+from athena.core import next_call, packet_time, refusal_codes
 from athena.core.coordination_roots import RootError, parse_selector
 
 
@@ -101,6 +101,33 @@ class AthenaError(RuntimeError):
 _RUN_HEADERS = ("X-Athena-Run", "X-Athena-Parent-Run", "X-Athena-Fork-From-Event")
 # The 202 a gated write answers with (core/approvals.py names the same code).
 _APPROVAL_REQUIRED = "approval_required"
+# The header an answer carries while a run control waits for this session's
+# run (core/identity.py writes it), and the only shape of it this client reads.
+_ASKED_HEADER = "X-Athena-Asked"
+_ASKED = re.compile(r"run_control=(\d+); kind=([a-z_]+); total=(\d+)")
+ASKED_HINT = (
+    "the operator sent this run a {kind}. Acknowledging returns its text: read "
+    "it before you continue or complete"
+)
+
+
+def asked_of(headers: Any) -> dict | None:
+    """``_asked`` for an answer, or None (Q2.1): the run control that waits
+    for this session's run, how many there are, and the call that reads it.
+    A header in any other shape is ignored, never guessed at."""
+    match = _ASKED.fullmatch(headers.get(_ASKED_HEADER) or "")
+    if match is None:
+        return None
+    control_id, kind, total = int(match[1]), match[2], int(match[3])
+    return {
+        "run_control": {"id": control_id, "kind": kind},
+        "total": total,
+        "next": next_call.call(
+            "acknowledge_run_control",
+            ASKED_HINT.format(kind=kind.replace("_", " ")),
+            control_id=control_id,
+        ),
+    }
 
 
 class AthenaClient:
@@ -208,6 +235,11 @@ class AthenaClient:
         etag = response.headers.get("ETag")
         if isinstance(result, dict) and etag is not None:
             result["_etag"] = etag
+        asked = asked_of(response.headers)
+        if isinstance(result, dict) and asked is not None:
+            # A steer, a cancel or a fresh-context request waits for this run:
+            # said on whatever answer the agent reads next, not only its desk.
+            result["_asked"] = asked
         if (
             isinstance(result, dict)
             and response.headers.get("Idempotent-Replay") == "true"
