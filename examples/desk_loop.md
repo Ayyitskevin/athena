@@ -26,7 +26,11 @@ and what has changed since you last looked. Start here every session — do not
 reconstruct it from separate `list_my_delegated_work` / `list_run_controls` /
 `list_notifications` calls.
 
-Read the `identity` lane first. It tells you your scopes, your budget, and which
+The desk opens with `next`: at most five first moves, each a tool call with the
+arguments the desk already knows. Something the operator asked you comes before
+anything you could start.
+
+Read the `identity` lane too. It tells you your scopes, your budget, and which
 actions are gated behind an operator's approval. **Discover your limits by
 looking, not by hitting them.**
 
@@ -39,8 +43,8 @@ answer, not a problem to route around: do not go find work you were not given.
 shows it. Every write you make is tagged with it, which is what makes your work
 replayable as a unit and distinguishable from another agent's. A run id the
 operator chose for you is set as `ATHENA_RUN_ID` in your MCP config before the
-session starts: this prompt's `seat+knowledge` profile cannot switch runs
-mid-session (the full profile's `begin_run(run_id=...)` can).
+session starts. To continue work an earlier session of yours began, call
+`begin_run(run_id=...)` with the desk's `identity.last_run`.
 
 Call `heartbeat_agent_run()` now and again as you work: it reports on your
 session's run, so pass no `run_id` (one that is not your session's run is
@@ -88,7 +92,14 @@ Two rules:
 
 If a write is refused with `approval_required`, that is not an error to retry
 around — the operator has gated that action for you deliberately. Athena has
-already recorded your ask. Say so in your report and move on.
+already recorded your ask, and the refusal's `next` names the wait that answers
+when the operator decides. Say so in your report and move on.
+
+**If you need an answer from a person before you can go on, ask.** Asking is
+`yield_claim` with `reason="needs_input"` and your question as
+`blocking_question`: it puts the question on the operator's list and holds the
+issue until someone answers. A comment is not an ask, and `@name` in one
+notifies nobody.
 
 ## 5. Record what you learned
 

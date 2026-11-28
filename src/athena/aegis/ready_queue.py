@@ -47,7 +47,7 @@ import sqlite3
 
 from athena.aegis import claim_handoffs, dependencies, issues, leases, statuses
 from athena.aegis.issue_commands import AUTOMATION_ACTOR_EMAIL
-from athena.core import access, clock, db, identity, next_call
+from athena.core import access, authorship, clock, db, identity, next_call
 from athena.core.ids import MAX_SQLITE_INTEGER
 
 SCHEMA = "athena.ready_queue.v1"
@@ -557,18 +557,7 @@ def _ready_lane(
                 "previous_lease": lapsed.get(issue_id),
                 "open_handoff": None
                 if handoff is None
-                else {
-                    "handoff_token": handoff["handoff_token"],
-                    "reason": handoff["reason"],
-                    "yielded_by": handoff["yielded"]["actor_name"],
-                    "yielded_at": handoff["yielded"]["created_at"],
-                    "next": next_call.call(
-                        "resume_claim_handoff",
-                        "after claiming, with the generation the claim answers",
-                        issue_id=issue_id,
-                        handoff_token=handoff["handoff_token"],
-                    ),
-                },
+                else _offered_handoff(handoff, issue_id),
             }
         )
     return {
@@ -583,6 +572,32 @@ def _ready_lane(
         ),
         "meaning": READY_MEANING,
     }
+
+
+def _offered_handoff(handoff: dict, issue_id: int) -> dict:
+    """An open handoff as the ready lane and the pickup offer it (Q5.1): who
+    yielded and why, the blocking question, and what other accounts have said
+    on the issue since, so whoever claims reads the answer with the question
+    and not only a token to go and resume. The question and each reply are
+    another account's words: ``authored_by`` names whose."""
+    offered = {
+        "handoff_token": handoff["handoff_token"],
+        "reason": handoff["reason"],
+        "yielded_by": handoff["yielded"]["actor_name"],
+        "yielded_at": handoff["yielded"]["created_at"],
+        "blocking_question": handoff["blocking_question"],
+        authorship.KEY: handoff[authorship.KEY],
+        "next": next_call.call(
+            "resume_claim_handoff",
+            "after claiming, with the generation the claim answers",
+            issue_id=issue_id,
+            handoff_token=handoff["handoff_token"],
+        ),
+    }
+    if "replies" in handoff:
+        offered["replies"] = handoff["replies"]
+        offered["replies_total"] = handoff["replies_total"]
+    return offered
 
 
 def build_not_offered(

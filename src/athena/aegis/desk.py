@@ -390,6 +390,10 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             "waiting_on_operator": run_state.waiting_on_operator(
                 conn, actor=actor, now=lease_now, not_offered=not_offered
             ),
+            # Finished underneath, waiting on you to close (Q4.1).
+            "sub_issues_done": work_progress.sub_issues_done(
+                conn, actor=actor, owner_id=user_id
+            ),
             "waiting_on": {
                 "items": waiting_on["items"],
                 "total": waiting_on["visible_total"],
@@ -480,9 +484,11 @@ NEXT_RENEW_WITHIN_SECONDS = 600
 def next_moves(desk: dict, *, now: datetime) -> list[dict]:
     """At most :data:`NEXT_LIMIT` first moves, each ``{why, tool, arguments}``,
     ordered by the fixed rule docs/DESK.md states (AD4): a kill request, an
-    unanswered run control, a handoff to resume, an own lease expiring within
-    ten minutes or already lapsed, a question asked of you, a review request,
-    then the first ready issue. An empty desk names wait_for_events.
+    unanswered run control, a handoff to resume, your own question that has an
+    answer (Q5.2), an own lease expiring within ten minutes or already lapsed,
+    a question asked of you, a review request, an issue of yours whose every
+    sub-issue is done (Q4.1), then the first ready issue. An empty desk names
+    wait_for_events.
 
     Advice from a snapshot, never a reservation: each call makes its own
     checks. ``why`` holds fixed words, ids and closed vocabulary only, never a
@@ -531,6 +537,16 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 "generation": None if lease is None else lease["generation"],
             },
         )
+    for item in work["waiting_on_operator"]["items"]:
+        # Your own question, answered by another account since (Q5.2): it waits
+        # on you now. The work context holds the handoff with the reply and the
+        # tag a claim needs.
+        if item["kind"] == "question" and item.get("answered"):
+            add(
+                f"your question on issue #{item['issue']['id']} has an answer",
+                "get_issue_work_context",
+                {"issue_id": item["issue"]["id"]},
+            )
     for lease in work["leases"]["items"]:
         # The desk's own clock read: the answer's expires_in_seconds is stamped
         # later, from this same instant.
@@ -561,6 +577,13 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 "get_issue_work_context",
                 {"issue_id": request["review_issue_id"]},
             )
+    for item in work["sub_issues_done"]["items"]:
+        add(
+            f"every sub-issue of issue #{item['issue']['id']} is done; check it "
+            "and close it",
+            "get_issue_work_context",
+            {"issue_id": item["issue"]["id"]},
+        )
     if work["ready"]["items"]:
         add("an issue you could claim now", "claim_next_ready", {})
     if not moves:
@@ -585,6 +608,7 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     issue_refs.extend(item["issue"] for item in waiting["items"] if "issue" in item)
     issue_refs.extend(item["issue"] for item in waiting["not_offered"]["items"])
     issue_refs.extend(item["issue"] for item in work["waiting_on"]["items"])
+    issue_refs.extend(item["issue"] for item in work["sub_issues_done"]["items"])
     asked_of_me = desk["asks"]["questions"]["items"]
     issue_refs.extend(item["issue"] for item in asked_of_me)
     for overlap in office_lane["fence_overlaps"]:

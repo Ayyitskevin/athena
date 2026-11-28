@@ -334,8 +334,10 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         note: ClaimYieldNote | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
-        """Release your active claim with a handoff for whoever resumes it: what
-        you attempted, evidence, the blocking question and how to resume. Never
+        """Ask a person (reason needs_input: blocking_question goes on the
+        operator's list; the issue waits for an answer) or hand work back:
+        release your claim with a handoff for whoever resumes it (what you
+        attempted, evidence, the question, how to resume). Never
         include secrets: evidence holding a recognized credential is refused.
         Assignment, contributors, status and dependencies stay; a yield never
         claims completion."""

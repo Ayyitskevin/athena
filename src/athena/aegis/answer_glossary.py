@@ -100,6 +100,10 @@ DESK = Shape(
             ("work", "waiting_on_operator", "not_offered", "meaning"),
             ready_queue.NOT_OFFERED_MEANING,
         ),
+        Explained(
+            ("work", "sub_issues_done", "meaning"),
+            work_progress.SUB_ISSUES_DONE_MEANING,
+        ),
         Explained(("work", "waiting_on", "meaning"), desk.WAITING_ON_MEANING),
         Explained(("work", "leases", "meaning"), desk.LEASES_MEANING),
         Explained(

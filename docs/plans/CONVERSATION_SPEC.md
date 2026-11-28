@@ -1,0 +1,298 @@
+# Athena, in conversation: every ask reaches the one it is for
+
+Date: 2026-11-28. Baseline: `d116910` (`main` after the consolidation, #499).
+Status: **specified; decisions accepted by the owner's delegation of
+2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5 and the
+agent half of Q7 (this change).**
+Requirement IDs begin `Q`. Decision IDs continue the consolidation
+specification's, from D41.
+
+## Why this specification
+
+The consolidation made Athena faster to change and finished its two front
+doors. This program comes from using it. A mock run on `d116910` put a fresh
+instance in front of one operator in a browser and three agents that had never
+seen Athena (a conductor and two seats), each with nothing but the MCP server:
+107 tool calls over a small repository, six issues and one outcome.
+
+The work itself went well. The conductor sliced the outcome in 11 calls with
+no prompting. The path fence held two seats off one file: the second was
+refused `fence_overlap`, waited on the first's issue and claimed 15 seconds
+after it was released. A gated close reached the dashboard and the approval
+flowed back. Every refusal was corrected in one retry.
+
+What failed was the conversation. Four times one side said something to the
+other and it did not arrive, or arrived where nobody was looking:
+
+1. An agent asked the operator a question as a comment ("@Kevin ... I will not
+   start until you answer"). The attention card showed nothing asked.
+2. The operator steered a run. The agent completed its claim 9 seconds later
+   without seeing the steer, and read it 140 seconds after it was sent, only
+   because a rejection note told it to look.
+3. The operator rejected a close with "do this first, then ask again". The
+   agent did it and asked again three times. Each attempt was answered with
+   the old rejection, and no new request was made. The operator closed the
+   issue by hand.
+4. Every sub-issue of the outcome was done. The outcome stayed open, and the
+   conductor's desk said only "an issue you could claim now".
+
+Each of the four has a working mechanism in Athena already. None needs a new
+route, tool or table: the ask has to show up where the other side is already
+looking.
+
+## Principles
+
+1. **An ask shows up where its reader already looks.** For an agent that is
+   the answer to its next call and the desk. For the operator it is the
+   attention card and the page that lists the thing.
+2. **Whoever asks in a way that will not arrive is told so, with the call that
+   will.** Nothing is dropped silently.
+3. **No new route, tool or table.** One column and one response header are
+   added, both named under Compatibility.
+4. **Every item is measured on the mock run before and after**, by fresh
+   agents that have read nothing but the server.
+
+## Measured on the baseline
+
+| measure | value |
+|---|---|
+| tool calls in the mock run | 107, by three agents |
+| a question to the operator, asked the way a fresh agent asked it | a comment; 0 on the attention card |
+| a steer sent while the agent worked | read after 140 s; the claim completed 9 s after it was sent |
+| asks possible after "not yet, do this first" | 0; three retries answered with the old rejection |
+| an outcome with every sub-issue done | stays open; no surface offers it |
+| where the answer to a blocking question is, at pickup | the full work context only |
+| calls refused for a limit or a shape | 8 of 107: `ref` on a tool that takes `issue_id` (4), `wait` over 25 (2), the report's `verdict` and `findings` (2) |
+| operator steps to answer a listed question | leave the panel, open the issue, comment |
+| operator steps to steer a claim | Mission Control, the run's lineage, below two other forms |
+
+## Requirements
+
+### Q1. A question reaches the operator
+
+The path exists: yield the claim with `reason=needs_input` and a
+`blocking_question`. It puts the question on the attention card, holds the
+issue out of the ready lane until someone answers, and hands the answer to
+whoever resumes. A fresh agent did not find it, because nothing it reads
+names it as the way to ask.
+
+**Q1.1 The server instructions say how to ask.** One paragraph: to ask a
+person something you need answered, claim the issue and yield it with the
+question; a comment informs, and reaches nobody's list of things asked.
+`yield_claim`'s description opens with asking.
+
+**Q1.2 A comment that asks is told so.** When an agent's comment addresses a
+person, the comment is posted as before and its answer carries `next`: the
+`yield_claim` call when the agent holds the issue, the `claim_issue` call when
+it does not, with a hint saying a comment is not an ask. Addressing a person
+is `[[user:N]]` of an account that is not an agent, or `@` and the first word
+of such an account's name: the fresh agent wrote `@Kevin`, which is not a
+mention and notifies nobody. An agent's comment that addresses no person, and
+any person's comment, answer as before.
+
+*Done when* a fresh agent with a question it must have answered puts it on the
+attention card in the acceptance run, and a test holds the `next` of a
+mentioning comment in both cases.
+
+### Q2. A steer reaches a working agent
+
+A run control is read today only by an agent that opens its desk or lists its
+controls. An agent in the middle of a task does neither.
+
+**Q2.1 A control addressed to your run rides on your next answer.** While a
+run control for the request's own run is unacknowledged and unexpired, every
+authenticated answer to that run carries the response header
+`X-Athena-Asked` (the control's id, its kind and how many there are). The MCP
+client turns it into `_asked` on the answer, with `next`: the
+`acknowledge_run_control` call that returns the operator's text. The text
+itself never travels in a header. A request that names no run, or another
+run, carries nothing.
+
+**Q2.2 A claim is not completed over an unread control.** `complete_claim` by
+the holder is refused `run_control_unanswered` while a control for the
+completing run is unacknowledged, with `next` naming the acknowledgement. The
+lease is kept. This is the rule an open claim handoff already has in the same
+place. Clearing a lapsed row, and an administrator's release, are unchanged.
+
+*Done when* the acceptance run's agent reads a steer sent mid-task before its
+claim is complete, with no hint from any other channel.
+
+### Q3. "Not yet" is an answer an operator can give
+
+A rejection is permanent for that exact intent, by design: an agent must be
+able to stop. The operator had no way to say "not yet".
+
+**Q3.1 A third decision: send back.** `send_back` needs a note. The request
+is settled as rejected and marked `ask_again`.
+
+**Q3.2 It is delivered once, then the intent can be asked again.** The
+requester's next attempt at the gated write is refused 409
+`approval_sent_back` with the note, and that delivery is recorded. The attempt
+after it is an ordinary ask: 202 `approval_required` and a new pending
+request. The 409 is not an Idempotency-Key's receipt, so a retry under the
+same key runs again. A plain rejection stays permanent and its page says so.
+
+**Q3.3 The operator's page has the third button**, beside Approve and Reject,
+wherever a request is decided.
+
+*Done when* the acceptance run's agent, sent back with a note, does what the
+note says and gets a new request the operator approves.
+
+### Q4. A finished outcome is offered for closing
+
+**Q4.1 The desk names it.** An open issue the reader created or is assigned,
+with at least one sub-issue and every sub-issue done, is a desk `next` move:
+"every sub-issue of issue #N is done; check it and close it", naming
+`get_issue_work_context`. It ranks after a review request and before "an
+issue you could claim now". The operator's side already has it: the
+notification "finished the last open sub-issue".
+
+*Done when* the acceptance run's conductor closes its outcome without being
+told to look.
+
+### Q5. The answer travels with the question
+
+**Q5.1 Pickup carries the question and its replies.** The ready lane's
+`open_handoff`, and the pickup answer's, carry `blocking_question`, `replies`
+and `replies_total`, in the shape an open handoff has everywhere else. They
+gave only a token and a pointer.
+
+**Q5.2 The desk says a question was answered.** A reader's own open question
+that another account has answered since is marked `answered` in
+`waiting_on_operator` and is a desk `next` move: "your question on issue #N
+has an answer". It waits on the reader now, not on the operator.
+
+*Done when* a seat that asked reads the answer in the answer to its pickup,
+in the acceptance run and in a test.
+
+### Q6. The operator's pages, where the hand already is
+
+**Q6.1 Answer a question where it is listed.** Each row of the questions
+panel has an answer box. It posts a comment on the issue, which is what
+answers the question.
+
+**Q6.2 Steer from the claim.** The issue page of a claimed issue, and its
+Mission Control row, link to the steer form for the claim's run. On the run's
+page the controls come before the learning forms.
+
+**Q6.3 An empty dashboard says where to start**: create an agent, create an
+issue, assign it.
+
+**Q6.4 A new token is shown at the top of the page, in a panel**, not below
+two others.
+
+**Q6.5 Words for the last raw identifiers.** A claim's "lexical, root
+unknown" fence and a completion's generation hash read as words, as a claim
+does since K3.2. "Open claim" leads to the issue.
+
+*Done when* the owner has before and after screenshots of each, and the page
+tests hold them.
+
+### Q7. Limits a tool states before it refuses
+
+Eight of the 107 calls were refused for a limit or a shape. Reading each one
+left two things to change.
+
+**Q7.1** `wait_for_events` states its 25 second ceiling in its description.
+The schema carried it; two calls asked for 60.
+**Q7.2** `examples/desk_loop.md` is the loop as it is now.
+
+*Done when* no call in the acceptance run asks to wait longer than 25
+seconds.
+
+### Q8. A session checks in for itself
+
+No agent in the mock run sent a check-in, and nothing told one to. After
+`ATHENA_AGENT_RUN_STALE_SECONDS` (90) each claim read "missed its check-in"
+on the operator's card, so the card flagged every agent that was simply
+working.
+
+**Q8.1** While an `athena-mcp` process has a run and has made a write under
+it, the process checks that run in on a timer. A check-in then means what the
+card says it means: the session that holds the claim is alive. A session that
+dies stops checking in and is flagged within the threshold, not at the
+lease's end. One setting turns it off.
+
+*Done when* a claim held by a live session is not flagged in the acceptance
+run, and a test shows the check-ins stop with the process.
+
+## Considered and not done
+
+- **A new "ask" tool.** `yield_claim` already is one; a second way to ask
+  would be a second thing to keep true.
+- **Counting an agent's mention as asked of the operator.** The attention
+  number is decisions that wait. An inbox row says something happened. Q1.2
+  moves the ask to the path that waits.
+- **Showing run-control events to the addressed agent in the event feed.**
+  It is a change to who may read what, and Q2.1 delivers the control without
+  one.
+- **A wait that ignores the waiter's own events.** A wait drains from a
+  cursor; an agent that advances the cursor does not see them twice.
+- **`ref` on every tool that takes an issue.** Four calls passed `ref` to a
+  tool that takes `issue_id`. Each agent had just read the issue by `ref` and
+  held its id; the refusal named `issue_id` and the next call sent it. Taking
+  `ref` everywhere adds to every listing an agent reads, to save a call that
+  is already corrected in one.
+- **Restating the report's vocabulary.** Two calls sent `verdict: "met"` and
+  a list for `findings`. The listing states both ("One of PASS,
+  PASS-WITH-NOTES, HOLD, or BLOCKED"; "Counts keyed P1, P2, P3"), and each
+  refusal was corrected in one call.
+- **A hint on an empty `list_fleet_seats`.** A list answer has four keys.
+
+## Compatibility
+
+- Q1.2 adds `next` to the answer of an agent's comment that mentions a person.
+- Q2.1 adds the response header `X-Athena-Asked`, and `_asked` on MCP answers.
+- Q2.2 refuses a completion that was accepted: 409 `run_control_unanswered`.
+- Q3 adds the decision `send_back`, the refusal `approval_sent_back`, the
+  field `ask_again` on an approval, and the column
+  `approval_requests.ask_again` (a forward migration).
+- Q4.1 and Q5.2 add desk `next` moves; Q5.2 adds `answered` to a reader's own
+  question.
+- Q5.1 adds three fields to the ready lane's and the pickup's `open_handoff`.
+- Q8.1 makes `athena-mcp` send check-ins without being called.
+
+Not changed: routes, tools, tables, visibility (hidden reads as missing), a
+plain rejection (permanent), coverage floors.
+
+## Decisions
+
+Accepted by delegation, each reversible:
+
+- **D41.** Asking stays one path (yield with a question). A comment that
+  looks like an ask is answered with that path, not treated as one.
+- **D42.** A control is delivered on answers to its own run only, by a
+  header, never in the feed.
+- **D43.** An unacknowledged control refuses the completion of its run's
+  claim. To reverse: remove the check; Q2.1 still tells.
+- **D44.** "Send back" is a rejection that may be asked again after one
+  delivery; a plain rejection keeps its meaning.
+- **D45.** A finished outcome is offered to whoever owns it, on the desk.
+  Nothing closes an issue by itself.
+- **D46.** A session's own process checks its run in. To reverse: the
+  setting.
+
+## Delivery
+
+One pull request per group, merged when hosted CI is green and the local
+product gate passes on its head:
+
+1. this specification with Q1, Q4, Q5, Q7 (the agent's side, no schema);
+2. Q2 and Q3 (the header, the refusal, the migration, the third button);
+3. Q6 (the operator's pages);
+4. Q8.
+
+Then the mock run again, with fresh agents, as the acceptance test.
+
+## Scorecard
+
+| measure | baseline | target | now |
+|---|---|---|---|
+| a fresh agent's question on the attention card | 0 of 1 | every one | |
+| steer sent mid-task, read before the claim completes | no (140 s, after) | yes | |
+| asks possible after "not yet" | 0 | 1 | |
+| finished outcome offered for closing | no | yes | |
+| the answer to a question, at pickup | work context only | in the pickup answer | |
+| waits refused for asking over the ceiling | 2 | 0 | |
+| operator steps to answer a listed question | 3 | 1 | |
+| working claims flagged "missed its check-in" | every one after 90 s | none while the session lives | |

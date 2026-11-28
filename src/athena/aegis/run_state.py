@@ -312,6 +312,7 @@ def open_questions(
     now: datetime | None = None,
     limit: int = LANE_LIMIT,
     with_answers: bool = False,
+    any_answerer: bool = False,
 ) -> dict:
     """Open blocking questions — yielded claims nobody has resumed — oldest first,
     on issues this actor can see. ``asked_by`` narrows to one asker (a desk).
@@ -327,7 +328,12 @@ def open_questions(
     claim answers nothing here, and a ``blocked`` yield is never marked: its
     question is about the work, not a reply the agent awaits. An answered
     question is still open (only a resume closes it), but it waits on the agent,
-    not on the operator. Off by default, so the desk's answer is unchanged.
+    not on the operator. Off by default.
+
+    ``any_answerer`` (with ``with_answers``) is the asker's own view (Q5.2): any
+    other account's answer counts, an agent's included, which is the rule that
+    puts the issue back in the ready lane. The asker reads ``answered`` to know
+    its question waits on it now.
 
     ``answerable_by`` is the other side of a desk (AD5, D30): questions asked by
     someone else on issues that account created, delegated or is assigned to,
@@ -388,7 +394,7 @@ def open_questions(
             issue_ref="h.issue_id",
             after_ref=restated,
             settler_ref="ye.actor_id",
-            humans_only=True,
+            humans_only=not any_answerer,
         )
         answered = f"(h.reason = 'needs_input' AND {reply})"
         counted = conn.execute(
@@ -475,7 +481,17 @@ def waiting_on_operator(
     so the rule is not asked again."""
     current = _now(now)
     me = int(actor["id"])
-    questions = open_questions(conn, actor=actor, asked_by=me, now=current, limit=limit)
+    # Each of the reader's own questions says whether another account has
+    # answered it since (Q5.2): it then waits on the reader, not the operator.
+    questions = open_questions(
+        conn,
+        actor=actor,
+        asked_by=me,
+        now=current,
+        limit=limit,
+        with_answers=True,
+        any_answerer=True,
+    )
     approval_total = int(
         conn.execute(
             "SELECT COUNT(*) AS n FROM approval_requests "
