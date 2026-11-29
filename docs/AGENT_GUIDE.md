@@ -405,7 +405,9 @@ completion is refused 409 `run_control_unanswered` with `run_control: {id,
 kind}`, and the lease is kept: `acknowledge_run_control(control_id)` answers the
 operator's text, then complete again or act on it first. You are told before
 that, too: every answer to your run carries `_asked` (the header
-`X-Athena-Asked` over REST) while a control is unread. See
+`X-Athena-Asked` over REST) while a control is unread, and a
+`wait_for_events` that would have said `timeout` says `asked`: when you wait
+in a loop, a wait whose outcome is `asked` has something for you to read. See
 [RUN_CONTROLS.md](RUN_CONTROLS.md).
 
 Each result has `state` of `met`, `not_met`, `not_assessed` or `inconclusive`. The

@@ -39,7 +39,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
-from athena.core import access, activity, event_wait, feed_observers
+from athena.core import access, activity, event_wait, feed_observers, run_context
 from athena.core.deps import get_conn
 from athena.core.identity import current_actor, note_asked
 from athena.core.ids import MAX_SQLITE_INTEGER
@@ -86,9 +86,12 @@ class WaitOut(BaseModel):
     # What a parked request did: how long it was asked to wait, how long it did, and
     # why it came back. `event` — a visible batch landed; `timeout` — nothing visible
     # landed in time, the batch is empty and next_after is the cursor you sent;
-    # `capacity` — every parking place was taken, so this is the immediate answer
-    # (elapsed 0): back off before asking to wait again. `disconnected` is recorded
-    # for completeness; nobody reads it.
+    # `asked` — the same empty batch, and a run control waits for the request's
+    # own run (the answer's X-Athena-Asked names it): one that arrived while the
+    # request was parked ends the wait at once; `capacity` — every parking place
+    # was taken, so this is the immediate answer (elapsed 0): back off before
+    # asking to wait again. `disconnected` is recorded for completeness; nobody
+    # reads it.
     requested_seconds: int
     elapsed_seconds: float
     outcome: event_wait.WaitOutcome
@@ -202,24 +205,38 @@ async def events(
     if wait <= 0:
         rows = await read_batch()
     else:
+
+        async def asked() -> bool:
+            await asyncio.to_thread(note_asked, request, conn, actor)
+            return _asked(request)
+
+        # A run control that arrives for this request's run while it is parked
+        # ends the wait (recovery R2.3). One that was already waiting when the
+        # request arrived does not: the wait parks as asked for, so a caller
+        # that keeps waiting without reading it is not answered in a spin.
         rows, outcome, elapsed = await event_wait.wait_for_events(
             read_batch,
             timeout=wait,
             slots=event_wait.SLOTS,
             interval=event_wait.EVENT_WAIT_POLL_SECONDS,
             is_disconnected=request.is_disconnected,
+            asked=asked if _may_be_asked(actor) and not _asked(request) else None,
         )
-        waited = {
-            "requested_seconds": wait,
-            "elapsed_seconds": round(elapsed, 3),
-            "outcome": outcome,
-        }
         # Tell the slow-request timer how long this request parked on purpose, so
         # a wait is not reported as a slow read (middleware.SlowRequestLogMiddleware).
         request.state.parked_ms = elapsed * 1000.0
         # A control sent while this request was parked rides on this answer
         # (Q2.1): authentication looked before the wait began.
         await asyncio.to_thread(note_asked, request, conn, actor)
+        if outcome == "timeout" and _asked(request):
+            # Nothing landed in the feed, and something is asked of the caller:
+            # "timeout" alone would read as nothing at all.
+            outcome = "asked"
+        waited = {
+            "requested_seconds": wait,
+            "elapsed_seconds": round(elapsed, 3),
+            "outcome": outcome,
+        }
     has_more = len(rows) > limit
     batch = rows[:limit]
     # Advance the cursor to the last delivered event; if nothing was delivered the
@@ -231,6 +248,19 @@ async def events(
     if waited is not None:
         feed["wait"] = waited
     return feed
+
+
+def _asked(request: Request) -> bool:
+    """Whether a run control waits for this request's run, as authentication or
+    the last ``note_asked`` left it."""
+    return getattr(request.state, "asked", None) is not None
+
+
+def _may_be_asked(actor: dict) -> bool:
+    """Whether a control could arrive for this request at all: controls are
+    addressed to an agent's run, so a person, or a request that names no run,
+    is never looked up while it is parked."""
+    return bool(actor.get("is_agent")) and run_context.get_run_id() is not None
 
 
 #: The facts a caller gets only when it may read the issue they belong to: the

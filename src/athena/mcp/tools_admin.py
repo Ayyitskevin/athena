@@ -505,7 +505,8 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
     ) -> dict:
         """Record that you read a control addressed to your run: a receipt
         only; answer it with decline_run_control or complete_run_control.
-        Refused once it is settled or expired."""
+        Refused once it is settled or expired; acknowledged in time, it can
+        be answered after."""
         return client.acknowledge_run_control(
             control_id, idempotency_key=idempotency_key
         )

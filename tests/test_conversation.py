@@ -871,7 +871,12 @@ def test_a_control_sent_during_a_parked_wait_rides_on_that_answer(tmp_path):
         finally:
             sender.join()
         assert waited.status_code == 200, waited.text
-        assert waited.json()["wait"]["outcome"] == "timeout"
+        # It said "timeout" here until the recovery acceptance run, where a seat
+        # looping on waits read that word five times beside a steer and never
+        # opened it (R2.4): the control ends the wait and is its outcome.
+        assert waited.json()["wait"]["outcome"] == "asked"
+        assert waited.json()["wait"]["elapsed_seconds"] < 1.9
+        assert waited.json()["events"] == []
         assert waited.headers[ASKED].startswith("run_control=")
 
 

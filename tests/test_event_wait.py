@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from mcp.server.fastmcp.exceptions import ToolError
+from support import bearer, onboard_agent
 
 from athena.core import activity, db, event_wait
 from athena.main import SlowRequestLogMiddleware, create_app
@@ -180,6 +181,61 @@ def test_a_failing_poll_releases_the_slot_and_raises():
             )
         )
     assert slots.active == 0
+
+
+# --- something asked of the waiter itself ends its wait (recovery R2.3) --------------
+
+
+def test_a_wait_ends_when_its_waiter_is_asked_something():
+    clock = _Clock()
+    poll, calls = _poller([])
+    slots = event_wait.WaiterSlots(1)
+    looked = {"n": 0}
+
+    async def asked_on_the_third_look() -> bool:
+        looked["n"] += 1
+        return looked["n"] >= 3
+
+    rows, outcome, elapsed = asyncio.run(
+        event_wait.wait_for_events(
+            poll,
+            timeout=10,
+            slots=slots,
+            interval=0.5,
+            is_disconnected=_never_disconnected,
+            asked=asked_on_the_third_look,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+    )
+    assert rows == [] and outcome == "asked"
+    assert elapsed == pytest.approx(1.0) and calls["n"] == 3
+    assert slots.active == 0
+
+
+def test_a_batch_that_landed_is_an_event_whatever_else_is_asked():
+    clock = _Clock()
+    poll, _ = _poller([[{"id": 9}]])
+    looked = {"n": 0}
+
+    async def asked() -> bool:
+        looked["n"] += 1
+        return True
+
+    rows, outcome, _ = asyncio.run(
+        event_wait.wait_for_events(
+            poll,
+            timeout=10,
+            slots=event_wait.WaiterSlots(1),
+            interval=0.5,
+            is_disconnected=_never_disconnected,
+            asked=asked,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+    )
+    assert rows == [{"id": 9}] and outcome == "event"
+    assert looked["n"] == 0  # the batch answered first; nothing else was read
 
 
 # --- the route, over the real app, with a second connection writing -----------------
@@ -389,6 +445,145 @@ def test_past_the_waiter_cap_the_answer_is_immediate_and_labelled(
     waiter.join(timeout=5)
     assert waiter_box and waiter_box[0][0].json()["wait"]["outcome"] == "event"
     assert event_wait.SLOTS.active == 0
+
+
+# --- a control for the waiter's own run (recovery R2.3) -----------------------------
+#
+# WHY: in the recovery acceptance run a seat waited on a question in a loop of
+# 25-second waits, printing each wait's outcome. The operator sent its run a
+# steer. Five answers in a row said `outcome: "timeout"`, each with the steer
+# marked beside it, and the loop read "timeout" five times and kept waiting; the
+# steer expired unread. Nothing had landed in the feed, and "timeout" was still
+# the wrong word: something was asked of the waiter.
+
+WAITING_RUN = "waiting-on-a-question"
+
+
+def _seat_on_a_run(client: TestClient) -> dict:
+    seat = onboard_agent(client)
+    beat = client.put(
+        "/agent-runs/heartbeat", json={"run_id": WAITING_RUN}, headers=bearer(seat)
+    )
+    assert beat.status_code == 200, beat.text
+    return bearer(seat)
+
+
+def _steer(client: TestClient) -> dict:
+    made = client.post(
+        "/run-controls",
+        json={"run_id": WAITING_RUN, "kind": "steer", "payload": "Mind the README."},
+        headers=ADMIN,
+    )
+    assert made.status_code == 201, made.text
+    return made.json()
+
+
+def test_a_steer_that_arrives_while_its_run_waits_ends_the_wait(feed, parked):
+    client = feed["client"]
+    seat = {**_seat_on_a_run(client), "X-Athena-Run": WAITING_RUN}
+    cursor = client.get("/events", headers=ADMIN).json()["next_after"]
+    thread, box = _get_in_thread(client, f"/events?after={cursor}&wait=5", seat)
+    _until_parked(parked)
+    assert not box  # parked: nothing is asked of it yet
+    steer = _steer(client)
+    thread.join(timeout=5)
+    assert box, "the waiter never returned"
+    response, took = box[0]
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["wait"]["outcome"] == "asked"
+    assert 0 < body["wait"]["elapsed_seconds"] < 2 and took < 2
+    # The steer's own event is the operator's, not the seat's to read: the
+    # batch is empty and the cursor is where the seat left it.
+    assert body["events"] == [] and body["next_after"] == cursor
+    assert response.headers["X-Athena-Asked"] == (
+        f"run_control={steer['id']}; kind=steer; total=1"
+    )
+
+
+def test_a_steer_already_waiting_does_not_cut_the_next_wait_short(feed):
+    """A caller that keeps waiting without reading the steer is parked as it
+    asked, so it is not answered in a spin, and each wait still says "asked"."""
+    client = feed["client"]
+    seat = {**_seat_on_a_run(client), "X-Athena-Run": WAITING_RUN}
+    _steer(client)
+    cursor = client.get("/events", headers=ADMIN).json()["next_after"]
+    for _ in range(2):
+        started = time.monotonic()
+        waited = client.get(f"/events?after={cursor}&wait=1", headers=seat)
+        assert time.monotonic() - started >= 0.9
+        assert waited.status_code == 200, waited.text
+        assert waited.json()["wait"]["outcome"] == "asked"
+        assert waited.json()["wait"]["elapsed_seconds"] >= 0.9
+        assert waited.json()["events"] == []
+
+
+def test_a_steer_for_another_run_or_a_request_that_names_none_changes_nothing(
+    feed, parked
+):
+    """A control is addressed to one run. A wait under another run, or one that
+    names none, is not ended by it and is not marked; the operator who sent it
+    reads it as what it is to them, an event in their feed."""
+    client = feed["client"]
+    seat = _seat_on_a_run(client)
+    cursor = client.get("/events", headers=ADMIN).json()["next_after"]
+    other = {**seat, "X-Athena-Run": "some-other-run"}
+    waiters = []
+    for headers in (seat, other, ADMIN):
+        parked.clear()
+        waiters.append(
+            _get_in_thread(client, f"/events?after={cursor}&wait=2", headers)
+        )
+        _until_parked(parked)
+    _steer(client)
+    answers = []
+    for thread, box in waiters:
+        thread.join(timeout=5)
+        assert box, "the waiter never returned"
+        answers.append(box[0][0])
+    for response in answers[:2]:
+        assert response.json()["wait"]["outcome"] == "timeout"
+        assert response.json()["wait"]["elapsed_seconds"] >= 1.9
+        assert "X-Athena-Asked" not in response.headers
+    assert answers[2].json()["wait"]["outcome"] == "event"
+    assert [event["verb"] for event in answers[2].json()["events"]] == [
+        "run_control_requested"
+    ]
+    assert "X-Athena-Asked" not in answers[2].headers
+
+
+def test_an_acknowledged_steer_no_longer_marks_a_wait(feed):
+    client = feed["client"]
+    seat = {**_seat_on_a_run(client), "X-Athena-Run": WAITING_RUN}
+    steer = _steer(client)
+    read = client.post(
+        f"/run-controls/{steer['id']}/acknowledge", json={}, headers=seat
+    )
+    assert read.status_code == 200, read.text
+    cursor = client.get("/events", headers=ADMIN).json()["next_after"]
+    waited = client.get(f"/events?after={cursor}&wait=1", headers=seat)
+    assert waited.json()["wait"]["outcome"] == "timeout"
+
+
+def test_the_mcp_tool_says_asked_and_how_to_read_it(feed):
+    client = feed["client"]
+    seat = _seat_on_a_run(client)
+    steer = _steer(client)
+    cursor = client.get("/events", headers=ADMIN).json()["next_after"]
+    client.headers.update(seat)
+    api = AthenaClient(client=client)
+    api.set_run(WAITING_RUN)
+    server = build_server(api, scopes={"read", "issue:write"})
+    result = asyncio.run(
+        server.call_tool("wait_for_events", {"after": cursor, "wait": 1})
+    )
+    waited = json.loads(result[0][0].text)
+    assert waited["events"] == [] and waited["wait"]["outcome"] == "asked"
+    assert waited["_asked"]["run_control"] == {"id": steer["id"], "kind": "steer"}
+    assert waited["_asked"]["next"]["tool"] == "acknowledge_run_control"
+    listed = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    described = " ".join(listed["wait_for_events"].description.split())
+    assert "asked (a run control waits: see _asked)" in described
 
 
 def test_the_mcp_tool_is_the_rest_call_and_keeps_its_bounds(feed):

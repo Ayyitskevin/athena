@@ -4,7 +4,8 @@ Date: 2026-11-29. Baseline: `fdf75ea` (`main` after the conversation
 specification and its follow-up, #504).
 Status: **specified. Proposed to the owner on 2026-11-29 as the next step and
 written under his standing delegation ("default to your recs"). Every decision
-below is reversible. Built: R1, R3, R5 (#505); R2 (#506); R4 (#507).**
+below is reversible. Built: R1, R3, R5 (#505); R2 (#506); R4 (#507); the
+acceptance run and R2.4, which it found (#508). Complete.**
 Requirement IDs begin `R`. Decision IDs continue the conversation
 specification's, from D47.
 
@@ -121,6 +122,15 @@ an instruction past the lifetime its sender gave it is the sender's to send
 again (R2.1). The refusal of an attempt to answer it says so, and that the
 operator has been told.
 
+**R2.4 A wait says when something is asked of its waiter.** Added by the
+acceptance run. A `wait_for_events` that is parked when a control arrives for
+its run ends at once, and any wait with a control unread answers
+`wait.outcome: "asked"` where it read `"timeout"`. A control that was already
+waiting when the request arrived does not shorten the wait, so a caller that
+keeps waiting without reading it is parked as it asked. A batch that landed is
+still `event`. `acknowledge_run_control` says what R2.2 decided: a control
+acknowledged in time can be answered after it expires.
+
 *Done when* in the acceptance run the operator's card shows the expired steer
 without the operator looking for it, a steer sent again is read on the seat's
 next answer, and an acknowledged control is completed after its expiry.
@@ -232,6 +242,8 @@ test.
 - R2.1 adds a row kind to the attention ranking and a count to the card.
 - R2.2 accepts a settlement that was refused: complete or decline of a
   control acknowledged before its expiry.
+- R2.4 adds `asked` to the outcomes of a wait, and ends a parked wait early
+  when a control arrives for its run.
 - R3 adds the MCP refusal code `athena_unreachable` with
   `retry_after_seconds`, and gives `athena_no_response` where `tool_failed`
   was given for a connection failure.
@@ -256,6 +268,8 @@ Proposed under delegation, each reversible:
   them knows that nothing was applied.
 - **D51.** A question asked again unanswered keeps its first time.
 - **D52.** Tool descriptions name resources, never repository paths.
+- **D53.** A wait is ended by a control for its own run, and names it in its
+  outcome. To reverse: drop the outcome; the marker still rides on the answer.
 
 ## Delivery
 
@@ -266,19 +280,116 @@ product gate passes on its head:
 2. R2 (controls: the sender is told, and a receipt keeps its right to answer);
 3. R4 (the operator's rows).
 
-Then the same bad day again, with fresh agents, as the acceptance test.
+Then the same bad day again, with fresh agents, as the acceptance test: the
+fourth pull request carries its results and R2.4.
+
+## Acceptance run
+
+2026-11-29, on a fresh instance running the code of all three groups, with
+the baseline's slices, operator and faults: two seats killed 45 seconds after
+they claimed, one of their leases moved into the past, the server stopped for
+three minutes under a third seat with a steer outstanding (controls live 120
+seconds on this instance), new sessions with no memory for the two dead ones,
+a question left unanswered for ten minutes, and an answer given after every
+session had ended. Five sessions of agents that had never seen Athena made
+114 calls. Three were refused, all during the outage.
+
+What happened, by requirement:
+
+- **R1.1.** The replacement for the seat whose lease was still live opened
+  its desk on "you hold issue #2: read it and go on, or put it down with
+  yield_claim or complete_claim". It found uncommitted code in its clone,
+  checked it against the issue, kept it, rebased over two other slices and
+  closed. The other replacement, whose lease had lapsed, was led back to its
+  issue, found the work pushed and never reported, verified it and closed.
+  Neither was refused anything (28 and 22 calls; 29 and 24 on the baseline).
+- **R1.2.** No session guessed its first cursor: all four that read events
+  began with no `after`. Both replacements, once finished, waited under two
+  minutes and ended, as the idle move says they may.
+- **R3.** The seat under the outage was refused three times in 183 seconds
+  (14 on the baseline): one comment, repeated under one key about every 35
+  seconds, each answered `athena_unreachable`, "nothing was sent, so nothing
+  was applied ... Make the same call again in 30 seconds; local work can go on
+  meanwhile". It committed and pushed while the server was down, and its
+  fourth attempt landed nine seconds after the server came back. Nothing was
+  lost or written twice.
+- **R2.1.** The steer expired with the server down. When it came back the
+  attention card read "Run controls that expired unread", and the Now queue
+  "A steer to Luna was not read: it expired at 15:46:15 UTC; sent 15:44:15
+  UTC. Send it again if it still applies", with nobody looking for it. The
+  operator sent it again; the row cleared; the seat was told on its next
+  answer, acknowledged it nine seconds after it was sent and completed it a
+  minute later. Its line is in the repository.
+- **R4.1, R4.3.** At the first look, two minutes after the kills: "Held by
+  Terra: no check-in since 15:39:53 UTC (2m ago); its session may have ended.
+  The lease runs until 16:09:28 UTC; release it on the issue page to free the
+  issue now". The unanswered question's rows read "(1m ago)", "(6m ago)" and
+  "(10m ago)" at the three looks.
+- **R4.4.** The operator answered three minutes after the last session had
+  ended: "answered, waiting on the agent (Luna last checked in 16:06:04 UTC
+  (3m ago))".
+- **R5.** No session spent a call on a document it could not open.
+
+Two measures did not come up on their own, and were driven by hand over the
+seat's own MCP session after its agent had ended, on the same instance:
+
+- **R2.2.** A steer acknowledged with 115 seconds left was completed ten
+  seconds after it expired, and accepted.
+- **R4.2.** The session resumed its own unanswered question and asked it
+  again at 16:04:21. The rows still read "asked 15:48:35 UTC (18m ago)".
+
+What it found, and what was done:
+
+- **Fixed in this change (R2.4).** To bring about the second asking, the
+  operator steered the seat while it waited on its question. The seat was
+  waiting in a loop of 25-second waits that printed each wait's outcome and
+  opened an answer only when it held events. Five answers in a row said
+  `outcome: "timeout"` with the steer marked beside it; the seat read
+  "timeout" five times, and the steer expired unread. The operator's card
+  said so two minutes later (R2.1), which is how it was found. A parked wait
+  is now ended by a control for its run, and a wait with one unread says
+  `asked`. The same seat hurried its first steer because
+  `acknowledge_run_control` said "refused once it is settled or expired" and
+  nothing said an acknowledged control can still be answered; it says so now.
+  Checked by hand on the same instance, restarted on this change: a
+  25-second wait ended 0.03 seconds after the steer was sent, with
+  `outcome: "asked"`; the next wait, the steer still unread, parked its full
+  five seconds and said `asked`; once it was acknowledged a wait said
+  `timeout` again.
+- **Read again and left as they are, each with its reason:**
+  - Both replacements continued the dead session's run with `begin_run` from
+    `identity.last_run`, and both called it a judgement. Four sessions of
+    four, over two runs, chose it; a move for it would be on every first desk
+    to save a decision nobody has got wrong.
+  - One replacement could not tell whose the uncommitted code in its clone
+    was: no comment, no handoff, no declared paths. It tested it against the
+    issue instead of trusting it. This is "a note of where a dead session's
+    work stood", above, and the reason there holds.
+  - A replacement read a notification of its own lapsed lease after it had
+    re-claimed and closed the issue. Its own first wait had recorded the
+    lapse, as the feed does on entry. The record is true: the lease did
+    lapse, and it read the notification as history.
+  - `renewals_without_progress: 1` on a renewal made just after a comment
+    made two seats look twice. The count is renewals since the holder's last
+    recorded work, this one included; neither acted on it and nothing is
+    raised before three.
+  - Two claims met in one file again. One had declared it, the other (made
+    by the session that died) had declared nothing; git said so at the
+    rebase, and the replacement kept both sides. "Making seats declare the
+    files they touch", above, stands.
 
 ## Scorecard
 
 | measure | baseline | target | now |
 |---|---|---|---|
-| a new session holding a live claim: its desk's first move | wait | the claim | |
-| a steer that expires unread: the operator is told | no | on the attention card | |
-| completing a control acknowledged before it expired | refused | accepted | |
-| what a call answers while the server is down | `[Errno 111]`, `tool_failed` | unreachable, nothing applied, when to retry | |
-| calls refused during a three-minute outage | 14 | 7 or fewer | |
-| operator rows that say how long something has waited | 0 of 3 kinds | 3 of 3 | |
-| a question asked again unanswered keeps its first time | no | yes | |
-| sessions that guessed their first cursor | 2 of 2 | 0 | |
-| replacement sessions that finished with no refusal | 2 of 2 | 2 of 2 | |
-| a dead session, flagged to the operator | within 2 minutes | within 2 minutes | |
+| a new session holding a live claim: its desk's first move | wait | the claim | the claim |
+| a steer that expires unread: the operator is told | no | on the attention card | on the card and the Now queue, twice |
+| completing a control acknowledged before it expired | refused | accepted | accepted, ten seconds after expiry (by hand) |
+| what a call answers while the server is down | `[Errno 111]`, `tool_failed` | unreachable, nothing applied, when to retry | `athena_unreachable`, nothing applied, again in 30 seconds |
+| calls refused during a three-minute outage | 14 | 7 or fewer | 3 |
+| operator rows that say how long something has waited | 0 of 3 kinds | 3 of 3 | 3 of 3 |
+| a question asked again unanswered keeps its first time | no | yes | yes (by hand) |
+| sessions that guessed their first cursor | 2 of 2 | 0 | 0 of 4 |
+| replacement sessions that finished with no refusal | 2 of 2 | 2 of 2 | 2 of 2 |
+| a dead session, flagged to the operator | within 2 minutes | within 2 minutes | at the first look, 2 minutes after the kill |
+| a steer sent to a seat that is waiting: read before it expires | not measured | | no (5 waits said "timeout"); with R2.4 the wait ends in 0.03 s and says "asked" (by hand) |
