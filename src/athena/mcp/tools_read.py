@@ -589,8 +589,9 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         seconds (25 at most; 0 answers at once) until one lands. project_id or
         mine=true (issues you are assigned, delegated or created) narrows what
         answers. Returns {events, next_after, has_more} and, when it waited,
-        wait: {outcome, ...}; outcome is event, timeout (next_after is your
-        cursor) or capacity (back off, then wait again).
+        wait: {outcome, ...}; outcome is event, asked (a run control waits:
+        see _asked), timeout (next_after is your cursor) or capacity (back
+        off, then wait again).
         It first records a lapsed lease you answer for as one `lease_lapsed`
         event. A filtered read can omit events, so its next_after cannot
         justify advancing the desk cursor."""

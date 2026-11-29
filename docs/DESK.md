@@ -42,7 +42,10 @@ the server parks the request up to `wait` seconds (0 to 25) and answers with the
 first batch you may read, or empty at the timeout with `next_after` still your
 cursor. The answer carries `wait = {requested_seconds, elapsed_seconds, outcome}`;
 `outcome: "capacity"` means every parking place was taken and this is the immediate
-answer, so back off a little before waiting again. The visibility rule is the
+answer, so back off a little before waiting again. `outcome: "asked"` means nothing
+landed in the feed and a run control waits for your run: read `_asked` and
+acknowledge it. One that arrives while you are parked ends the wait at once
+([RUN_CONTROLS.md](RUN_CONTROLS.md#how-a-control-reaches-the-agent)). The visibility rule is the
 immediate read's: an event you may not see neither appears nor wakes you. On
 entry, before it reads, the feed records any lapsed lease you answer for (you are
 the issue's assignee or delegated it to the holder) as one `lease_lapsed` event,

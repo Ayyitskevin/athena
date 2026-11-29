@@ -44,10 +44,12 @@ EVENT_WAIT_MAX_WAITERS = 32
 #: How often a parked request re-runs its gated read. The wake bound.
 EVENT_WAIT_POLL_SECONDS = 0.5
 
-WaitOutcome = Literal["event", "timeout", "capacity", "disconnected"]
+WaitOutcome = Literal["event", "asked", "timeout", "capacity", "disconnected"]
 
 Poll = Callable[[], Awaitable[list[dict]]]
 Disconnected = Callable[[], Awaitable[bool]]
+#: True once something is asked of the waiter itself (a run control for its run).
+Asked = Callable[[], Awaitable[bool]]
 
 
 class WaiterSlots:
@@ -99,6 +101,7 @@ async def wait_for_events(
     slots: WaiterSlots,
     interval: float = EVENT_WAIT_POLL_SECONDS,
     is_disconnected: Disconnected | None = None,
+    asked: Asked | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[list[dict], WaitOutcome, float]:
@@ -107,6 +110,11 @@ async def wait_for_events(
     Returns ``(rows, outcome, elapsed_seconds)``. With no free slot it runs `poll`
     once and reports ``capacity`` with zero elapsed: exactly the immediate answer.
     The slot is released on every exit, including a raising poll.
+
+    `asked`, when given, is looked at once per poll that found nothing: the
+    first time it is true the wait ends with ``asked`` and no rows. A waiter
+    that is told nothing landed while an instruction for it did was told
+    something false (recovery R2.3). A batch that landed is still an ``event``.
     """
     disconnected = is_disconnected or _never_disconnected
     if not slots.try_acquire():
@@ -117,6 +125,8 @@ async def wait_for_events(
             rows = await poll()
             if rows:
                 return rows, "event", clock() - started
+            if asked is not None and await asked():
+                return [], "asked", clock() - started
             remaining = timeout - (clock() - started)
             if remaining <= 0:
                 return [], "timeout", clock() - started

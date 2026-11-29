@@ -167,8 +167,16 @@ control also comes to it:
   text is never in the header; acknowledging returns it. Over MCP the answer
   carries `_asked`: `{run_control: {id, kind}, total, next}`, where `next` is
   the `acknowledge_run_control` call. A request that names no run or another
-  run, another agent, and a person's request carry nothing. A parked
-  `wait_for_events` answers with what is true when it wakes.
+  run, another agent, and a person's request carry nothing.
+- **In the result of a wait.** A `wait_for_events` that is parked when a
+  control arrives for its run ends at once, and any wait with a control unread
+  says so in its own result: `wait.outcome` is `asked` where it would have read
+  `timeout`, with the header (or `_asked`) beside it as on any answer. A seat
+  waiting on a question in a loop reads the outcome of each wait; "timeout" five
+  times beside an unread steer is how one expired. A control that was already
+  waiting when the request arrived does not shorten the wait, so a caller that
+  keeps waiting without reading it is parked as it asked. A batch that landed is
+  still `event`.
 - **Before its claim is complete.** `complete_claim` by the holder, under a
   run with an unacknowledged control, is refused 409 `run_control_unanswered`
   with `run_control: {id, kind}`. The lease is kept. Acknowledging (which is
