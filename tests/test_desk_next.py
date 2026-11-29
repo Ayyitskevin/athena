@@ -106,8 +106,20 @@ def _seed_expiring_lease(client, sol, rex, clock, db_file):
 
 
 def _seed_lapsed_lease(client, sol, rex, clock, db_file):
+    # Still open: the move leads back to the work, not to clearing the row.
     issue_id = _issue(client, "Lapsed lease", assignee_id=sol["user"]["id"])
     _claim(client, sol, issue_id)
+    lapse_lease(clock, db_file, issue_id)
+    return "get_issue_work_context"
+
+
+def _seed_lapsed_lease_on_a_done_issue(client, sol, rex, clock, db_file):
+    issue_id = _issue(client, "Lapsed, done", assignee_id=sol["user"]["id"])
+    _claim(client, sol, issue_id)
+    closed = client.patch(
+        f"/issues/{issue_id}", json={"status": "done"}, headers=bearer(sol)
+    )
+    assert closed.status_code == 200, closed.text
     lapse_lease(clock, db_file, issue_id)
     return "complete_claim"
 
@@ -146,6 +158,7 @@ SCENARIOS = [
     _seed_acknowledged_run_control,
     _seed_expiring_lease,
     _seed_lapsed_lease,
+    _seed_lapsed_lease_on_a_done_issue,
     _seed_question,
 ]
 
@@ -190,8 +203,10 @@ def test_the_order_is_the_fixed_rule(clock, tmp_path):
         _seed_run_control(client, sol, rex, clock, db_file)
         desk = client.get("/desk", headers=bearer(sol)).json()
         tools = [move["tool"] for move in desk["next"]]
-        assert tools.index("acknowledge_run_control") < tools.index("complete_claim")
-        assert tools.index("complete_claim") < tools.index("claim_next_ready")
+        lapsed = tools.index("get_issue_work_context")
+        assert "lapsed" in desk["next"][lapsed]["why"]
+        assert tools.index("acknowledge_run_control") < lapsed
+        assert lapsed < tools.index("claim_next_ready")
         assert "wait_for_events" not in tools
 
 
@@ -276,3 +291,74 @@ def test_a_creator_refused_a_claim_is_told_what_to_do_next(clock, tmp_path):
         (block,) = result.content
         assert result.isError
         assert json.loads(block.text)["next"] == body["next"]
+
+
+def test_a_lapsed_lease_on_an_open_issue_leads_back_to_the_work(clock, tmp_path):
+    """WHY: a seat came back from an outage with its lease lapsed on an issue
+    it had not finished. The desk said "clear it"; it did, with complete_claim;
+    a completion is not offered back to its completer; claim_next_ready then
+    answered nothing_ready for the seat's own unfinished issue."""
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client, email="sol@e.com", name="Sol")
+        kept = _issue(client, "Go on with this", assignee_id=sol["user"]["id"])
+        dropped = _issue(client, "Put this down", assignee_id=sol["user"]["id"])
+        _claim(client, sol, kept)
+        dropped_generation = _claim(client, sol, dropped)
+        lapse_lease(clock, db_file, kept)
+
+        desk = client.get("/desk", headers=bearer(sol)).json()
+        moves = {
+            move["arguments"].get("issue_id"): move
+            for move in desk["next"]
+            if "lapsed" in move["why"]
+        }
+        assert set(moves) == {kept, dropped}
+        for move in moves.values():
+            assert move["tool"] == "get_issue_work_context"
+            assert "claim_issue again" in move["why"]
+            assert "complete_claim" in move["why"]
+
+        # Going on: a claim replaces the lapsed row. Nothing is cleared first.
+        again = _claim(client, sol, kept)
+        held = client.get("/desk", headers=bearer(sol)).json()["work"]["leases"]
+        assert [row["issue_id"] for row in held["items"]] == [kept]
+        assert held["items"][0]["generation"] == again
+        assert [row["issue_id"] for row in held["lapsed"]] == [dropped]
+
+        # Putting down: clearing still works, and its answer says what it costs.
+        cleared = client.post(
+            f"/issues/{dropped}/complete",
+            json={"generation": dropped_generation},
+            headers=bearer(sol),
+        )
+        assert cleared.status_code == 200, cleared.text
+        body = cleared.json()
+        assert body["lapsed"] is True and body["issue_still_open"] is True
+        assert body["next"]["tool"] == "claim_next_ready"
+        assert "will not offer the issue back to you" in body["next"]["hint"]
+        assert "claim_issue" in body["next"]["hint"]
+        after = client.get("/desk", headers=bearer(sol)).json()
+        (held_back,) = after["work"]["waiting_on_operator"]["not_offered"]["items"]
+        assert held_back["issue"]["id"] == dropped
+        assert held_back["reason"] == "completed_by_you"
+        # And the direct claim the hint names does take it.
+        _claim(client, sol, dropped)
+
+
+def test_an_ordinary_completion_keeps_its_plain_hint(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client, email="sol@e.com", name="Sol")
+        issue_id = _issue(client, "Held to the end", assignee_id=sol["user"]["id"])
+        generation = _claim(client, sol, issue_id)
+        done = client.post(
+            f"/issues/{issue_id}/complete",
+            json={"generation": generation},
+            headers=bearer(sol),
+        )
+        assert done.status_code == 200, done.text
+        assert done.json()["lapsed"] is False
+        assert "will not offer" not in done.json()["next"]["hint"]

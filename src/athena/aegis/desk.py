@@ -569,10 +569,26 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {"issue_id": lease["issue_id"], "generation": lease["generation"]},
             )
     for lease in work["leases"]["lapsed"]:
+        if lease.get("issue_done"):
+            add(
+                f"your lease on issue #{lease['issue_id']} lapsed; clear it",
+                "complete_claim",
+                {"issue_id": lease["issue_id"], "generation": lease["generation"]},
+            )
+            continue
+        # The issue is still open, so it is ready again and the holder was most
+        # likely cut off mid-work. "Clear it" was the trap here: clearing is a
+        # completion, a completion is not offered back to its completer, and a
+        # seat that came back from an outage cleared its row as told and was
+        # then answered nothing_ready for its own unfinished issue (the
+        # acceptance run of docs/plans/CONVERSATION_SPEC.md). A claim replaces
+        # the lapsed row, so going on needs no clearing.
         add(
-            f"your lease on issue #{lease['issue_id']} lapsed; clear it",
-            "complete_claim",
-            {"issue_id": lease["issue_id"], "generation": lease["generation"]},
+            f"your lease on issue #{lease['issue_id']} lapsed and the issue is "
+            "still open: read it and claim_issue again to go on, or "
+            "complete_claim to put it down",
+            "get_issue_work_context",
+            {"issue_id": lease["issue_id"]},
         )
     for question in asks.get("questions", {}).get("items", []):
         add(

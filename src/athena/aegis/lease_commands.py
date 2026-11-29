@@ -739,15 +739,29 @@ def _refuse_over_unread_control(conn: sqlite3.Connection, actor: dict) -> None:
     )
 
 
-def _completion_next(report: dict | None, issue_id: int) -> dict:
+def _completion_next(
+    report: dict | None, issue_id: int, *, cleared_open: bool = False
+) -> dict:
     """The completion answer's ``next``, a call (K2.1): the pickup that follows
     a release. A report of HOLD or BLOCKED says what is wrong with one piece of
     work; its ``next`` asks the author, while the finding is in front of it,
     for the one rule that would have prevented it, and is the call that
     records it (W4). Nothing is recorded or promoted by reporting: the
-    learning is the reporter's own later act."""
+    learning is the reporter's own later act.
+
+    ``cleared_open``: the holder cleared its own lapsed row and the issue is
+    still open. The pickup named here will not offer that issue back (a
+    completion is not offered to its completer), so the hint says what does
+    take it."""
     verdict = None if report is None else report.get("verdict")
     if verdict not in HELD_VERDICTS:
+        if cleared_open:
+            return next_call.call(
+                "claim_next_ready",
+                f"{COMPLETION_NEXT}. This lease had already lapsed: "
+                "claim_next_ready will not offer the issue back to you; "
+                "claim_issue takes it",
+            )
         return next_call.call("claim_next_ready", COMPLETION_NEXT)
     return next_call.call(
         "record_run_learning",
@@ -1658,7 +1672,9 @@ def complete_claim(
             # Always present on both branches: an absent field would make
             # "the clock had already released this" a defaulted meaning.
             "lapsed": lapsed,
-            "next": _completion_next(report, issue_id),
+            "next": _completion_next(
+                report, issue_id, cleared_open=mine and lapsed and still_open
+            ),
         }
         if submission is not None:
             result["candidate_submission"] = review_commands.insert_submission(
