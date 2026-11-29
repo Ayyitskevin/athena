@@ -134,7 +134,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `search_work` | `GET /issues` | read-only | Find issues with a work query: `field:value` atoms joined by AND, `-` … |
 | `search_workspace` | `GET /search/workspace` | read-only | One ask across issues, pages, AND comments — use this when you do not … |
 | `unlinked_mentions` | `GET /{base}/{node_id}/unlinked-mentions` | read-only | Documents whose text NAMES this issue/page without linking to it. |
-| `wait_for_events` | `GET /events` | read-only | Events you may read after `after`, ascending, in place of a sleep … |
+| `wait_for_events` | `GET /events` | read-only | Events you may read after `after` (omit it to start at the … |
 | `whoami` | `GET /users/me` | read-only | Who am I? Your identity (id, email, role, agent flag), the acting … |
 
 ## Aegis write tools — scope: `issue:write`
@@ -316,7 +316,8 @@ with `isError` true and `status_code` null.
 | `invalid_arguments` | none | The tool's arguments failed its own checks, so no request was sent; the detail names each argument and the rule it broke, `violations` lists them by path, `examples` shows each one's shape and `valid_arguments` the names the tool takes when one is not among them. | `(the tool called)`: call it again with the arguments corrected: `violations` names each, `examples` shows its shape, `valid_arguments` the names |
 | `unknown_tool` | none | No tool of that name is registered in this session's profile. |  |
 | `coordination_root_unconfirmed` | none | The claim's answer did not confirm the coordination root you sent; the claim may already exist. Read the lease before acting. | `get_issue_lease`: issue_id; do not retry the claim without its root |
-| `athena_no_response` | none | Athena did not answer (refused, reset or timed out); whether a write applied is unknown. Read the target's state before retrying. |  |
+| `athena_unreachable` | none | Athena could not be reached: the connection was never made, so nothing was sent and nothing was applied. Make the same call again after `retry_after_seconds`; local work can go on meanwhile. |  |
+| `athena_no_response` | none | A request was sent and Athena did not answer (reset or timed out); whether a write applied is unknown. Read the target's state before retrying. |  |
 | `tool_failed` | none | The tool failed inside the MCP server after any request it made; the detail says how. Read the target's state before retrying. |  |
 
 ---

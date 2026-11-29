@@ -486,9 +486,9 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
     ordered by the fixed rule docs/DESK.md states (AD4): a kill request, an
     unanswered run control, a handoff to resume, your own question that has an
     answer (Q5.2), an own lease expiring within ten minutes or already lapsed,
-    a question asked of you, a review request, an issue of yours whose every
-    sub-issue is done (Q4.1), then the first ready issue. An empty desk names
-    wait_for_events.
+    a question asked of you, a review request, a claim you hold (R1.1), an
+    issue of yours whose every sub-issue is done (Q4.1), then the first ready
+    issue. An empty desk names wait_for_events from the reader's cursor.
 
     Advice from a snapshot, never a reservation: each call makes its own
     checks. ``why`` holds fixed words, ids and closed vocabulary only, never a
@@ -604,6 +604,20 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 "get_issue_work_context",
                 {"issue_id": request["review_issue_id"]},
             )
+    for lease in work["leases"]["items"]:
+        # What you hold is yours to go on with (R1.1). A session that started
+        # with no memory, holding a lease its dead predecessor took, read
+        # "nothing is asked of you and nothing is ready" here and was sent to
+        # wait on its own claim. A lease inside its renewal window already has
+        # its move above.
+        seconds = packet_time.seconds_until(lease.get("expires_at"), now=now)
+        if seconds is None or seconds > NEXT_RENEW_WITHIN_SECONDS:
+            add(
+                f"you hold issue #{lease['issue_id']}: read it and go on, or put "
+                "it down with yield_claim or complete_claim",
+                "get_issue_work_context",
+                {"issue_id": lease["issue_id"]},
+            )
     for item in work["sub_issues_done"]["items"]:
         add(
             f"every sub-issue of issue #{item['issue']['id']} is done; check it "
@@ -614,7 +628,16 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
     if work["ready"]["items"]:
         add("an issue you could claim now", "claim_next_ready", {})
     if not moves:
-        add("nothing is asked of you and nothing is ready", "wait_for_events", {})
+        # Where to start reading, and that there is no need to stay (R1.2): two
+        # sessions guessed `after: 0`, and two waited minutes after finishing
+        # because nothing said they could stop.
+        cursor = desk.get("cursor")
+        add(
+            "nothing is asked of you and nothing is ready: wait here, or end "
+            "the session (the desk keeps what arrives)",
+            "wait_for_events",
+            {"after": 0 if cursor is None else int(cursor["after_id"])},
+        )
     return moves[:NEXT_LIMIT]
 
 

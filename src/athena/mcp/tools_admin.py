@@ -306,7 +306,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         """A compact project snapshot: summary, active claims, blocker edges,
         handoffs awaiting resume and latest completion reports, `limit` per
         section; counts disclose clipping. Supplies no claim ETag: read the
-        work context before claiming. Reading it: docs/CONDUCTOR_RECIPE.md."""
+        work context before claiming."""
         return client.get_project_brief(project_id, limit=limit)
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
@@ -320,7 +320,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         follows any account's newest review; to gate on a review you
         requested, read reported_verdict on your row in review_requests.items[]
         (match reviewer_id), which only that reviewer's report sets. Reports
-        are advisory, not acceptance. Reading it: docs/CONDUCTOR_RECIPE.md."""
+        are advisory, not acceptance."""
         return client.get_project_review_queue(project_id, limit=limit, cursor=cursor)
 
     # An acknowledgement moves a marker forward; what it acknowledges stays

@@ -106,13 +106,19 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
 6. a question asked of you (`asks.questions`): `comment_on_issue(issue_id)`;
 7. a review requested of you: `get_issue_work_context(issue_id)` on the review
    issue;
-8. an open issue of yours whose every sub-issue is done
+8. a claim you hold (`work.leases.items`) that is not within its renewal
+   window: `get_issue_work_context(issue_id)`, to read it and go on, or to
+   put it down with `yield_claim` or `complete_claim`. A session that starts
+   with no memory finds its work here, whichever session claimed it;
+9. an open issue of yours whose every sub-issue is done
    (`work.sub_issues_done`): `get_issue_work_context(issue_id)`, to check it
    and close it;
-9. an issue you could claim now: `claim_next_ready()`.
+10. an issue you could claim now: `claim_next_ready()`.
 
-A desk with none of these names `wait_for_events`. `why` holds fixed words, ids
-and closed vocabulary only, never a peer's text. A move is advice from a
+A desk with none of these names `wait_for_events`, with `after` set to your
+cursor (0 when you have none), and says that a session with nothing to do may
+end: the desk keeps what arrives. `why` holds fixed words, ids and closed
+vocabulary only, never a peer's text. A move is advice from a
 snapshot, not a reservation: each call makes its own checks, and some need an
 argument the move cannot supply (a comment's `body`).
 

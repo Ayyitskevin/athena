@@ -1360,6 +1360,26 @@ def _root_cause(exc: BaseException) -> BaseException:
     return exc
 
 
+#: How long a caller is told to leave it before the same call (R3.2). A seat
+#: that was told nothing retried every ten seconds through a three minute
+#: outage.
+UNREACHABLE_RETRY_SECONDS = 30
+
+
+def _transport_failure(exc: BaseException) -> httpx.TransportError | None:
+    """The network failure behind a tool failure, wherever it sits in the
+    chain. A refused connection is an ``httpx.ConnectError`` raised *from* the
+    operating system's error, so the bottom of the chain is an ``OSError`` and
+    looking only there reported "[Errno 111] Connection refused" as a failure
+    of the tool (R3.1)."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, httpx.TransportError):
+            return seen
+        seen = seen.__cause__
+    return None
+
+
 def _client_side(*, code: str, detail: str) -> dict[str, Any]:
     """A failure that has no HTTP answer, in the same shape as a refusal."""
     return {"detail": detail, "code": code, "status_code": None}
@@ -1372,8 +1392,10 @@ def tool_failure(exc: BaseException) -> dict[str, Any]:
     (``detail``, ``code`` and any extra fields), ``status_code`` and, where the
     registry names one, ``next``. A failure that never got an answer from
     Athena has the same keys, ``status_code`` null and an MCP-side code from
-    ``core/refusal_codes.py``. Argument errors name each argument and its rule,
-    never the rejected value, so a pasted secret is not echoed back."""
+    ``core/refusal_codes.py``: ``athena_unreachable`` when the connection was
+    never made (with ``retry_after_seconds``), ``athena_no_response`` when a
+    request was sent and not answered. Argument errors name each argument and
+    its rule, never the rejected value, so a pasted secret is not echoed back."""
     refused = _refused_by_athena(exc)
     if refused is not None:
         return refused.refusal()
@@ -1393,13 +1415,35 @@ def tool_failure(exc: BaseException) -> dict[str, Any]:
             ),
             "violations": violations,
         }
-    if isinstance(cause, ValueError) and not isinstance(cause, json.JSONDecodeError):
-        return _client_side(code="invalid_arguments", detail=str(cause))
-    if isinstance(cause, httpx.TransportError):
+    transport = _transport_failure(exc)
+    if isinstance(transport, (httpx.ConnectError, httpx.ConnectTimeout)):
+        # Never connected, so nothing was sent: the one network failure that
+        # knows no write was applied, and says so (R3.2).
+        return {
+            **_client_side(
+                code="athena_unreachable",
+                detail=(
+                    "Athena could not be reached "
+                    f"({type(transport).__name__}): nothing was sent, so nothing "
+                    "was applied. What you hold is unchanged, though a lease "
+                    "still ends at its time. Make the same call again in "
+                    f"{UNREACHABLE_RETRY_SECONDS} seconds; local work can go on "
+                    "meanwhile."
+                ),
+            ),
+            "retry_after_seconds": UNREACHABLE_RETRY_SECONDS,
+        }
+    if transport is not None:
         return _client_side(
             code="athena_no_response",
-            detail=f"no answer from Athena ({type(cause).__name__})",
+            detail=(
+                f"no answer from Athena ({type(transport).__name__}): the request "
+                "was sent, so a write may have applied; read the target before "
+                "retrying"
+            ),
         )
+    if isinstance(cause, ValueError) and not isinstance(cause, json.JSONDecodeError):
+        return _client_side(code="invalid_arguments", detail=str(cause))
     if cause is exc and str(exc).startswith("Unknown tool: "):
         return _client_side(code="unknown_tool", detail=str(exc))
     return _client_side(code="tool_failed", detail=str(cause) or type(cause).__name__)

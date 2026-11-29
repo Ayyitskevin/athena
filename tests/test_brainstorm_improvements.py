@@ -197,7 +197,10 @@ def test_root_help_distinguishes_missing_and_stale_without_capability_hint(desk)
     assert "No selector" in help_text
     assert "stale explicit" in help_text
     assert "never falls back" in help_text
-    assert "docs/ACTIVE_WORK.md" in help_text
+    # It named docs/ACTIVE_WORK.md for the rest; an agent's only way in is the
+    # MCP server, which does not serve that file (docs/plans/RECOVERY_SPEC.md,
+    # R5), so the description says what it needs to itself.
+    assert "ACTIVE_WORK" not in help_text
     assert not any("catalog" in name or "root_capability" in name for name in tools)
 
 
