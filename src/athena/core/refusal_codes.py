@@ -608,10 +608,19 @@ _MCP_ENTRIES: tuple[McpRefusalCode, ...] = (
         ),
     ),
     McpRefusalCode(
+        code="athena_unreachable",
+        meaning=(
+            "Athena could not be reached: the connection was never made, so "
+            "nothing was sent and nothing was applied. Make the same call again "
+            "after `retry_after_seconds`; local work can go on meanwhile."
+        ),
+    ),
+    McpRefusalCode(
         code="athena_no_response",
         meaning=(
-            "Athena did not answer (refused, reset or timed out); whether a write "
-            "applied is unknown. Read the target's state before retrying."
+            "A request was sent and Athena did not answer (reset or timed out); "
+            "whether a write applied is unknown. Read the target's state before "
+            "retrying."
         ),
     ),
     McpRefusalCode(

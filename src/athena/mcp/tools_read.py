@@ -584,12 +584,13 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         mine: bool = False,
         limit: EventLimit = 50,
     ) -> dict:
-        """Events you may read after `after`, ascending, in place of a sleep
-        loop: it holds up to `wait` seconds (25 at most; 0 answers at once)
-        until one lands. project_id or mine=true (issues you are assigned,
-        delegated or created) narrows what answers. Returns {events,
-        next_after, has_more, wait: {outcome, ...}}; outcome is event, timeout
-        (next_after is your cursor) or capacity (back off, then wait again).
+        """Events you may read after `after` (omit it to start at the
+        first), ascending, in place of a sleep loop: it holds up to `wait`
+        seconds (25 at most; 0 answers at once) until one lands. project_id or
+        mine=true (issues you are assigned, delegated or created) narrows what
+        answers. Returns {events, next_after, has_more} and, when it waited,
+        wait: {outcome, ...}; outcome is event, timeout (next_after is your
+        cursor) or capacity (back off, then wait again).
         It first records a lapsed lease you answer for as one `lease_lapsed`
         event. A filtered read can omit events, so its next_after cannot
         justify advancing the desk cursor."""
@@ -796,7 +797,8 @@ def register_read_tools(tool, mutation_tool, client) -> None:
     ) -> dict:
         """Report usage for this session's run (omit run_id); athena-mcp
         checks the run in by itself. Optional usage is the work since your
-        last report (keys: docs/CLOSEOUT_RECIPE.md). Takes no idempotency key:
+        last report (keys: model, input_tokens, output_tokens, cached_tokens,
+        estimated_cost with currency, reported_at). Takes no idempotency key:
         report each usage interval only once."""
         return client.heartbeat_agent_run(run_id, usage)
 

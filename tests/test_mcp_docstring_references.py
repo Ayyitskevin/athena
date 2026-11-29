@@ -281,3 +281,29 @@ def test_the_seat_document_guard_would_catch_a_tool_the_seat_lacks():
         (7, "mark_notifications_read"),
         (7, "unwatch"),
     ]
+
+
+# A document named by its path in Athena's repository: docs/X.md, or X.md alone.
+# `athena://docs/...` is a resource the server serves, not a path.
+_REPOSITORY_DOCUMENT = re.compile(r"(?<!://)\bdocs/|\b[A-Z][A-Z0-9_]{2,}\.md\b")
+
+
+def test_no_description_names_a_document_its_reader_cannot_open():
+    """WHY: tool descriptions said "Rules: docs/ACTIVE_WORK.md". An agent's only
+    way into Athena is the MCP server, which serves four resources and none of
+    those files. Four sessions across two runs said they could not tell whether
+    the documents were readable; they were not (docs/plans/RECOVERY_SPEC.md,
+    R5). A description names a resource (`athena://...`) or nothing."""
+    texts = {**_tools(), "(server instructions)": mcp_server.SERVER_INSTRUCTIONS}
+    named = {
+        where: sorted(set(_REPOSITORY_DOCUMENT.findall(text)))
+        for where, text in texts.items()
+        if _REPOSITORY_DOCUMENT.search(text)
+    }
+    assert named == {}
+
+
+def test_the_document_guard_would_catch_a_path():
+    assert _REPOSITORY_DOCUMENT.search("Rules: docs/ACTIVE_WORK.md.")
+    assert _REPOSITORY_DOCUMENT.search("See CLOSEOUT_RECIPE.md for both.")
+    assert not _REPOSITORY_DOCUMENT.search("Read athena://docs/loop-guide first.")

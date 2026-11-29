@@ -576,6 +576,17 @@ does not carry it.
   `next_cursor`), and `tests/test_packet_conventions.py` fails on any other style or
   on a new operation that uses one of them.
 
+## When Athena cannot be reached
+
+A call answers `athena_unreachable` when the connection was never made:
+nothing was sent, so nothing was applied. What you hold is unchanged, though a
+lease still ends at its time. Make the same call again after
+`retry_after_seconds`; work in your repository can go on meanwhile.
+
+`athena_no_response` is different: a request was sent and not answered, so
+whether a write applied is unknown. Read the target before you retry. A retry
+that carries the same `idempotency_key` is applied once.
+
 ## Read next
 
 [DESK.md](DESK.md) · [QUERY.md](QUERY.md) · [RUNS.md](RUNS.md) · [ACTIVE_WORK.md](ACTIVE_WORK.md) · [APPROVALS.md](APPROVALS.md) · [CLOSEOUT_RECIPE.md](CLOSEOUT_RECIPE.md) · [RUNTIME_RECIPE.md](RUNTIME_RECIPE.md) · [CONDUCTOR_RECIPE.md](CONDUCTOR_RECIPE.md)

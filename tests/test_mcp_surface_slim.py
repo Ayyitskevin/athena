@@ -737,8 +737,10 @@ def test_complete_claim_leads_with_what_it_does_not_do():
     first_line = description.strip().splitlines()[0]
     assert "NOT" in first_line
     assert "update_issue" in first_line
-    assert "docs/CLOSEOUT_RECIPE.md" in description
-    # The report-format prose lives in the doc now.
+    # The report-format prose lives in the doc now. The description no longer
+    # names it: an agent's only way in is the MCP server, which does not serve
+    # that file (docs/plans/RECOVERY_SPEC.md, R5).
+    assert "CLOSEOUT_RECIPE" not in description
     assert "Refs are inert data" not in description
     assert "Refs are inert data" in (DOCS / "CLOSEOUT_RECIPE.md").read_text()
     # What the registered tool must still define where the agent reads it
@@ -763,18 +765,27 @@ def test_the_closeout_recipe_retains_the_reported_usage_contract():
     assert reported_usage.normalize_usage(usage) == usage
 
 
-def test_claim_issue_explains_renewal_and_points_at_the_roots_doc():
+def test_claim_issue_explains_renewal_and_its_roots_doc_holds_the_rest():
     description = _tools(None)["claim_issue"].description or ""
     assert "renew" in description.lower()
     assert "generation" in description
     assert "same value" in description  # one ETag, two names
-    assert "docs/ACTIVE_WORK.md" in description
-    # The paths/coordination_root paragraph moved; the doc explains renewal.
+    # The paths/coordination_root paragraph moved to the doc, which explains
+    # renewal. The description no longer names a file its reader cannot open
+    # (docs/plans/RECOVERY_SPEC.md, R5).
+    assert "ACTIVE_WORK" not in description
     assert "Unknown nonempty origins" not in description
     roots = (DOCS / "ACTIVE_WORK.md").read_text()
     assert "Unknown nonempty origins" in roots
     assert "new possession" in roots
     assert "retains" in roots and "issue-only" in roots
+
+
+def test_the_heartbeat_names_every_usage_key_it_takes():
+    # It pointed at the closeout recipe for them, a file an agent cannot open.
+    description = _tools(None)["heartbeat_agent_run"].description or ""
+    for name in reported_usage.USAGE_KEYS:
+        assert name in description, name
 
 
 def test_update_issue_says_if_match_is_optional():

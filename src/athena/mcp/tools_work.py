@@ -279,7 +279,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         my_desk's office.fence says; an overlap refuses 409 fence_overlap. With
         a root catalog, pass the operator's coordination_root. No selector
         leaves the fence unresolved; a stale explicit selector refuses and
-        never falls back. Rules: docs/ACTIVE_WORK.md."""
+        never falls back."""
         return client.claim_issue(
             issue_id,
             if_match=if_match,
@@ -312,8 +312,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         fence_unresolved. Either carries review_request, a review asked of you
         with its claim_issue call, or null. An issue you completed and a
         needs_input yield wait until someone else acts. A replay answers the
-        historical receipt; a fresh poll needs a new key. Rules:
-        docs/ATOMIC_PICKUP_SPEC.md."""
+        historical receipt; a fresh poll needs a new key."""
         return client.claim_next_ready(
             limit=limit,
             lease_seconds=lease_seconds,
@@ -403,7 +402,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         result. A refused report lists every problem under violations.
 
         candidate_submission submits a candidate, review_candidate_id reviews
-        one; never both. Rules for both: docs/CLOSEOUT_RECIPE.md."""
+        one; never both."""
         # FastMCP includes Pydantic's raw rejected input in tool errors. Keep
         # the public schema and validate here so a rejected source stays private.
         submission = None

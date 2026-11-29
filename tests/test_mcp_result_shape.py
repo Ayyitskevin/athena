@@ -258,17 +258,38 @@ def test_a_client_side_check_after_athena_answered_carries_its_code_and_next():
 
 
 def test_no_answer_from_athena_is_one_object_saying_so():
+    # A request that left and was not answered: whether it applied is unknown.
+    # (A connection that was never made is athena_unreachable, and
+    # tests/test_recovery.py refuses a real one: a raised stand-in with nothing
+    # under it is what once hid that a real refusal was reported as tool_failed.)
+    def respond(request):
+        raise httpx.ReadError("reset", request=request)
+
+    server = mcp_server.build_server(_mocked(respond))
+    (result,) = _wire(server, [("get_issue", {"issue_id": 1})])
+    assert result.isError is True
+    assert _one(result) == {
+        "detail": (
+            "no answer from Athena (ReadError): the request was sent, so a "
+            "write may have applied; read the target before retrying"
+        ),
+        "code": "athena_no_response",
+        "status_code": None,
+    }
+
+
+def test_a_connection_never_made_is_one_object_saying_nothing_was_applied():
     def respond(request):
         raise httpx.ConnectError("refused", request=request)
 
     server = mcp_server.build_server(_mocked(respond))
     (result,) = _wire(server, [("get_issue", {"issue_id": 1})])
     assert result.isError is True
-    assert _one(result) == {
-        "detail": "no answer from Athena (ConnectError)",
-        "code": "athena_no_response",
-        "status_code": None,
-    }
+    failure = _one(result)
+    assert failure["code"] == "athena_unreachable"
+    assert failure["status_code"] is None
+    assert failure["retry_after_seconds"] == mcp_server.UNREACHABLE_RETRY_SECONDS
+    assert set(failure) == {"detail", "code", "status_code", "retry_after_seconds"}
 
 
 def test_an_answer_of_the_wrong_shape_is_a_tool_failure_not_a_success():
