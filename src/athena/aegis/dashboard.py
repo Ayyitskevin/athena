@@ -197,3 +197,22 @@ def totals(
         "projects": project_count,
         "active_sprints": active_sprint_count,
     }
+
+
+def first_steps(conn: sqlite3.Connection) -> dict | None:
+    """What a new instance still lacks before an agent can work (Q6.3 of
+    docs/plans/CONVERSATION_SPEC.md): an agent account, and an issue. None
+    once it has both, so the dashboard's "Start here" goes away by itself.
+
+    Counts every account and every issue, hidden or not: it answers "has
+    anybody set this up", for an administrator, and names nothing."""
+    has_agent = (
+        conn.execute(
+            "SELECT 1 FROM users WHERE is_agent = 1 AND removed_at IS NULL LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+    has_issue = conn.execute("SELECT 1 FROM issues LIMIT 1").fetchone() is not None
+    if has_agent and has_issue:
+        return None
+    return {"has_agent": has_agent, "has_issue": has_issue}

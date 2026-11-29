@@ -123,7 +123,17 @@ def test_claim_words_keeps_what_it_cannot_read():
             "path_fence unresolved; coordination_root null"
         }
     )
-    assert unresolved.endswith("; paths fenced as written, root unknown")
+    assert unresolved.endswith("; paths fenced, root unresolved")
+    # The common fence, paths declared with no root named, in words too (Q6.5).
+    lexical = render.claim_words(
+        {
+            "detail": "generation abc123; until 2026-11-28 15:38:01; "
+            "path_fence lexical, root unknown; coordination_root null"
+        }
+    )
+    assert lexical == (
+        "until 2026-11-28 15:38:01 UTC; paths fenced as written, root unknown"
+    )
     # An imported or older row in another form is shown whole, never dropped.
     assert render.claim_words({"detail": "claimed by hand"}) == "claimed by hand"
     assert render.claim_words({"detail": None}) == ""

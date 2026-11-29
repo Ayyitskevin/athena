@@ -247,6 +247,7 @@ def agents_admin(
     budget_set: str | None = Query(None),
     budget_cleared: str | None = Query(None),
     decided: str | None = Query(None),
+    answered: str | None = Query(None),
     gate_changed: str | None = Query(None),
     notice: str | None = Query(None),
     error: str | None = Query(None),
@@ -288,6 +289,11 @@ def agents_admin(
         notice = (
             "Sent back: the requester reads your note on its next attempt and "
             "may ask again after it."
+        )
+    elif answered:
+        notice = (
+            "Answered: your answer is a comment on the issue. The agent reads it "
+            "when it picks the issue up again."
         )
     elif gate_changed:
         notice = _outcome(*_OUTCOMES["gate_changed"], name)

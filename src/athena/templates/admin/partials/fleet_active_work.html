@@ -140,6 +140,8 @@
                         {% if work.run.evidence_links_available %}
                         <a href="/admin/agents/runs/{{ work.run.run_id }}/replay.json">replay.json</a>
                         <div><a href="/aegis/activity/runs/{{ work.run.run_id }}/lineage">lineage</a></div>
+                        {# Q6.2: steer from the claim's own row. #}
+                        <div><a href="/aegis/activity/runs/{{ work.run.run_id | urlencode }}/lineage#run-controls-heading">steer or stop</a></div>
                         {% elif work.run.replay_ready %}
                         <span class="muted">Evidence exists, but this run ID cannot be opened as a page.</span>
                         {% else %}

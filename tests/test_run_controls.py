@@ -1477,7 +1477,10 @@ def test_run_page_panel_records_requests_with_truthful_wording(tmp_path):
         page = client.get("/aegis/activity/runs/web-run/lineage")
         assert page.status_code == 200
         assert "Run controls" in page.text
-        assert "acknowledged means it reported receipt" in page.text
+        flat = " ".join(page.text.split())
+        assert "Acknowledged means it reported receipt" in flat
+        # And how the request arrives, which is no longer "when it next asks".
+        assert "It is told on its next answer from Athena" in flat
         csrf, minted_key = _panel_form(page.text)
 
         form = {

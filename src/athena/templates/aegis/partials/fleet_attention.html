@@ -58,7 +58,7 @@
                     · {{ item.examined }} of {{ item.total }} examined
                 </span>
                 {% if item.next_action == "operator-link" and item.link %}
-                <a href="{{ item.link }}">Open {{ row.kind | lower }}</a>
+                <a href="{{ item.link }}">{{ row.link_label or ("Open " ~ (row.kind | lower)) }}</a>
                 {% elif item.next_action == "agent-command" %}
                 <code>{{ item.command }}</code>
                 {% elif item.signal == "awaiting_input" %}

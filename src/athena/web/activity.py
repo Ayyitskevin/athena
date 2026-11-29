@@ -427,8 +427,9 @@ def create_run_control_web(
             f"{back}?{urlencode({'error': exc.detail})}", status_code=303
         )
     notice = (
-        f"Recorded the {control['kind']} request. The run's agent will be told "
-        "when it next asks; nothing has been changed or stopped."
+        f"Recorded the {control['kind']} request. The run's agent is told on "
+        "the next answer Athena gives it, and cannot complete a claim under "
+        "this run before it acknowledges; nothing has been changed or stopped."
     )
     return RedirectResponse(f"{back}?{urlencode({'notice': notice})}", status_code=303)
 

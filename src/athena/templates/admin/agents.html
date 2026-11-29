@@ -28,6 +28,34 @@
 {% if notice %}<div class="success">{{ notice }}</div>{% endif %}
 {% endif %}
 
+{# A new agent's token is shown once, so it is the first thing on the page
+   that answers the form, in a panel like every other boxed surface (Q6.4). It
+   was below the approvals and questions panels, unpadded. #}
+{% if onboarded %}
+<section class="panel" id="onboarded" aria-labelledby="onboarded-heading">
+    <div class="panel-head"><h2 id="onboarded-heading">Agent onboarded: {{ onboarded.user.name }}</h2></div>
+    <div class="panel-body">
+        <p class="subtitle">
+            Handle: <code>{{ onboarded.user.email }}</code>. The token below is shown
+            once and never again. Paste the MCP configuration into the agent's client
+            (Grok, Claude Code, Codex, or any MCP runner) to connect it with exactly
+            the scopes you granted. Agents do not use a password.
+        </p>
+        <h3>Token</h3>
+        <pre class="token-secret">{{ onboarded.token.token }}</pre>
+        <p><button type="button" class="copy-command-button" data-copy-command="{{ onboarded.token.token }}">Copy token</button></p>
+        <h3>MCP configuration</h3>
+        <pre class="token-secret">{{ onboarded.config_json }}</pre>
+        <p><button type="button" class="copy-command-button" data-copy-command="{{ onboarded.config_json }}">Copy configuration</button></p>
+        <p class="subtitle">
+            Next: <a href="/aegis">create an issue</a> and assign it to
+            {{ onboarded.user.name }}. It appears on the agent's desk, and anything
+            the agent asks you appears on the <a href="/aegis/dashboard">dashboard</a>.
+        </p>
+    </div>
+</section>
+{% endif %}
+
 {% if unanswered_kills %}
 <section class="panel" aria-labelledby="unanswered-kills-heading">
     <div class="panel-head">
@@ -191,7 +219,9 @@
         <p class="subtitle">
             Runs that yielded a claim with a blocking question nobody has resumed,
             oldest first. The question is the agent's own text, shown as written.
-            It is closed by resuming the handoff; once someone else has commented on,
+            Answer one here: your answer is a comment on its issue, and the agent
+            reads it when it picks the issue up again. A question is closed by
+            the agent resuming the handoff; once someone else has commented on,
             moved, reassigned or claimed the issue, it reads "answered, waiting on the
             agent". Nothing enforces a response time.
         </p>
@@ -207,6 +237,17 @@
                     · {{ question.reason | replace('_', ' ') }}
                 </span>
                 <div>{{ question.blocking_question }}</div>
+                {# Answered here, where it is listed (Q6.1): a comment on the
+                   issue is what answers a question, and the agent reads it
+                   with the handoff when it picks the issue up again. #}
+                <form method="post" action="/aegis/issues/{{ question.issue.id }}/comments" class="comment-form">
+                    {% include "partials/csrf.html" %}
+                    <input type="hidden" name="return_to" value="questions">
+                    <label for="answer-{{ question.issue.id }}">{{ "Add to your answer" if question.answered else "Answer" }}</label>
+                    <textarea id="answer-{{ question.issue.id }}" name="body" rows="2" required
+                              placeholder="Your answer is posted as a comment on the issue"></textarea>
+                    <button type="submit" class="button small">Answer</button>
+                </form>
             </li>
             {% endfor %}
         </ul>
@@ -275,20 +316,6 @@
         </div>
     </div>
 </section>
-{% endif %}
-
-{% if onboarded %}
-<div class="panel">
-    <h3>Agent onboarded: {{ onboarded.user.name }}</h3>
-    <p class="note-small">
-        Handle: <code>{{ onboarded.user.email }}</code>. The token below is shown
-        once and never again. Paste the MCP config into the agent's client
-        (Grok, Claude Code, Codex, or any MCP runner) to connect it with exactly
-        the scopes you granted. Agents do not use a password.
-    </p>
-    <pre class="token-secret">{{ onboarded.token.token }}</pre>
-    <pre class="token-secret">{{ onboarded.config_json }}</pre>
-</div>
 {% endif %}
 
 <section class="panel" id="onboard" aria-labelledby="onboard-heading">

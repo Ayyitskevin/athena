@@ -294,11 +294,16 @@ _CLAIM_DETAIL = re.compile(
     r"coordination_root .*$",
     re.DOTALL,
 )
+#: The four fences a claim records (aegis/leases.py), in an operator's words.
+#: "lexical, root unknown" is the common one: paths declared with no root named.
 _FENCE_WORDS = {
     "issue_only": "",
     "rooted": "; paths fenced within their root",
-    "unresolved": "; paths fenced as written, root unknown",
+    "lexical, root unknown": "; paths fenced as written, root unknown",
+    "unresolved": "; paths fenced, root unresolved",
 }
+#: A completion's header when it is only the possession's generation.
+_GENERATION_ONLY = re.compile(r"^generation [0-9a-f]+;?\s*$")
 
 
 def claim_words(event: Mapping[str, Any]) -> str:
@@ -320,6 +325,37 @@ def claim_words(event: Mapping[str, Any]) -> str:
     )
 
 
+#: Verbs the history says in words of their own; any other verb is said as
+#: itself with its underscores as spaces ("set parent", not ``set_parent``).
+_VERB_WORDS = {
+    "approval_requested": "asked for approval",
+    "approval_approved": "approved",
+    "approval_rejected": "rejected",
+    "approval_sent_back": "sent back, to be asked again",
+    "approval_consumed": "used the decision on",
+    "lease_renewed": "renewed the claim",
+    "claim_completed": "completed the claim",
+    "claim_yielded": "yielded the claim",
+}
+
+
+def event_words(event: Mapping[str, Any]) -> str:
+    """One event as a line of an issue's history, in an operator's words
+    (Q6.5): the verb in words, a claim's detail through :func:`claim_words`,
+    and a completion without its generation hash or its report payload. The
+    stored verb and detail stay in the trail; this is only how a page says
+    them."""
+    verb = str(event.get("verb") or "")
+    words = _VERB_WORDS.get(verb, verb.replace("_", " "))
+    if verb in ("claimed", "lease_renewed"):
+        detail = claim_words(event)
+    elif verb == "claim_completed":
+        detail = completion_parts(event)["shown"]
+    else:
+        detail = event.get("detail") or ""
+    return f"{words} {detail}".strip()
+
+
 def completion_parts(event: Mapping[str, Any]) -> dict[str, Any]:
     """Split one ``claim_completed`` row for the report partial (U9).
 
@@ -327,15 +363,22 @@ def completion_parts(event: Mapping[str, Any]) -> dict[str, Any]:
     bounded and well formed — or None, in which case ``header`` is the whole
     detail, shown as wrapped text so nothing is dropped. The inbox row names the
     event's import stamp ``event_imported_at``; an imported row never becomes a
-    native report. Returns plain values: autoescape does the rest."""
+    native report. ``shown`` is the header's visible text: empty when the
+    header is only the generation. Returns plain values: autoescape does the
+    rest."""
     detail = event.get("detail") or ""
     imported = event.get("imported_at", event.get("event_imported_at"))
     report = lease_commands.reported_completion(
         {"verb": event.get("verb"), "detail": detail, "imported_at": imported}
     )
     if report is None:
-        return {"header": detail, "report": None}
-    return {"header": completion_header(detail), "report": report}
+        return {"header": detail, "shown": detail, "report": None}
+    header = completion_header(detail)
+    # The generation identifies the possession for a machine; an operator
+    # reads "completed the claim" and the report (Q6.5). It stays in the trail
+    # and in the row's title. Anything else in the header is shown.
+    shown = "" if _GENERATION_ONLY.match(header) else header
+    return {"header": header, "shown": shown, "report": report}
 
 
 def render_comment(conn: sqlite3.Connection, text: str | None) -> Markup:

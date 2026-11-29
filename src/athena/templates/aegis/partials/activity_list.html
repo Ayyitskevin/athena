@@ -13,7 +13,7 @@
     <li class="activity-item">
         <span class="activity-actor">{{ e.actor_name }}</span>
         {% if completion is not none %}
-            completed the claim{% if completion.header %} <span class="activity-detail">{{ completion.header }}</span>{% endif %}
+            <span title="{{ completion.header }}">completed the claim</span>{% if completion.shown %} <span class="activity-detail">{{ completion.shown }}</span>{% endif %}
         {% elif e.verb in ["claimed", "lease_renewed"] %}
             {# K3.2: how long and how fenced, in words. The stored detail (the
                generation, the root) stays in the trail and in the title. #}
@@ -74,8 +74,19 @@
                otherwise (including when no hosts were passed). #}
             <span class="muted">reported</span>
             <span class="activity-detail">{{ e.detail | forge_detail(forge_hosts | default([])) }}</span>
+        {% elif e.verb == "approval_requested" %}
+            asked for approval <span class="activity-detail">{{ e.detail }}</span>
+        {% elif e.verb == "approval_approved" %}
+            approved <span class="activity-detail">{{ e.detail }}</span>
+        {% elif e.verb == "approval_rejected" %}
+            rejected <span class="activity-detail">{{ e.detail }}</span>
+        {% elif e.verb == "approval_sent_back" %}
+            {# Q3: "not yet". The requester reads the note and may ask again. #}
+            sent back, to be asked again <span class="activity-detail">{{ e.detail }}</span>
         {% else %}
-            {{ e.verb }}{% if e.detail %} <span class="activity-detail">{{ e.detail }}</span>{% endif %}
+            {# A verb with no words of its own is said as itself, in words, not
+               as an identifier (Q6.5): "set parent", not set_parent. #}
+            {{ e.verb | replace("_", " ") }}{% if e.detail %} <span class="activity-detail">{{ e.detail }}</span>{% endif %}
         {% endif %}
         {% if show_target %}
             {% if e.verb in ["page_deleted", "space_deleted"] %}

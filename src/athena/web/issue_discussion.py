@@ -36,17 +36,27 @@ from athena.web.issue_html import (
 
 router = APIRouter()
 
+#: Where a posted comment lands when its form names where it came from. Any
+#: other value, or none, lands on the issue.
+_RETURN_TO = {"questions": "/admin/agents?answered=1#questions"}
+
 
 @router.post("/aegis/issues/{issue_id}/comments", dependencies=[Depends(verify_csrf)])
 def add_issue_comment(
     request: Request,
     issue_id: int,
     body: str = Form(""),
+    return_to: str = Form(""),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     """Post a comment from the detail page. Gated on the session user (the
     author is the session, never a form field), then 303-redirects back to the
-    issue so the new comment shows."""
+    issue so the new comment shows.
+
+    The questions panel posts an answer here too (Q6.1) and names itself in
+    ``return_to``: the redirect then goes back to the panel, where the question
+    now reads as answered. ``return_to`` is a name from a closed set, never a
+    path, so nothing a form sends can choose where the browser lands."""
     user = getattr(request.state, "user", None)
     if user is None:
         # The session expired under a comment: the answer shows what was
@@ -68,7 +78,8 @@ def add_issue_comment(
 
     # The command owns the insert AND its atomic 'commented' event (auto-watch + mentions).
     comment_commands.create_comment(conn, actor=user, issue_id=issue_id, body=body)
-    return RedirectResponse(f"/aegis/issues/{issue_id}", status_code=303)
+    landing = _RETURN_TO.get(return_to, f"/aegis/issues/{issue_id}")
+    return RedirectResponse(landing, status_code=303)
 
 
 def _own_comment_or_response(conn, issue_id, comment_id, user, *, allow_admin=False):

@@ -1,0 +1,1 @@
+- The operator answers a listed question from the questions panel (the answer is a comment on the issue), and steers a run from the claim: the issue page and the claim's Mission Control row link to the steer form, which is first on the run's page.

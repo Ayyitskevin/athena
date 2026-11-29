@@ -35,6 +35,13 @@
             <div class="sub">handoff open · {{ open_claim_handoff.reason }} · not resumed</div>
             {% endif %}
             {% if is_admin %}
+            {# Q6.2: steer from the claim. The run is the holder's newest tagged
+               event on this issue in the loaded window: the run that is doing
+               the work, which is the one a steer is addressed to. #}
+            {% set holder_run = (activity | selectattr("actor_id", "equalto", lease.holder_id) | selectattr("run_id") | list | first) if activity else none %}
+            {% if holder_run %}
+            <div class="sub"><a href="/aegis/activity/runs/{{ holder_run.run_id | urlencode }}/lineage#run-controls-heading">Steer or stop this run</a></div>
+            {% endif %}
             {# U3: an admin ends this one live lease through complete_claim, the
                command REST uses. The form carries the generation of the
                possession shown here (GET /issues/{id}/lease serves it to any
