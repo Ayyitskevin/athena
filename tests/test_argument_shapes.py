@@ -34,8 +34,11 @@ class _NoServer:
 
 
 def _object_item(schema: dict[str, Any]) -> bool:
-    options = schema.get("anyOf", [schema])
-    return any(option.get("type") == "object" for option in options)
+    for option in schema.get("anyOf", [schema]):
+        kind = option.get("type")
+        if "object" in (kind if isinstance(kind, list) else [kind]):
+            return True
+    return False
 
 
 def _lists_of_objects(tool) -> list[str]:
@@ -72,6 +75,20 @@ def test_the_report_lists_and_yield_evidence_publish_their_item_shape():
         "not_assessed",
         "inconclusive",
     ]
+    # An evidence object's shape is written out once, on complete_claim (habit
+    # E7.2): the seat's listing carried it twice, 690 bytes of it for a yield.
+    # yield_claim says an item is a string or an object, and where the shape is.
+    evidence = listed["complete_claim"].inputSchema["properties"]["evidence"]
+    kinds = {
+        kind
+        for option in evidence["items"]["anyOf"]
+        for kind in option["properties"]["kind"].get("enum", [])
+        + [option["properties"]["kind"].get("const")]
+    }
+    assert "command" in kinds
+    yielded = listed["yield_claim"].inputSchema["properties"]["evidence"]
+    assert yielded["items"] == {"type": ["string", "object"]}
+    assert "objects as complete_claim's" in listed["yield_claim"].description
 
 
 def test_a_wrong_shape_is_refused_with_the_field_an_example_and_next():

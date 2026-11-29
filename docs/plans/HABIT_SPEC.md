@@ -3,7 +3,8 @@
 Date: 2026-11-29. Baseline: `fb010d0` (`main` after the recovery
 specification, #508).
 Status: **specified. Accepted by the owner on 2026-11-29 ("lets go with your
-rec"). Every decision below is reversible. Built: E1, E2 and E3 (group 1).**
+rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
+(#509).**
 Requirement IDs begin `E`. Decision IDs continue the recovery
 specification's, from D54.
 
@@ -204,8 +205,12 @@ Five completions of ten said nothing. Four agents had to read twice that
 `close_status` the issue is closed; without, it stays open and goes to
 whoever answers for it (E5.1).
 
-**E7.2 The shape of an evidence item is listed once and smaller.** It is
-written out in full in two schemas today, 1,600 bytes of the seat's listing.
+**E7.2 The shape of an evidence item is listed once.** It was written out
+in full in two schemas, 690 bytes of the seat's listing for the second.
+`complete_claim` keeps the typed shape. `yield_claim` lists an item as a
+string or an object and says the object is `complete_claim`'s. What either
+accepts is unchanged. (Built with group 1: it is what pays for E1's wider
+`issue_id` in the listing.)
 
 ### E8. A project's rules travel with its work
 
