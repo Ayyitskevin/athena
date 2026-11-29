@@ -60,7 +60,12 @@ is the request's own: omit `run_id` and the run the request is tagged with
 would drop or reshape (a reserved namespace, over 200 characters, not a printable
 run id) is refused `422 run_header_invalid`, never read as absent. MCP callers use
 `heartbeat_agent_run()` under the same rules: `athena-mcp` tags every request with
-the session's run (`current_run()`).
+the session's run (`current_run()`). An `athena-mcp` process also sends this PUT
+itself, every `ATHENA_MCP_CHECKIN_SECONDS` (45; `0` sends none), from the
+session's first write until the process ends: a live session's claim is then
+not raised as silent, and a session that dies is raised within the stale
+threshold instead of at its lease's end. It is still a report by the agent's
+own process, not something Athena verified.
 
 The first accepted PUT records `first_seen_at`. Every accepted repeat for that same
 agent and run refreshes the server-owned `last_seen_at`, so callers should send PUTs

@@ -318,8 +318,8 @@ def _to_item(
         "runbook": runbook_hints.runbook_narration(conn, issue_id, actor=actor),
         "complete_does_not_close_issue": True,
         "next_after_complete": (
-            "complete_claim releases the lease only; PATCH the issue status "
-            "to done if the work is finished"
+            "complete_claim releases the lease only; pass close_status with "
+            "it to close the issue too"
         ),
         "delegated_at": row["delegated_at"],
         "delegated_by": {

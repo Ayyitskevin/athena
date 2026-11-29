@@ -1,0 +1,1 @@
+- `athena-mcp` checks its own run in every `ATHENA_MCP_CHECKIN_SECONDS` (45; `0` sends none), from the session's first write until the process ends, so a claim held by a live session is not raised as "missed its check-in" and a dead session is raised within the stale threshold.

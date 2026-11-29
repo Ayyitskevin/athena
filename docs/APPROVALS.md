@@ -183,6 +183,13 @@ receipt, so the same key runs again.
 the agent cannot act on, and is refused (422). The newest decision governs, so
 a request rejected after an earlier one was sent back is final.
 
+Until that one 409 is given, the note is also on the requester's desk:
+`work.waiting_on_operator` lists the request with `sent_back: true` and its
+`decision_note`, and the desk's `next` says to do what the note asks and make
+the call again. The `approval_sent_back` event a waiting agent receives says
+the same. Reading the desk is not the delivery: the next attempt still answers
+409 once, and that is what the trail records as read.
+
 ## Surfaces
 
 ```text

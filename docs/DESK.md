@@ -90,8 +90,10 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
    an answer), `complete_run_control(control_id)` with a summary, or a handoff
    for `request_fresh_context`;
 3. a handoff to resume on an issue you hold: `resume_claim_handoff`;
-4. your own question that another account has answered
-   (`work.waiting_on_operator`, `answered`): `get_issue_work_context(issue_id)`,
+4. an answer to something you asked (`work.waiting_on_operator`): a request
+   the operator sent back (`sent_back`; no tool: do what its `decision_note`
+   asks, then make the refused call again), or your own question that another
+   account has answered (`answered`): `get_issue_work_context(issue_id)`,
    which holds the handoff with the reply;
 5. your lease expiring within 10 minutes: renew with
    `claim_issue(issue_id, generation)`; or already lapsed: clear it with
@@ -124,7 +126,7 @@ argument the move cannot supply (a comment's `body`).
 | `work.ready` | issues you could claim now, in claim order (see below); each says why it is yours, the previous holder of a lapsed lease, and any open handoff with its `blocking_question` and the `replies` posted since. Also `GET /desk/ready?limit=` alone | 20 (REST 1-50), `total` and `clipped`; `held_by_you` counts your live leases |
 | `work.sub_issues_done` | open issues you created or are assigned whose every sub-issue is done (archived ones aside): finished underneath, waiting on you to check and close. Nothing closes an issue for you. The standing form of the `children_done` notice | 5, `total` and `clipped` |
 | `work.waiting_on` | issues you delegated that the delegate has neither claimed nor worked on for 24h | 20, `total` |
-| `work.waiting_on_operator` | what **you** asked a human that is still open: your blocking questions nobody has resumed (`kind: question`, with `answered`: another account has answered since, so it waits on you now) and your pending approvals (`kind: approval`), oldest first. Read it before asking again. Nothing enforces a response time. `not_offered`: issues the ready lane holds back from you until another account answers (see below), each with `reason` `awaiting_answer` or `completed_by_you`, `settled_by_you`, and `settled_at` only when the settlement was yours | 20, `total` across both kinds; `not_offered` 20 with its own `total` |
+| `work.waiting_on_operator` | what **you** asked a human that is still open: your blocking questions nobody has resumed (`kind: question`, with `answered`: another account has answered since, so it waits on you now) and your approvals (`kind: approval`): the pending ones, and each one the operator sent back whose note you have not yet been answered with (`sent_back: true`, with `decision_note`, `decided_by` and `decided_at`; it leaves when your next attempt reads the note), oldest first. Read it before asking again. Nothing enforces a response time. `not_offered`: issues the ready lane holds back from you until another account answers (see below), each with `reason` `awaiting_answer` or `completed_by_you`, `settled_by_you`, and `settled_at` only when the settlement was yours | 20, `total` across both kinds; `not_offered` 20 with its own `total` |
 | `signals` | unread notifications, `events_since_cursor`, `latest_visible_event_id`. With `?group=issue` (the MCP desk's default, AD12) the notification preview is one row per target, as `GET /notifications/grouped` answers: `count`, `unread`, `verbs`, `newest` and the `unread_ids` that `mark_notification_read(ids=...)` takes | 10 notifications, count capped at 500 |
 | `cursor` | your stored position, or `null` | — |
 | `office` | your chair, fence overlaps and what to sit in next, as `GET /office` answers it ([OFFICE.md](OFFICE.md)) | one chair |

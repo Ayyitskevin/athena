@@ -538,6 +538,17 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
             },
         )
     for item in work["waiting_on_operator"]["items"]:
+        # A request of yours the operator sent back (Q3): no tool to name, the
+        # call to make again is the one that was refused. The note is in the
+        # lane; a `why` never carries a person's words.
+        if item["kind"] == "approval" and item.get("sent_back"):
+            add(
+                f"the operator sent back your request ({item['action_kind']}) on "
+                f"{item['target_kind']} #{item['target_id']}: do what the note in "
+                "work.waiting_on_operator asks, then make the call again",
+                None,
+                {},
+            )
         # Your own question, answered by another account since (Q5.2): it waits
         # on you now. The work context holds the handoff with the reply and the
         # tag a claim needs.
@@ -630,6 +641,13 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     askers = authorship.accounts(conn, (item["asked_by"]["id"] for item in questions))
     for item in questions:
         item[authorship.KEY] = askers.get(item["asked_by"]["id"])
+    # A sent-back request's note is its decider's words.
+    sent_back = [item for item in waiting["items"] if item.get("sent_back")]
+    deciders = authorship.accounts(
+        conn, (item["decided_by"]["id"] for item in sent_back)
+    )
+    for item in sent_back:
+        item[authorship.KEY] = deciders.get(item["decided_by"]["id"])
     # An open control's payload is its requester's; nobody has settled it, so
     # its result_summary is still empty.
     authorship.stamp(conn, desk["asks"]["run_controls"]["items"], id_key="requested_by")

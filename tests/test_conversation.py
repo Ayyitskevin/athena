@@ -680,6 +680,69 @@ def test_a_request_sent_back_is_read_once_and_then_asked_again(tmp_path):
         assert read_at is not None
 
 
+def test_a_note_sent_back_is_on_the_requesters_desk_until_it_is_read(tmp_path):
+    """The acceptance run's gap: a seat told "sent back" by an event made four
+    reads looking for the note, because only the refused call carried it."""
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+        other = onboard_agent(client, email="terra@e.com", name="Terra")
+        first = _close(client, sol, work["id"]).json()["approval"]
+        note = "Add a test for zero yen first."
+        _ok(_decide(client, first["id"], "send_back", note))
+
+        desk = _desk(client, sol)
+        waiting = desk["work"]["waiting_on_operator"]
+        assert waiting["total"] == 1
+        (item,) = waiting["items"]
+        assert item["kind"] == "approval" and item["id"] == first["id"]
+        assert item["sent_back"] is True and item["decision_note"] == note
+        assert item["decided_by"] == {"id": 1, "name": "Ann"}
+        # The note is the operator's words, and says so.
+        assert item["authored_by"] == {"id": 1, "is_agent": False}
+        assert "`sent_back`" in waiting["meaning"]
+        # The desk's next move says what to do; it names no tool, because the
+        # call to make again is the one that was refused.
+        (move,) = [m for m in desk["next"] if "sent back" in m["why"]]
+        assert move["tool"] is None and "issue.close" in move["why"]
+        assert f"issue #{work['id']}" in move["why"]
+        assert note not in move["why"]  # a why never carries a person's words
+
+        # The event a requester waits on says where the note is.
+        conn = db.connect(db_file)
+        try:
+            detail = conn.execute(
+                "SELECT detail FROM activity WHERE verb = 'approval_sent_back'"
+            ).fetchone()["detail"]
+        finally:
+            conn.close()
+        assert "next attempt" in detail and "desk" in detail
+
+        # Nobody else's desk carries it.
+        assert _desk(client, other)["work"]["waiting_on_operator"]["total"] == 0
+
+        # Reading the desk is not delivery: the next attempt still answers once.
+        told = _close(client, sol, work["id"])
+        assert told.status_code == 409 and told.json()["code"] == "approval_sent_back"
+        # Delivered, it leaves the desk.
+        after = _desk(client, sol)
+        assert after["work"]["waiting_on_operator"]["total"] == 0
+        assert not [m for m in after["next"] if "sent back" in m["why"]]
+
+        # A plain decision's event keeps its short detail.
+        second = _close(client, sol, work["id"]).json()["approval"]
+        _ok(_decide(client, second["id"], "approve"))
+        conn = db.connect(db_file)
+        try:
+            approved = conn.execute(
+                "SELECT detail FROM activity WHERE verb = 'approval_approved'"
+            ).fetchone()["detail"]
+        finally:
+            conn.close()
+        assert approved == f"issue.close (approval #{second['id']})"
+
+
 def test_a_plain_rejection_stays_permanent(tmp_path):
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:

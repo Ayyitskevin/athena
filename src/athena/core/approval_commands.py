@@ -119,7 +119,14 @@ def decide(
             verb=_DECISION_VERBS[decision],
             target_kind=request.target_kind,
             target_id=request.target_id,
-            detail=f"{request.action_kind} (approval #{request_id})",
+            # A requester waits on this event. For a request sent back it says
+            # where the note is, so the wait's answer is enough to act on.
+            detail=f"{request.action_kind} (approval #{request_id})"
+            + (
+                "; the note answers the requester's next attempt and is on its desk"
+                if decision == "send_back"
+                else ""
+            ),
             commit=False,
         )
         decided = get_request(conn, request_id)

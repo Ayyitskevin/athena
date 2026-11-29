@@ -73,7 +73,7 @@ file's section census.
   to switch runs. Each `athena-mcp` process starts a new run unless
   `ATHENA_RUN_ID` is set in its env; `my_desk()` shows `identity.last_run`,
   the run of your newest tagged write, so set `ATHENA_RUN_ID` to it to keep one
-  slice on one run across restarts. Heartbeat while working. Heartbeat records an authenticated report, not process liveness
+  slice on one run across restarts. `athena-mcp` checks the run in for you while the session lives. A check-in records an authenticated report, not process liveness
   or lease renewal; `heartbeat_agent_run()` reports on the session's run. Renew
   before expiry with the generation alone (no issue ETag unless the renewal
   changes `paths` or the root). Untagged writes are not replayable as a unit.

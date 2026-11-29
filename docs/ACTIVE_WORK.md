@@ -24,8 +24,10 @@ does not create a second run table, poll processes, or mutate work.
    An `If-Match` a renewal does send is still checked, and a stale tag refuses
    without extending the lease. An expired possession needs a deliberate new
    acquisition, not a blind renewal retry (`aegis/lease_commands.py::claim_issue`).
-5. While work continues, send `heartbeat_agent_run()` (or
-   `PUT /agent-runs/heartbeat`) and make audited writes under the same run id.
+5. While work continues, the run checks in and makes audited writes under the
+   same run id. An `athena-mcp` session checks its own run in on a timer
+   (`ATHENA_MCP_CHECKIN_SECONDS`, from its first write until the process ends);
+   a REST client sends `PUT /agent-runs/heartbeat` itself.
    An omitted `run_id` is the session's run (`X-Athena-Run`); a different one is
    refused `run_id_mismatch`.
    This records that the authenticated agent reported for the run; it does not

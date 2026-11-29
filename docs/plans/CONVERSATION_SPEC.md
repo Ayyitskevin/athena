@@ -3,7 +3,8 @@
 Date: 2026-11-28. Baseline: `d116910` (`main` after the consolidation, #499).
 Status: **specified; decisions accepted by the owner's delegation of
 2026-11-28 ("build up the spec then build it"). Built: Q1, Q4, Q5, Q7 (#500);
-Q2, Q3 (#501); Q6 (this change).**
+Q2, Q3 (#501); Q6 (#502); Q8, the acceptance run and its two fixes (#503).
+Complete.**
 Requirement IDs begin `Q`. Decision IDs continue the consolidation
 specification's, from D41.
 
@@ -138,6 +139,17 @@ same key runs again. A plain rejection stays permanent and its page says so.
 wherever a request is decided: the agents page and the command palette. The
 decision is recorded as its own event, `approval_sent_back`.
 
+**Q3.4 The note is where the requester looks, until it is read.** Added
+after the acceptance run: the seat that was sent back learned of it from an
+event that said only "issue.close (approval #2)", and made four reads before
+it guessed that repeating the refused call would answer with the note. Until
+that one 409 is given, the request is on the requester's desk
+(`work.waiting_on_operator`, `sent_back: true`, with the `decision_note`), the
+desk's `next` says to do what the note asks and make the call again, and the
+`approval_sent_back` event's detail says where the note is. Reading the desk
+is not the delivery: the next attempt still answers 409 once, and that is what
+the trail records as read.
+
 *Done when* the acceptance run's agent, sent back with a note, does what the
 note says and gets a new request the operator approves.
 
@@ -204,6 +216,12 @@ left two things to change.
 The schema carried it; two calls asked for 60.
 **Q7.2** `examples/desk_loop.md` is the loop as it is now.
 
+**Q7.3** A write that takes neither `idempotency_key` nor `if_match` does
+not carry the one-line pointer to their rules. Added after the acceptance run:
+two fresh agents read "Retry keys and ETags: see the server instructions" on
+`advance_desk_cursor` as "takes idempotency_key", passed one and were refused.
+Eleven tools lose the line; the 59 that take a key or a tag keep it.
+
 *Done when* no call in the acceptance run asks to wait longer than 25
 seconds.
 
@@ -215,10 +233,14 @@ on the operator's card, so the card flagged every agent that was simply
 working.
 
 **Q8.1** While an `athena-mcp` process has a run and has made a write under
-it, the process checks that run in on a timer. A check-in then means what the
-card says it means: the session that holds the claim is alive. A session that
-dies stops checking in and is flagged within the threshold, not at the
-lease's end. One setting turns it off.
+it, the process checks that run in on a timer
+(`ATHENA_MCP_CHECKIN_SECONDS`, 45). A check-in then means what the card says
+it means: the session that holds the claim is alive. A session that dies stops
+checking in and is flagged within the threshold, not at the lease's end. `0`
+turns it off. A session that only reads sends none, and neither does a
+person's: a check-in is an agent's, and the account is read once so no
+refusal is recorded against a person. A 401 or 403 ends the check-ins; any
+other failure is tried again at the next beat and never raised.
 
 *Done when* a claim held by a live session is not flagged in the acceptance
 run, and a test shows the check-ins stop with the process.
@@ -258,6 +280,10 @@ run, and a test shows the check-ins stop with the process.
   question.
 - Q5.1 adds three fields to the ready lane's and the pickup's `open_handoff`.
 - Q8.1 makes `athena-mcp` send check-ins without being called.
+- Q3.4 adds a requester's sent-back, unread requests to its own
+  `work.waiting_on_operator` (counted in `total`), a desk `next` move with no
+  tool, and a clause to the `approval_sent_back` event's detail.
+- Q7.3 removes one line from the descriptions of eleven tools.
 
 Not changed: routes, tools, tables, visibility (hidden reads as missing), a
 plain rejection (permanent), coverage floors.
@@ -291,15 +317,75 @@ product gate passes on its head:
 
 Then the mock run again, with fresh agents, as the acceptance test.
 
+## Acceptance run
+
+2026-11-29, on a fresh instance running the code of all four groups: one
+operator in a browser, and four sessions of agents that had never seen Athena
+(a conductor, two seats, and a second conductor session later), each given
+only its MCP configuration and one sentence. The same outcome as the mock
+run: three slices of a small pricing library, one of them gated on the
+operator's approval to close. The host stopped the run for 2 h 33 min in the
+middle (00:14 to 02:46 UTC); the same seat resumed it. 112 calls.
+
+What happened, by requirement:
+
+- **Q1.** The seat asked with a `needs_input` yield (00:12:39). The attention
+  card read "Questions waiting on you 1" and the Now queue carried it.
+- **Q6.** The operator answered from the questions panel in one step and
+  landed back on it, the row reading "answered, waiting on the agent". The
+  steer was sent from the claim on the issue page, where Run controls was the
+  first panel. On first sign-in the dashboard said where to start, and the new
+  agent's token was the first panel on the page.
+- **Q5.** The seat's next desk opened with "your question on issue #4 has an
+  answer", and `claim_next_ready` carried the question and the reply.
+- **Q2.** The steer was stored at 00:13:18, rode on the seat's next two
+  answers at 00:13:21, and was acknowledged at 00:13:25. Its line is in the
+  slice's commit.
+- **Q3.** The close was sent back with a note; the seat read it (one 409),
+  added the test the note asked for, asked again, and the new request was
+  approved.
+- **Q4.** A fresh conductor session's desk opened with "every sub-issue of
+  issue #1 is done; check it and close it". It checked the three slices and
+  the tests, and closed the outcome.
+- **Q7.** No wait asked for more than 25 seconds (17 waits), and no call
+  passed `ref` where `issue_id` is taken.
+- **Q8.** Every session that wrote checked its run in until its process
+  ended, and no claim of a live session was flagged.
+
+Five of the 112 calls were refused (the mock run: 12 of 107). One was the
+note's own delivery, by design. One was a control that had expired while the
+host was down. Three were for a shape: a report's `subject` given as a string,
+and the retry key passed to `advance_desk_cursor` twice.
+
+What it found, and what was done:
+
+- **Fixed in this change:** the note of a sent-back request was readable only
+  by repeating the refused call (Q3.4); the retry-key pointer on tools that
+  take no key (Q7.3); and a delegation's `next_after_complete`, which told an
+  MCP agent to "PATCH the issue status" where `complete_claim` takes
+  `close_status`.
+- **Left, each small and none in the way of the run:**
+  - an issue whose lapsed claim its holder clears with `complete_claim` is
+    then "completed by you", so `claim_next_ready` does not offer it back and
+    the holder must know to call `claim_issue`. The conductor closing a
+    finished outcome met the same thing: the desk said "close it" while
+    listing the issue as not offered;
+  - `warnings: ["context_clipped"]` on a work context whose every section
+    says `clipped: false`;
+  - a control that expires unanswered is on no desk afterwards;
+  - `create_issue` does not echo the delegates it was given, and tool
+    descriptions name documents by repository path, which does not say
+    whether an agent can read them over MCP.
+
 ## Scorecard
 
 | measure | baseline | target | now |
 |---|---|---|---|
-| a fresh agent's question on the attention card | 0 of 1 | every one | |
-| steer sent mid-task, read before the claim completes | no (140 s, after) | yes | |
-| asks possible after "not yet" | 0 | 1 | |
-| finished outcome offered for closing | no | yes | |
-| the answer to a question, at pickup | work context only | in the pickup answer | |
-| waits refused for asking over the ceiling | 2 | 0 | |
-| operator steps to answer a listed question | 3 | 1 | |
-| working claims flagged "missed its check-in" | every one after 90 s | none while the session lives | |
+| a fresh agent's question on the attention card | 0 of 1 | every one | 1 of 1 |
+| steer sent mid-task, read before the claim completes | no (140 s, after) | yes | yes: told in 3 s, acknowledged in 7 s |
+| asks possible after "not yet" | 0 | 1 | 1 (a new request, approved) |
+| finished outcome offered for closing | no | yes | yes: the owner's first move |
+| the answer to a question, at pickup | work context only | in the pickup answer | in the pickup answer, and first on the desk |
+| waits refused for asking over the ceiling | 2 | 0 | 0 of 17 |
+| operator steps to answer a listed question | 3 | 1 | 1 |
+| working claims flagged "missed its check-in" | every one after 90 s | none while the session lives | none |

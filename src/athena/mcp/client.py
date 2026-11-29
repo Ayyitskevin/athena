@@ -159,6 +159,9 @@ class AthenaClient:
             self._client = httpx.Client(
                 base_url=base_url, headers=headers, timeout=timeout
             )
+        #: How many writes this session has had accepted. The session's own
+        #: check-ins begin with the first (mcp/checkins.py).
+        self.writes = 0
         if run_id is not None or parent_run_id is not None:
             self.set_run(run_id, parent_run_id=parent_run_id)
 
@@ -283,7 +286,9 @@ class AthenaClient:
             if if_match is not None:
                 merged_headers["If-Match"] = if_match
             kwargs["headers"] = merged_headers
-        return self._result(request(path, **kwargs))
+        result = self._result(request(path, **kwargs))
+        self.writes += 1
+        return result
 
     # --- search -------------------------------------------------------------
 

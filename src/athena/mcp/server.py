@@ -63,7 +63,7 @@ from athena.core import (
     tokens,
 )
 from athena.mcp.client import AthenaClient, AthenaError
-from athena.mcp import config as mcp_config, resources, results
+from athena.mcp import checkins, config as mcp_config, resources, results
 from athena.mcp.results import ListResult, ListShape, ObjectShape
 from athena.mentor import pages
 from athena.workflows import workspace_search
@@ -1204,10 +1204,17 @@ def _listed_description(
     function: Callable[..., Any], declaration: ToolDeclaration
 ) -> str:
     """A tool's description as listed: its docstring without the source's
-    indentation, and for a write the one-line pointer to the shared retry-key
-    contract the server instructions state once (SERVER_INSTRUCTIONS)."""
+    indentation, and for a write that takes a retry key or an ETag the
+    one-line pointer to the shared contract the server instructions state
+    once (SERVER_INSTRUCTIONS)."""
     description = inspect.cleandoc(function.__doc__ or "")
-    if declaration.retry_pointer:
+    # Only a tool that takes a retry key or a tag: the pointer on one that
+    # takes neither (a heartbeat, a cursor) sent an agent to pass a key it
+    # then refused.
+    takes = inspect.signature(function).parameters
+    if declaration.retry_pointer and (
+        "idempotency_key" in takes or "if_match" in takes
+    ):
         description = f"{description}\n\n{RETRY_POINTER}"
     return description
 
@@ -1541,6 +1548,9 @@ def main() -> None:
     """Entry point for the `athena-mcp` script. Reads ATHENA_BASE_URL and
     ATHENA_TOKEN from the environment and serves over stdio.
 
+    While it runs, the process checks its own run in every
+    ATHENA_MCP_CHECKIN_SECONDS (mcp/checkins.py), from its first write on.
+
     Every session gets a run identity: ATHENA_RUN_ID if set (with optional
     ATHENA_PARENT_RUN_ID), otherwise a fresh `mcp-<hex>` id minted here — so
     every write an agent performs through this server is attributed to a run in
@@ -1551,6 +1561,11 @@ def main() -> None:
     # exists or any probe is made, and never widens to the full surface.
     try:
         profile = profile_from_env()
+    except ValueError as exc:
+        print(f"athena-mcp: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+    try:
+        checkin_seconds = checkins.interval_from_env(os.environ)
     except ValueError as exc:
         print(f"athena-mcp: {exc}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -1569,4 +1584,11 @@ def main() -> None:
     except TokenRejected as exc:
         print(f"athena-mcp: {exc} (ATHENA_BASE_URL={base_url})", file=sys.stderr)
         raise SystemExit(1) from None
-    build_server(client, scopes=scopes, profile=profile).run()
+    # The session reports its own liveness from here on (Q8.1): a daemon
+    # thread, so it ends with the process, which is the point.
+    session = checkins.SessionCheckins(client, interval=checkin_seconds)
+    session.start()
+    try:
+        build_server(client, scopes=scopes, profile=profile).run()
+    finally:
+        session.stop()

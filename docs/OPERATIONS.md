@@ -2014,6 +2014,7 @@ The MCP server, and `athena-seat-doctor` for the first two, read these:
 | `ATHENA_TOKEN` | *(required)* | yes | The agent's bearer token. The MCP server never widens what it allows. |
 | `ATHENA_MCP_PROFILE` | *(unset: `full`)* | no | The tool profile the MCP session carries (`seat`, `seat+knowledge`, `conductor` or `full`); an unknown name stops the server. See AGENT_BOOT.md. |
 | `ATHENA_MCP_ALL_TOOLS` | *(unset: probe the token's scopes)* | no | `1` skips the startup scope probe and presents every tool. |
+| `ATHENA_MCP_CHECKIN_SECONDS` | `45` | no | How often `athena-mcp` checks its own run in, from its first write until the process ends, so a live session's claim is not flagged as silent. `0` sends none. Keep it under `ATHENA_AGENT_RUN_STALE_SECONDS`. |
 | `ATHENA_RUN_ID` | *(unset: a fresh `mcp-<hex>` id)* | no | The run identity the MCP session tags its writes with. |
 | `ATHENA_PARENT_RUN_ID` | *(unset)* | no | Optional parent run of `ATHENA_RUN_ID`, for lineage. |
 <!-- END GENERATED settings:client -->

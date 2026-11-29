@@ -70,7 +70,10 @@ LANE_LIMIT = 20
 WAITING_ON_OPERATOR_MEANING = (
     "what you asked a human and is still open: your blocking questions "
     "nobody has resumed and your pending approvals, oldest first. Nothing "
-    "enforces a response time; do not re-ask what is already here. "
+    "enforces a response time; do not re-ask what is already here. A "
+    "question marked `answered` waits on you. An approval marked `sent_back` "
+    'was answered "not yet": do what `decision_note` asks, then make the '
+    "call again. "
     "`not_offered` lists work the ready lane holds back from you until "
     "another account answers, with the reason."
 )
@@ -518,10 +521,45 @@ def waiting_on_operator(
         }
         for row in approval_rows
     ]
-    merged = sorted([*questions["items"], *approvals], key=lambda row: row["asked_at"])[
-        :limit
+    # A request the operator sent back, whose note the requester has not yet
+    # been answered with (Q3): the answer to an ask of yours, shown where you
+    # look. In the acceptance run a seat made four reads looking for the note
+    # before it guessed that repeating the refused call would answer it.
+    # Reading it here changes nothing: the next attempt still answers it once.
+    sent_back_rows = conn.execute(
+        "SELECT r.id, r.action_kind, r.target_kind, r.target_id, r.run_id, "
+        "r.created_at, r.decided_at, r.decision_note, r.decided_by, "
+        "u.name AS decided_by_name FROM approval_requests r "
+        "LEFT JOIN users u ON u.id = r.decided_by "
+        "WHERE r.state = 'rejected' AND r.ask_again = 1 AND r.consumed_at IS NULL "
+        "AND r.requested_by = ? ORDER BY r.created_at, r.id LIMIT ?",
+        (me, limit),
+    ).fetchall()
+    sent_back = [
+        {
+            "kind": "approval",
+            "id": int(row["id"]),
+            "action_kind": row["action_kind"],
+            "target_kind": row["target_kind"],
+            "target_id": row["target_id"],
+            "run_id": row["run_id"],
+            "asked_at": row["created_at"],
+            "waiting_seconds": _age(row["created_at"], current),
+            "sent_back": True,
+            "decided_at": row["decided_at"],
+            "decided_by": {
+                "id": int(row["decided_by"]),
+                "name": row["decided_by_name"],
+            },
+            # The operator's words to the requester: data, shown as written.
+            "decision_note": row["decision_note"],
+        }
+        for row in sent_back_rows
     ]
-    total = questions["total"] + approval_total
+    merged = sorted(
+        [*questions["items"], *approvals, *sent_back], key=lambda row: row["asked_at"]
+    )[:limit]
+    total = questions["total"] + approval_total + len(sent_back)
     return {
         "items": merged,
         "total": total,

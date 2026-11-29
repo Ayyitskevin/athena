@@ -46,11 +46,11 @@ operator chose for you is set as `ATHENA_RUN_ID` in your MCP config before the
 session starts. To continue work an earlier session of yours began, call
 `begin_run(run_id=...)` with the desk's `identity.last_run`.
 
-Call `heartbeat_agent_run()` now and again as you work: it reports on your
-session's run, so pass no `run_id` (one that is not your session's run is
-refused). It is how the
-operator's Mission Control knows you are alive rather than hung. It is a claim
-about you, made by you — so do not send it if you are not actually working.
+You do not need to send heartbeats: `athena-mcp` checks your session's run in
+by itself while the session lives, which is how the operator's Mission Control
+knows a claim you hold is not abandoned. `heartbeat_agent_run()` is there to
+report `usage` (pass no `run_id`: one that is not your session's run is
+refused).
 
 ## 3. Take exactly one thing
 

@@ -1,0 +1,1 @@
+- A delegation row's `next_after_complete` says to pass `close_status` with `complete_claim`. It told an MCP agent to "PATCH the issue status", which is the REST route's name for a call the agent makes as a tool.

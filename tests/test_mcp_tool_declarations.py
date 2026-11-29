@@ -47,8 +47,24 @@ def _with_synthetic(monkeypatch, decorator: str, **declaration) -> None:
         chosen = mutation_tool if decorator == "mutation_tool" else tool
 
         @chosen(**declaration)
-        def synthetic_probe() -> dict:
+        def synthetic_probe(idempotency_key: str | None = None) -> dict:
             """A synthetic tool for the declaration tests."""
+            return {}
+
+    monkeypatch.setattr(tools_pages, "register_page_tools", register)
+
+
+def _with_keyless_write(monkeypatch, **declaration) -> None:
+    """A synthetic write that takes no retry key and no ETag."""
+    mcp_server.declared()
+    real = tools_pages.register_page_tools
+
+    def register(tool, mutation_tool, client):
+        real(tool, mutation_tool, client)
+
+        @mutation_tool(**declaration)
+        def synthetic_probe(after_id: int) -> dict:
+            """A synthetic write for the declaration tests."""
             return {}
 
     monkeypatch.setattr(tools_pages, "register_page_tools", register)
@@ -441,3 +457,16 @@ def test_a_complete_declaration_registers_as_declared(
     assert pointer is (decorator == "mutation_tool")
     declared = mcp_server.declared.__wrapped__()["synthetic_probe"]
     assert declared.carried_by(mcp_server.SEAT) is in_seat
+
+
+def test_a_write_that_takes_no_key_and_no_tag_does_not_point_at_their_rules(
+    monkeypatch,
+):
+    # WHY: "Retry keys and ETags: see the server instructions" on a tool that
+    # takes neither read as "pass an idempotency_key", which the tool refused.
+    _with_keyless_write(
+        monkeypatch, **_WRITE, profiles=mcp_server.SEAT, hints=mcp_server.SETS
+    )
+    probe = _listed()["synthetic_probe"]
+    assert probe.annotations.readOnlyHint is False
+    assert mcp_server.RETRY_POINTER not in (probe.description or "")
