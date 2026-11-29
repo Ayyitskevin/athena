@@ -351,6 +351,11 @@ What it found, and what was done:
   `asked`. The same seat hurried its first steer because
   `acknowledge_run_control` said "refused once it is settled or expired" and
   nothing said an acknowledged control can still be answered; it says so now.
+  Checked by hand on the same instance, restarted on this change: a
+  25-second wait ended 0.03 seconds after the steer was sent, with
+  `outcome: "asked"`; the next wait, the steer still unread, parked its full
+  five seconds and said `asked`; once it was acknowledged a wait said
+  `timeout` again.
 - **Read again and left as they are, each with its reason:**
   - Both replacements continued the dead session's run with `begin_run` from
     `identity.last_run`, and both called it a judgement. Four sessions of
@@ -387,4 +392,4 @@ What it found, and what was done:
 | sessions that guessed their first cursor | 2 of 2 | 0 | 0 of 4 |
 | replacement sessions that finished with no refusal | 2 of 2 | 2 of 2 | 2 of 2 |
 | a dead session, flagged to the operator | within 2 minutes | within 2 minutes | at the first look, 2 minutes after the kill |
-| a steer sent to a seat that is waiting: read before it expires | not measured | | no (5 waits said "timeout"); R2.4 is the fix |
+| a steer sent to a seat that is waiting: read before it expires | not measured | | no (5 waits said "timeout"); with R2.4 the wait ends in 0.03 s and says "asked" (by hand) |
