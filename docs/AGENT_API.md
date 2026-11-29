@@ -79,14 +79,14 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `get_attention_ranking` | `GET /attention/ranking` | read-only | The bounded "Now" queue you may see: your claim and control rows, … |
 | `get_fleet_metrics` | `GET /fleet/metrics` | read-only | Read bounded issue throughput for this token's visible scope. Dates are … |
 | `get_idempotency_key` | `GET /idempotency/{quote(key, safe='')}` | read-only | After a keyed write timed out or was refused idempotency_in_progress … |
-| `get_issue` | `GET /issues/{ref}` | read-only | Get one issue by issue_id or by ref ('12' or 'ATH-12'); pass one. Its … |
+| `get_issue` | `GET /issues/{ref}` | read-only | Get one issue; issue_id is its number or its key ('ATH-12'). Its … |
 | `get_issue_comment` | `GET /issues/{issue_id}/comments/{comment_id}` | read-only | One comment whole; a long body is cut and body_offset reads on. |
 | `get_issue_history` | `GET /issues/{issue_id}/history` | read-only | One issue's bounded run narrative; each item cites its source and a … |
 | `get_issue_lease` | `GET /issues/{issue_id}/lease` | read-only | Who holds this issue's lease (generation, expiry, … |
 | `get_issue_prior_text` | `GET /issues/{issue_id}/prior-texts/{event_id}` | read-only | The title and body one edit replaced, as they were. event_id is the … |
 | `get_issue_runbook` | `GET /issues/{issue_id}/runbook` | read-only | The issue's runbook page of earlier runs' learnings, or {found: |
 | `get_issue_state` | `GET /issues/{issue_id}/state` | read-only | Reconstruct an issue's lifecycle state from the activity log. Pass … |
-| `get_issue_work_context` | `GET /issues/{ref}/work-context` | read-only | A bounded, current packet: one visible issue and its … |
+| `get_issue_work_context` | `GET /issues/{ref}/work-context` | read-only | A bounded, current packet: one visible issue (issue_id: its number … |
 | `get_page` | `GET /pages/{page_id}` | read-only | Get one page. Its `_etag` is the if_match a guarded update_page … |
 | `get_page_version` | `GET /pages/{page_id}/versions/{version}` | read-only | Fetch one historical page revision by its version number (title + body as of … |
 | `get_project_brief` | `GET /projects/{project_id}/brief` | read-only | A compact project snapshot: summary, active claims, blocker edges, … |
@@ -171,7 +171,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `unlink_issues` | `DELETE /issues/{issue_id}/links/{relation}/{target_id}` | idempotent | Remove a dependency from this issue: the same relation used to add it … |
 | `update_issue` | `PATCH /issues/{issue_id}` | idempotent | Update an issue; send only the fields to change. status is one of its … |
 | `update_sprint` | `PATCH /sprints/{sprint_id}` | destructive, idempotent | Update a sprint's name, goal, or dates without changing its state. |
-| `yield_claim` | `POST /issues/{issue_id}/yield` | idempotent | Ask a person (reason needs_input: blocking_question goes on the … |
+| `yield_claim` | `POST /issues/{issue_id}/yield` | idempotent | Ask a person: reason needs_input and blocking_question are all a … |
 
 ## Mentor write tools — scope: `docs:write`
 

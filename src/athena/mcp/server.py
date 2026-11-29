@@ -18,10 +18,12 @@ HTTP work lives in client.py (SDK-free, unit-tested).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import difflib
 from functools import cache, wraps
 import inspect
 import json
 import os
+import re
 import secrets
 import sys
 from types import MappingProxyType
@@ -29,6 +31,7 @@ from typing import Annotated, Any, Final, Literal, NamedTuple, NoReturn
 
 import httpx
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import (
     CallToolResult,
     GetPromptRequest,
@@ -96,7 +99,9 @@ HandoffEvidenceItem = Annotated[
     ),
 ]
 # A string, or (AD9, D31) a completion evidence object, which the command
-# checks by the completion report's grammar and stores as one line.
+# checks by the completion report's grammar and stores as one line. The listing
+# says only that much (habit E7.2): the object's shape is written out once, on
+# complete_claim, where the seat's listing carried it twice.
 HandoffEvidence = Annotated[
     list[HandoffEvidenceItem | dict],
     Field(max_length=lease_commands.MAX_HANDOFF_EVIDENCE_ITEMS),
@@ -104,16 +109,7 @@ HandoffEvidence = Annotated[
         {
             "type": "array",
             "maxItems": lease_commands.MAX_HANDOFF_EVIDENCE_ITEMS,
-            "items": {
-                "anyOf": [
-                    {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": lease_commands.MAX_HANDOFF_EVIDENCE_ITEM_CHARS,
-                    },
-                    *lease_commands.report_item_schemas()["evidence"]["anyOf"],
-                ]
-            },
+            "items": {"type": ["string", "object"]},
         }
     ),
 ]
@@ -291,7 +287,8 @@ CommentChars = Annotated[int, Field(strict=True, ge=1, le=MAX_COMMENT_CHARS)]
 SERVER_INSTRUCTIONS = (
     "Tools that read or write Athena use its REST API with your token: the same "
     "scopes and audit trail as any other client. begin_run and current_run only "
-    "set or read local run identity, without an HTTP request. Start with my_desk.\n\n"
+    "set or read local run identity, without an HTTP request. Start with my_desk. "
+    "issue_id is an issue's number or its key (ATH-12), on every tool.\n\n"
     "Asking: to ask a person something you need answered, claim the issue and "
     "yield_claim with reason needs_input and the question as "
     "blocking_question. It waits on the operator's list; a comment does "
@@ -300,10 +297,9 @@ SERVER_INSTRUCTIONS = (
     "stable, non-secret key of 1-255 visible ASCII characters before the first "
     "attempt and reuse it only for the exact same call; a different call needs "
     "a different key.\n\n"
-    "ETags: tools with if_match guard one revision. The issue ETag is one value "
-    "with two names: `_etag` on get_issue and `issue_etag` on "
-    "get_issue_work_context (the same value; the work-context packet's own "
-    "top-level `_etag` is a different tag). A page's is `_etag` on get_page. "
+    "ETags: tools with if_match guard one revision. An issue's is `_etag` on "
+    "get_issue and `issue_etag` on get_issue_work_context: one value. A page's "
+    "is `_etag` on get_page. "
     "claim_issue requires if_match to acquire; elsewhere it is optional and "
     "stops you from "
     "overwriting a revision you have not seen. A 412 means the revision moved: "
@@ -1140,17 +1136,156 @@ def build_server(
         )(shaped)
         listed = sdk_tool(mcp, name)
         assert listed is not None, name
-        listed.parameters = listed_schema(listed.parameters)
+        listed.parameters = _issue_by_number_or_key(listed_schema(listed.parameters))
         _refuse_unknown_arguments(listed)
         return registered_tool
 
     _register_all(*_decorators(register), client)
+    _name_an_issue_one_way(mcp, client)
     _answer_refusals_as_one_object(mcp)
     # The boot block, the loop guide and the glossary, in every profile: an
     # agent that has only this server can read them (A14).
     resources.register_resources(mcp)
     _advertise_no_prompts(mcp)
     return mcp
+
+
+# --- one way to name an issue (habit E1) ----------------------------------------
+#
+# An agent is shown keys: a desk row, a work context, a comment and the
+# operator's own words all say ATH-12. Two tools took that and thirty-three took
+# only the number. In the habit study twelve calls were refused for the name of
+# the argument alone (`issue` seven times, `key` three, `ref` twice on a tool
+# that has none). Here a call's issue is turned into the number the tool's
+# model takes, before the model sees it.
+
+#: What an agent calls the argument that says which issue, besides its name.
+#: Taken as `issue_id` where the tool has that and no argument of this name.
+ISSUE_ALIASES: Final = ("issue", "key", "ref")
+_ISSUE_KEY = re.compile(r"[A-Za-z][A-Za-z0-9]{0,9}-[1-9][0-9]{0,17}")
+NOT_AN_ISSUE = "issue_id is an issue's number or its key, such as 12 or ATH-12"
+
+
+def named_issue(tool: Any, arguments: Any, number_of: Callable[[str], int]) -> Any:
+    """``arguments`` with the issue named the way ``tool``'s model takes it.
+
+    `issue`, `key` or `ref`, where the tool has `issue_id` and no argument of
+    that name, is `issue_id`. A number written as text is that number. A key is
+    read with ``number_of`` (as the caller: an issue it may not see is missing),
+    except on a tool that takes `ref`, which reads a key itself. Anything else
+    is left for the model to refuse."""
+    if tool is None or not isinstance(arguments, dict):
+        return arguments
+    fields = tool.fn_metadata.arg_model.model_fields
+    if "issue_id" not in fields:
+        return arguments
+    named = dict(arguments)
+    if named.get("issue_id") is None:
+        said = [
+            alias
+            for alias in ISSUE_ALIASES
+            if alias not in fields and named.get(alias) is not None
+        ]
+        if len(said) == 1:
+            named["issue_id"] = named.pop(said[0])
+    value = named.get("issue_id")
+    if not isinstance(value, str):
+        return named
+    text = value.strip()
+    if text.isascii() and text.isdigit():
+        named["issue_id"] = int(text)
+    elif _ISSUE_KEY.fullmatch(text) is None:
+        raise ValueError(NOT_AN_ISSUE)
+    elif "ref" in fields and named.get("ref") is None:
+        del named["issue_id"]
+        named["ref"] = text
+    else:
+        named["issue_id"] = number_of(text)
+    return named
+
+
+def _name_an_issue_one_way(mcp: FastMCP, client: Any) -> None:
+    """Every call, in-process or over the wire, goes through ``named_issue``.
+
+    Both paths end in ``FastMCP.call_tool`` (the protocol handler below calls
+    it too), so it is wrapped once, on this server only. A failure here is
+    raised as the SDK raises a tool's own, and so answers as one object."""
+    call = mcp.call_tool
+
+    async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            arguments = named_issue(
+                sdk_tool(mcp, name), arguments, lambda key: client.issue_number(key)
+            )
+        except Exception as exc:
+            raise ToolError(f"Error executing tool {name}: {exc}") from exc
+        return await call(name, arguments)
+
+    mcp.call_tool = call_tool  # type: ignore[method-assign]
+
+
+def _issue_by_number_or_key(schema: Any) -> Any:
+    """A listed input schema whose `issue_id` is a number or a key, and whose
+    `ref` (the same issue, under the name two tools gave it) is not listed.
+    The argument model is untouched: ``named_issue`` runs before it."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict) or "issue_id" not in properties:
+        return schema
+    listed = dict(properties)
+    kinds = listed["issue_id"].get("type")
+    kinds = [kinds] if isinstance(kinds, str) else list(kinds or [])
+    if "integer" in kinds and "string" not in kinds:
+        kinds.insert(kinds.index("integer") + 1, "string")
+        listed["issue_id"] = {**listed["issue_id"], "type": kinds}
+    listed.pop("ref", None)
+    return {**schema, "properties": listed}
+
+
+def _closest_tools(name: str, here: list[str]) -> list[str]:
+    """Up to three tools of this session that ``name`` probably meant: by
+    spelling, and by a shared word that is not a bare verb (so `add_comment`
+    finds the comment tools and `get_page` does not find `get_issue`)."""
+    verbs = {"get", "list", "add", "set", "my", "on", "to", "of", "the"}
+
+    def words(tool: str) -> set[str]:
+        return {word.rstrip("s") for word in tool.split("_")} - verbs
+
+    wanted = words(name)
+    scored = []
+    for tool in here:
+        score = difflib.SequenceMatcher(None, name, tool).ratio()
+        if wanted & words(tool):
+            score += 0.3
+        if score >= 0.7:
+            scored.append((score, tool))
+    return [
+        tool for _, tool in sorted(scored, key=lambda item: (-item[0], item[1]))[:3]
+    ]
+
+
+def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str, Any]:
+    """An unknown tool name answered with what was probably meant (E1.3): the
+    tool exists and this session does not carry it, or the closest that it
+    does. In the habit study `list_comments` was tried four times and
+    `get_page` by a seat, each answered "Unknown tool" and nothing else."""
+    if name in declared() and sdk_tool(mcp, name) is None:
+        return {
+            **failure,
+            "detail": (
+                f"{name} is not in this session's tool set: its profile or its "
+                "token's scopes leave it out"
+            ),
+            "not_in_session": True,
+        }
+    here = [tool for tool in declared() if sdk_tool(mcp, tool) is not None]
+    closest = _closest_tools(name, here)
+    if not closest:
+        return failure
+    return {
+        **failure,
+        "detail": f"{failure['detail']}. Closest here: {', '.join(closest)}",
+        "closest": closest,
+    }
 
 
 # --- what the tool listing carries (AD3) --------------------------------------
@@ -1506,12 +1641,15 @@ def example_value(schema: Any, defs: Mapping[str, Any] | None = None) -> Any:
 
 def tool_failure_for(mcp: FastMCP, name: str, exc: BaseException) -> dict[str, Any]:
     """``tool_failure`` for a call of the tool ``name``: what the wire carries.
-    An argument refusal also gets its examples and ``next`` (AD9)."""
+    An argument refusal also gets its examples and ``next`` (AD9); an unknown
+    tool name gets what was probably meant (habit E1.3)."""
     failure = tool_failure(exc)
     if failure.get("code") == "invalid_arguments":
         registered = sdk_tool(mcp, name)
         if registered is not None:
             failure = with_examples(failure, name, registered.parameters)
+    elif failure.get("code") == "unknown_tool":
+        failure = _unknown_tool(mcp, name, failure)
     return failure
 
 

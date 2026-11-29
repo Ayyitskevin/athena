@@ -8,7 +8,7 @@ claim_issue(issue_id, if_match=...)  # take it
 
 `claim_issue` requires `if_match` — the issue's ETag. Copy `issue_etag` from
 `my_desk()` or `get_issue_work_context`. Do **not** use the work-context
-packet's top-level `_etag`. Without the issue tag you get `428`, not a silent
+packet's own tag, `work_context_etag`. Without the issue tag you get `428`, not a silent
 success. Renewing an active claim needs only that possession's generation, with
 no `if_match`; a renewal that also sends `paths` or `coordination_root` needs a
 freshly reviewed issue ETag as well (your own issue edits can stale an earlier tag).

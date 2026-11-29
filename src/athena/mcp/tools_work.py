@@ -53,6 +53,12 @@ _REPORT_DOCS = lease_commands.report_field_docs()
 # constants; validation stays the command's, which refuses by path.
 _REPORT_ITEMS = lease_commands.report_item_schemas()
 
+# What a yield that only asks a question records where a hand-back says what
+# was attempted and how to resume (habit E2.1): the handoff's fields are never
+# empty, and an operator reading it sees why they say so little.
+QUESTION_ONLY_WORK = "Nothing is handed back: this yield only asks a question."
+QUESTION_ONLY_RESUME = "Read the answer, then go on from where the issue stands."
+
 
 def _report_list(name: str, maximum: int) -> WithJsonSchema:
     return WithJsonSchema(
@@ -324,30 +330,46 @@ def register_work_tools(tool, mutation_tool, client) -> None:
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
     def yield_claim(
         issue_id: int,
-        generation: LeaseGeneration,
         reason: lease_commands.ClaimYieldReason,
-        attempted_work: HandoffAttemptedWork,
-        evidence: HandoffEvidence,
         blocking_question: HandoffBlockingQuestion,
-        resume_instructions: HandoffResumeInstructions,
+        generation: LeaseGeneration | None = None,
+        attempted_work: HandoffAttemptedWork | None = None,
+        evidence: HandoffEvidence | None = None,
+        resume_instructions: HandoffResumeInstructions | None = None,
         note: ClaimYieldNote | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
-        """Ask a person (reason needs_input: blocking_question goes on the
-        operator's list; the issue waits for an answer) or hand work back:
-        release your claim with a handoff for whoever resumes it (what you
-        attempted, evidence, the question, how to resume). Never
+        """Ask a person: reason needs_input and blocking_question are all a
+        question takes; it goes on the operator's list and the issue waits
+        for the answer. Or hand work back: release your claim with a handoff
+        for whoever resumes it, which also needs attempted_work and
+        resume_instructions. generation defaults to the lease you hold.
+        evidence items are strings, or objects as complete_claim's. Never
         include secrets: evidence holding a recognized credential is refused.
         Assignment, contributors, status and dependencies stay; a yield never
         claims completion."""
+        asking = reason == "needs_input"
+        missing = [
+            name
+            for name, given in (
+                ("attempted_work", attempted_work),
+                ("resume_instructions", resume_instructions),
+            )
+            if given is None and not asking
+        ]
+        if missing:
+            raise ValueError(
+                f"{' and '.join(missing)} required to hand work back; only "
+                "reason needs_input takes a question alone"
+            )
         return client.yield_claim(
             issue_id,
-            generation=generation,
+            generation=generation or client.held_lease(issue_id).get("generation"),
             reason=reason,
-            attempted_work=attempted_work,
-            evidence=evidence,
+            attempted_work=attempted_work or QUESTION_ONLY_WORK,
+            evidence=evidence or [],
             blocking_question=blocking_question,
-            resume_instructions=resume_instructions,
+            resume_instructions=resume_instructions or QUESTION_ONLY_RESUME,
             note=note,
             idempotency_key=idempotency_key,
         )
@@ -355,18 +377,29 @@ def register_work_tools(tool, mutation_tool, client) -> None:
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
     def resume_claim_handoff(
         issue_id: int,
-        handoff_token: HandoffToken,
-        generation: LeaseGeneration,
+        handoff_token: HandoffToken | None = None,
+        generation: LeaseGeneration | None = None,
         resume_note: HandoffResumeNote | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
         """Acknowledge an open claim handoff as its current leaseholder, after
-        reading it in get_issue_work_context. Resumed means context received,
-        not that the blocker was solved."""
+        reading it in get_issue_work_context. handoff_token and generation
+        default to the issue's open handoff and the lease you hold. Resumed
+        means context received, not that the blocker was solved."""
+        lease: dict = {}
+        if handoff_token is None or generation is None:
+            lease = client.held_lease(issue_id)
+        if handoff_token is None:
+            handoff_token = (lease.get("open_claim_handoff") or {}).get("handoff_token")
+            if handoff_token is None:
+                raise ValueError(
+                    "this issue has no open handoff to resume under a lease: "
+                    "claim it first, or pass handoff_token"
+                )
         return client.resume_claim_handoff(
             issue_id,
             handoff_token,
-            generation=generation,
+            generation=generation or lease.get("generation"),
             resume_note=resume_note,
             idempotency_key=idempotency_key,
         )
@@ -374,7 +407,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
     def complete_claim(
         issue_id: int,
-        generation: LeaseGeneration,
+        generation: LeaseGeneration | None = None,
         idempotency_key: IdempotencyKey | None = None,
         results: ReportResults = None,
         unfinished: list[str] | None = None,
@@ -390,9 +423,9 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         """Release your lease; NOT a close unless close_status (update_issue's
         gates) applies after it; a refused close says why in close.
 
-        Pass the generation you hold, or a lapsed row's from my_desk's
-        work.leases.lapsed. While you hold the issue, an open claim handoff
-        answers 409 until you resume it.
+        generation defaults to the lease you hold; to clear a lapsed row pass
+        its own, from my_desk's work.leases.lapsed. While you hold the issue,
+        an open claim handoff answers 409 until you resume it.
 
         Report arguments are optional and advisory: verdict, findings and
         usage are not verified by Athena; usage is not metered. not_assessed means the condition was not evaluated; for
@@ -415,7 +448,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
                 raise ValueError("candidate submission validation error") from None
         return client.complete_claim(
             issue_id,
-            generation=generation,
+            generation=generation or client.held_lease(issue_id).get("generation"),
             idempotency_key=idempotency_key,
             results=results,
             unfinished=unfinished,

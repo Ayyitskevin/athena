@@ -207,7 +207,7 @@ def test_a_tool_body_check_is_one_object_with_the_same_code():
     assert sent == []
     assert result.isError is True
     assert _one(result) == {
-        "detail": "pass exactly one of ref or issue_id",
+        "detail": "issue_id is required, once: an issue's number or its key (ATH-12)",
         "code": "invalid_arguments",
         "status_code": None,
         # The tool's own check names no argument, so there is no example;

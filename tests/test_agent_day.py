@@ -618,7 +618,13 @@ def test_ad2_explain_answers_the_full_answer_and_the_default_is_its_lean_shape(d
         explained, default = day.facts[name]
         response = seat_rest.get(route)
         rest = day.ok(response)
-        if "ETag" in response.headers:
+        if name != "desk":
+            # Beside an issue `_etag` is the issue's (habit E3): the packet's
+            # own tag is `work_context_etag`, and only explain=true carries it.
+            own = explained.pop("work_context_etag")
+            assert own == response.headers["ETag"], name
+            assert "_etag" not in default and "work_context_etag" not in default
+        elif "ETag" in response.headers:
             assert explained.pop("_etag") == response.headers["ETag"], name
             assert default.pop("_etag") == response.headers["ETag"], name
         assert explained == rest, name

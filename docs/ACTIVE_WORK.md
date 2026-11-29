@@ -10,8 +10,8 @@ does not create a second run table, poll processes, or mutate work.
 1. Create or assign an issue and add the agent as an assignee or contributor.
 2. Read the root issue and retain the REST response `ETag` header (exposed as
    `_etag` by the official client), or read Agent Work Context and retain the JSON
-   body's `issue_etag`. The context packet's top-level `_etag` is a different
-   validator and cannot guard a claim.
+   body's `issue_etag`. The context packet's own tag (`work_context_etag` over MCP) is a
+   different validator and cannot guard a claim.
 3. Give one logical execution a stable run id. MCP clients set a run with the normal
    run context; direct REST clients send `X-Athena-Run`.
 4. Claim the issue under that same run id, passing the root issue tag as exactly one

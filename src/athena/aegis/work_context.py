@@ -82,7 +82,7 @@ CLAIMANT_MEANING = (
 HOW_TO_CLAIM = {
     "header": "If-Match",
     "from": "issue_etag",
-    "not": "the work-context packet's top-level _etag",
+    "not": "the work-context packet's own tag (work_context_etag over MCP)",
     "paths": (
         "optional relative POSIX files; omitted/null retains on renewal, "
         "[] means issue-only"
@@ -848,7 +848,7 @@ def build_work_context(
                         "you hold it: renew with claim_issue and your_lease.generation, "
                         "or complete_claim or yield_claim with it"
                         if your_lease is not None
-                        else "get_issue_lease then claim_issue with issue_etag"
+                        else "claim_issue with issue_etag"
                         if claimant_eligible
                         else "request assignment or contributor delegation from an authorized actor"
                     ),

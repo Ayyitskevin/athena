@@ -49,7 +49,7 @@ The lean `athena.issue_work_context.v1`: `get_issue_work_context` (MCP, by defau
 - `how_to_claim.claimant_prerequisite.meaning`: claimant policy snapshot, not authority or full claim eligibility; write-time scope, visibility, ETag, generation and conflict checks still apply
 - `how_to_claim.header`: If-Match
 - `how_to_claim.from`: issue_etag
-- `how_to_claim.not`: the work-context packet's top-level _etag
+- `how_to_claim.not`: the work-context packet's own tag (work_context_etag over MCP)
 - `how_to_claim.paths`: optional relative POSIX files; omitted/null retains on renewal, [] means issue-only
 - `how_to_claim.coordination_root`: with a catalog: a reviewed selector from the operator; not authority or location proof
 - `how_to_claim.path_fence`: rooted: a catalog root; lexical, root unknown: no catalog, compared as written; unresolved: separation unproven; issue_only: none

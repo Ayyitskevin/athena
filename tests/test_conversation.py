@@ -157,7 +157,7 @@ def test_the_server_says_how_to_ask_where_a_fresh_agent_reads(tmp_path):
         def described(name):
             return mcp_server.sdk_tool(seat, name).description
 
-        assert described("yield_claim").startswith("Ask a person (reason needs_input")
+        assert described("yield_claim").startswith("Ask a person: reason needs_input")
         # Q7.1: the ceiling is in the words an agent reads, not only the schema.
         assert "25 at most" in described("wait_for_events")
 

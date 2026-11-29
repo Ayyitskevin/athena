@@ -2395,12 +2395,10 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         assert MUTATION_TOOL_NAMES <= names
 
         work_context_tool = tools["get_issue_work_context"]
-        # Either name for the issue, neither required on its own: the tool
-        # insists on exactly one at call time (tests/test_mcp_surface_slim.py);
+        # One name for the issue, its number or its key (tests/test_habit.py);
         # brief is the compact packet (tests/test_work_context_brief.py);
         # explain restores the fixed texts (tests/test_answer_glossary.py).
         assert set(work_context_tool.inputSchema["properties"]) == {
-            "ref",
             "issue_id",
             "brief",
             "explain",
@@ -2501,17 +2499,23 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         for tool_name in names - IF_MATCH_TOOL_NAMES:
             assert "if_match" not in tools[tool_name].inputSchema["properties"]
 
+        # A question takes a question (habit E2): the issue, why and the
+        # question are all a yield requires. What a hand-back also needs is
+        # checked by the tool, by reason; the generation defaults to the lease
+        # the caller holds.
         yield_schema = tools["yield_claim"].inputSchema
-        assert {
+        assert set(yield_schema["required"]) == {
             "issue_id",
-            "generation",
             "reason",
+            "blocking_question",
+        }
+        assert {
+            "generation",
             "attempted_work",
             "evidence",
-            "blocking_question",
             "resume_instructions",
-        } <= set(yield_schema["required"])
-        assert "note" not in set(yield_schema["required"])
+            "note",
+        } <= set(yield_schema["properties"])
         assert set(yield_schema["properties"]["reason"]["enum"]) == {
             "needs_input",
             "blocked",
@@ -2524,16 +2528,14 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         )
         assert note_string["maxLength"] == 500
         assert yield_schema["properties"]["evidence"]["maxItems"] == 10
-        # A string, or (AD9) a completion evidence object.
-        evidence_text = yield_schema["properties"]["evidence"]["items"]["anyOf"][0]
-        assert evidence_text["type"] == "string"
-        assert evidence_text["maxLength"] == 1000
+        # A string, or (AD9) a completion evidence object: the listing says
+        # that much, and the object's shape is on complete_claim (habit E7.2).
+        evidence_item = yield_schema["properties"]["evidence"]["items"]
+        assert evidence_item == {"type": ["string", "object"]}
+        # The open handoff and the held lease are the defaults (habit E2).
         resume_schema = tools["resume_claim_handoff"].inputSchema
-        assert {
-            "issue_id",
-            "handoff_token",
-            "generation",
-        } <= set(resume_schema["required"])
+        assert set(resume_schema["required"]) == {"issue_id"}
+        assert {"handoff_token", "generation"} <= set(resume_schema["properties"])
 
         # Read-only operator tools are wired through FastMCP, not merely client helpers.
         asyncio.run(server.call_tool("get_agent_run_health", {}))
