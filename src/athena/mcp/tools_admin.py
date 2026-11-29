@@ -587,7 +587,9 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         note: str | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
-        """Approve or reject a pending approval request ('approve' | 'reject').
+        """Decide a pending approval request: 'approve', 'reject' (permanent
+        for that action on that target) or 'send_back' ("not yet": needs a note,
+        and the requester may ask again after reading it).
 
         Approving does NOT perform the action: it opens the gate for exactly ONE
         retry by the original requester against the same target, and that retry

@@ -30,7 +30,10 @@ from fastapi import Depends, Header, HTTPException, Request
 
 from athena import config
 from athena.core import (
+    clock,
     rate_limits,
+    run_context,
+    run_controls,
     security_event_commands,
     security_events,
     tokens,
@@ -41,6 +44,45 @@ from athena.core.refusals import Refusal
 
 ACTOR_HEADER = "X-Athena-Actor"
 _BEARER_PREFIX = "bearer "
+
+
+#: The response header that tells an agent a run control waits for its run
+#: (Q2.1): ``run_control=<id>; kind=<kind>; total=<n>``. Ids and closed
+#: vocabulary only. The operator's text is read with the control, never here.
+ASKED_HEADER = "X-Athena-Asked"
+
+
+def note_asked(request: Request, conn: sqlite3.Connection, actor: dict) -> None:
+    """Say on this answer that a run control waits for the request's own run.
+
+    A control is read today only by an agent that opens its desk or lists its
+    controls; an agent in the middle of a task does neither, and in the mock
+    run a steer was read 140 seconds after it was sent, after the claim it was
+    about had been completed. So every answer to a run with a control its
+    agent has not acknowledged carries the header: the control's id and kind
+    and how many there are. ``RunContextMiddleware`` writes it from the value
+    left here. A request that names no run, or another run, carries nothing,
+    and neither does a person's.
+
+    Authentication calls this as the request arrives. A route that changes
+    the answer (one that settles a control, or parks before answering) calls
+    it again, so its own answer says what is true when it is sent."""
+    request.state.asked = None
+    if not actor.get("is_agent"):
+        return
+    run_id = run_context.get_run_id()
+    if run_id is None:
+        return
+    first, total = run_controls.unread_for_run(
+        conn,
+        agent_id=int(actor["id"]),
+        run_id=run_id,
+        now_stamp=run_controls.stamp(clock.now()),
+    )
+    if first is not None:
+        request.state.asked = (
+            f"run_control={first['id']}; kind={first['kind']}; total={total}"
+        )
 
 
 def current_actor(
@@ -85,6 +127,7 @@ def current_actor(
         # Bearer requests are bounded by the per-token limiter above, so the
         # paused-refusal recording is already flood-bounded here.
         _refuse_paused(request, conn, actor, bounded=True)
+        note_asked(request, conn, actor)
         return actor
 
     # 2. Actor header — local-trust fallback, only if explicitly enabled.

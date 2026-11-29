@@ -213,6 +213,8 @@ def undo_event_web(
             f"{back}?{urlencode({'notice': notice})}", status_code=303
         )
     except approvals.ApprovalRejected as exc:
+        # A sent-back request is answered once (Q3); this page is that answer.
+        approval_commands.deliver_sent_back(conn, exc.request)
         return RedirectResponse(
             f"{back}?{urlencode({'error': str(exc)})}", status_code=303
         )

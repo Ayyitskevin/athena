@@ -90,12 +90,25 @@ def close_after_release(
             next=retry("once the operator approves"),
         )
     except approvals.ApprovalRejected as exc:
-        close = _not_applied(
-            status,
-            approvals.APPROVAL_REJECTED_CODE,
-            f"{exc.request.action_kind} was rejected by the operator",
-            approval=exc.request.public(),
-        )
+        if exc.request.sent_back:
+            # Sent back, not refused for good (Q3): this answer is the one
+            # delivery of the operator's note, so record it as the app's
+            # handler does, and name the retry that asks again.
+            approval_commands.deliver_sent_back(conn, exc.request)
+            close = _not_applied(
+                status,
+                exc.code,
+                f"{exc.request.action_kind} was sent back by the operator",
+                approval=exc.request.public(),
+                next=retry("after doing what approval.decision_note asks"),
+            )
+        else:
+            close = _not_applied(
+                status,
+                exc.code,
+                f"{exc.request.action_kind} was rejected by the operator",
+                approval=exc.request.public(),
+            )
     except budgets.BudgetExhausted as exc:
         close = _not_applied(
             status,

@@ -394,6 +394,14 @@ Content-Type: application/json
 
 HTTP 200.
 
+If the operator sent your run a control you have not acknowledged, the
+completion is refused 409 `run_control_unanswered` with `run_control: {id,
+kind}`, and the lease is kept: `acknowledge_run_control(control_id)` answers the
+operator's text, then complete again or act on it first. You are told before
+that, too: every answer to your run carries `_asked` (the header
+`X-Athena-Asked` over REST) while a control is unread. See
+[RUN_CONTROLS.md](RUN_CONTROLS.md).
+
 Each result has `state` of `met`, `not_met`, `not_assessed` or `inconclusive`. The
 report records what you say; it is not an independent assessment. Do not put
 credentials or tokens in it. The write is refused, and the refusal names only the field.
@@ -420,8 +428,11 @@ HTTP 202. The close was not applied. Wait for the decision, then retry the same 
 under the same `Idempotency-Key` if you sent one: a 202 is never stored as the key's
 receipt, so the retry runs again. While the ask is pending it returns the same
 `approval.id`; after approval it applies once and that result is what the key replays;
-after a rejection it returns 409 `approval_rejected` with the operator's note. An
-approval is single-use. See [APPROVALS.md](APPROVALS.md).
+after a rejection it returns 409 `approval_rejected` with the operator's note: stop.
+If the operator sent it back instead ("not yet"), it returns 409
+`approval_sent_back` with the note once: do what the note asks, then make the
+same call again, and it asks afresh. An approval is single-use. See
+[APPROVALS.md](APPROVALS.md).
 
 Optional `verdict` (`PASS`, `PASS-WITH-NOTES`, `HOLD`, `BLOCKED`) and `findings`
 (P1/P2/P3 counts) are actor reports. Athena does not verify them or turn them into

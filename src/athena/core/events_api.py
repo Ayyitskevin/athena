@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from athena.core import access, activity, event_wait, feed_observers
 from athena.core.deps import get_conn
-from athena.core.identity import current_actor
+from athena.core.identity import current_actor, note_asked
 from athena.core.ids import MAX_SQLITE_INTEGER
 from athena.core.packet_time import Timestamp
 from athena.core.refusals import Refusal
@@ -217,6 +217,9 @@ async def events(
         # Tell the slow-request timer how long this request parked on purpose, so
         # a wait is not reported as a slow read (middleware.SlowRequestLogMiddleware).
         request.state.parked_ms = elapsed * 1000.0
+        # A control sent while this request was parked rides on this answer
+        # (Q2.1): authentication looked before the wait began.
+        await asyncio.to_thread(note_asked, request, conn, actor)
     has_more = len(rows) > limit
     batch = rows[:limit]
     # Advance the cursor to the last delivered event; if nothing was delivered the

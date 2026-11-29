@@ -11,19 +11,25 @@ is held here by the answer an agent actually gets.
 
 from __future__ import annotations
 
+import threading
+
 from fastapi.testclient import TestClient
 from support import (
     ADMIN,
     bearer,
     bootstrap,
     make_app,
+    login,
     mcp_server_for,
     onboard_agent,
 )
 
 from athena.aegis import comment_commands, fleet_attention
-from athena.core import db, users
+from athena import middleware
+from athena.core import approval_commands, db, users
+from athena.mcp import client as mcp_client
 from athena.mcp import server as mcp_server
+from athena.mcp.client import AthenaClient
 
 
 def _ok(response, status=200):
@@ -350,3 +356,497 @@ def test_an_outcome_with_every_sub_issue_done_is_on_its_owners_desk(tmp_path):
             )
         )
         assert lane()["items"] == []
+
+
+# ── Q2: a steer reaches a working agent ─────────────────────────────────────
+
+ASKED = "x-athena-asked"
+
+
+def _steer(client, run_id, payload="Also list the currencies in the README."):
+    return _ok(
+        client.post(
+            "/run-controls",
+            json={"run_id": run_id, "kind": "steer", "payload": payload},
+            headers=ADMIN,
+        ),
+        201,
+    )
+
+
+def test_a_control_for_your_run_rides_on_your_next_answer(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        terra = onboard_agent(client, email="terra@e.com", name="Terra")
+        run = bearer(sol, run="sol-run-1")
+        work = _issue(client, "format_price supports JPY", sol)
+        claimed = client.post(
+            f"/issues/{work['id']}/claim",
+            headers={
+                **run,
+                "If-Match": client.get(f"/issues/{work['id']}", headers=run).headers[
+                    "etag"
+                ],
+            },
+        )
+        assert claimed.status_code == 201 and ASKED not in claimed.headers
+
+        control = _steer(client, "sol-run-1")
+
+        # Any answer to that run says so: a read, a write, even a refusal.
+        expected = f"run_control={control['id']}; kind=steer; total=1"
+        assert client.get("/issues", headers=run).headers[ASKED] == expected
+        commented = client.post(
+            f"/issues/{work['id']}/comments", json={"body": "halfway"}, headers=run
+        )
+        assert commented.status_code == 201 and commented.headers[ASKED] == expected
+        missing = client.get("/issues/999999", headers=run)
+        assert missing.status_code == 404 and missing.headers[ASKED] == expected
+
+        # Nobody else is told: the same agent under no run or another run, a
+        # different agent naming that run id, and the operator.
+        for other in (
+            bearer(sol),
+            bearer(sol, run="sol-run-2"),
+            bearer(terra, run="sol-run-1"),
+            ADMIN,
+        ):
+            assert ASKED not in client.get("/issues", headers=other).headers
+
+        # Acknowledging is reading: it answers the operator's text, and the
+        # notice stops with it.
+        read = _ok(
+            client.post(f"/run-controls/{control['id']}/acknowledge", headers=run)
+        )
+        assert read["payload"] == "Also list the currencies in the README."
+        assert ASKED not in client.get("/issues", headers=run).headers
+
+
+def test_a_claim_is_not_completed_over_an_unread_control(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        run = bearer(sol, run="sol-run-1")
+        work = _issue(client, "format_price supports JPY", sol)
+        tag = client.get(f"/issues/{work['id']}", headers=run).headers["etag"]
+        lease = _ok(
+            client.post(
+                f"/issues/{work['id']}/claim", headers={**run, "If-Match": tag}
+            ),
+            201,
+        )
+        control = _steer(client, "sol-run-1")
+
+        def complete(headers=run):
+            return client.post(
+                f"/issues/{work['id']}/complete",
+                json={"generation": lease["generation"]},
+                headers=headers,
+            )
+
+        refused = complete()
+        assert refused.status_code == 409, refused.text
+        body = refused.json()
+        assert body["code"] == "run_control_unanswered"
+        assert body["run_control"] == {"id": control["id"], "kind": "steer"}
+        assert "The lease is kept" in body["detail"]
+        # Refused whole: the lease is still the agent's.
+        held = _ok(client.get(f"/issues/{work['id']}/lease", headers=run))
+        assert held["active"] is True and held["generation"] == lease["generation"]
+
+        _ok(client.post(f"/run-controls/{control['id']}/acknowledge", headers=run))
+        assert _ok(complete())["released"] is True
+
+
+def test_what_owes_nothing_to_an_unread_control(tmp_path):
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        run = bearer(sol, run="sol-run-1")
+
+        def held(title):
+            work = _issue(client, title, sol)
+            tag = client.get(f"/issues/{work['id']}", headers=run).headers["etag"]
+            lease = _ok(
+                client.post(
+                    f"/issues/{work['id']}/claim", headers={**run, "If-Match": tag}
+                ),
+                201,
+            )
+            return work, lease
+
+        first, first_lease = held("first")
+        second, second_lease = held("second")
+        third, third_lease = held("third")
+        _steer(client, "sol-run-1")
+
+        # A completion under another run of the same agent: the control was
+        # not sent to it.
+        other = client.post(
+            f"/issues/{first['id']}/complete",
+            json={"generation": first_lease["generation"]},
+            headers=bearer(sol, run="sol-run-2"),
+        )
+        assert _ok(other)["released"] is True
+        # An administrator's release of the agent's lease.
+        released = client.post(
+            f"/issues/{second['id']}/complete",
+            json={"generation": second_lease["generation"]},
+            headers=ADMIN,
+        )
+        assert _ok(released)["released"] is True
+        # A lapsed row: clearing it is not completing live work.
+        conn = db.connect(db_file)
+        try:
+            conn.execute(
+                "UPDATE issue_leases SET expires_at = '2000-01-01 00:00:00' "
+                "WHERE issue_id = ?",
+                (third["id"],),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        cleared = client.post(
+            f"/issues/{third['id']}/complete",
+            json={"generation": third_lease["generation"]},
+            headers=run,
+        )
+        assert _ok(cleared)["lapsed"] is True
+
+
+def test_the_mcp_answer_names_the_control_and_the_call_that_reads_it(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        seat = AthenaClient(
+            client=TestClient(app, headers=bearer(sol)), run_id="sol-run-1"
+        )
+        made = seat.create_issue(title="bind the run")
+        assert "_asked" not in made
+        control = _steer(client, "sol-run-1")
+
+        read = seat.get_issue(made["id"])
+        assert read["_asked"] == {
+            "run_control": {"id": control["id"], "kind": "steer"},
+            "total": 1,
+            "next": {
+                "tool": "acknowledge_run_control",
+                "arguments": {"control_id": control["id"]},
+                "hint": (
+                    "the operator sent this run a steer. Acknowledging returns "
+                    "its text: read it before you continue or complete"
+                ),
+            },
+        }
+        # The call it names answers the operator's text, and the notice ends.
+        acknowledged = seat.acknowledge_run_control(
+            **read["_asked"]["next"]["arguments"]
+        )
+        assert acknowledged["payload"] == "Also list the currencies in the README."
+        assert "_asked" not in acknowledged
+        assert "_asked" not in seat.get_issue(made["id"])
+
+
+def test_a_header_in_another_shape_is_ignored_not_guessed_at():
+    for value in (None, "", "run_control=7", "run_control=x; kind=steer; total=1"):
+        assert (
+            mcp_client.asked_of({} if value is None else {"X-Athena-Asked": value})
+            is None
+        )
+    assert mcp_client.asked_of(
+        {"X-Athena-Asked": "run_control=7; kind=request_cancel; total=2"}
+    ) == {
+        "run_control": {"id": 7, "kind": "request_cancel"},
+        "total": 2,
+        "next": {
+            "tool": "acknowledge_run_control",
+            "arguments": {"control_id": 7},
+            "hint": mcp_client.ASKED_HINT.format(kind="request cancel"),
+        },
+    }
+
+
+# ── Q3: "not yet" is an answer an operator can give ─────────────────────────
+
+
+def _gated_close(client, title="format_price supports JPY"):
+    """Sol, gated on closing, and an issue it may close."""
+    sol = onboard_agent(client)
+    _ok(
+        client.put(
+            f"/approvals/policies/{sol['user']['id']}",
+            json={"action_kind": "issue.close"},
+            headers=ADMIN,
+        )
+    )
+    work = _issue(client, title, sol)
+    _ok(
+        client.put(
+            f"/issues/{work['id']}/assignee",
+            json={"assignee_id": sol["user"]["id"]},
+            headers=ADMIN,
+        )
+    )
+    return sol, work
+
+
+def _close(client, agent, issue_id, key=None):
+    headers = bearer(agent)
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    return client.patch(f"/issues/{issue_id}", json={"status": "done"}, headers=headers)
+
+
+def _decide(client, request_id, decision, note=None):
+    return client.post(
+        f"/approvals/{request_id}/decision",
+        json={"decision": decision, "note": note},
+        headers=ADMIN,
+    )
+
+
+def test_a_request_sent_back_is_read_once_and_then_asked_again(tmp_path):
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+
+        asked = _close(client, sol, work["id"], key="close-1")
+        assert asked.status_code == 202, asked.text
+        first = asked.json()["approval"]
+
+        note = "Add the currencies to the README first."
+        sent_back = _ok(_decide(client, first["id"], "send_back", note))
+        assert sent_back["state"] == "rejected" and sent_back["ask_again"] is True
+        assert sent_back["decision_note"] == note and sent_back["consumed_at"] is None
+
+        # The next attempt reads the note: an answer, under its own code, with
+        # nothing applied. The same key runs again: "sent back" is no receipt.
+        told = _close(client, sol, work["id"], key="close-1")
+        assert told.status_code == 409, told.text
+        body = told.json()
+        assert body["code"] == "approval_sent_back"
+        assert note in body["detail"] and "make this call again" in body["detail"]
+        assert body["approval"]["id"] == first["id"]
+        assert _ok(client.get(f"/issues/{work['id']}", headers=ADMIN))["status"] == (
+            "open"
+        )
+
+        # The attempt after it asks afresh: a new pending request, even under
+        # the same idempotency key.
+        again = _close(client, sol, work["id"], key="close-1")
+        assert again.status_code == 202, again.text
+        second = again.json()["approval"]
+        assert second["id"] != first["id"] and second["state"] == "pending"
+        assert second["ask_again"] is False
+
+        # Approved, the same call closes the issue.
+        _ok(_decide(client, second["id"], "approve"))
+        closed = _close(client, sol, work["id"], key="close-1")
+        assert closed.status_code == 200, closed.text
+        assert closed.json()["status"] == "done"
+
+        # The trail says what happened, in order, and whose act each was.
+        conn = db.connect(db_file)
+        try:
+            trail = [
+                (row["verb"], row["actor_id"])
+                for row in conn.execute(
+                    "SELECT verb, actor_id FROM activity WHERE target_kind = 'issue' "
+                    "AND target_id = ? AND verb LIKE 'approval_%' ORDER BY id",
+                    (work["id"],),
+                )
+            ]
+            read_at = conn.execute(
+                "SELECT consumed_at FROM approval_requests WHERE id = ?",
+                (first["id"],),
+            ).fetchone()["consumed_at"]
+        finally:
+            conn.close()
+        sol_id = sol["user"]["id"]
+        assert trail == [
+            ("approval_requested", sol_id),
+            ("approval_sent_back", 1),
+            ("approval_consumed", sol_id),  # the note was read
+            ("approval_requested", sol_id),
+            ("approval_approved", 1),
+            ("approval_consumed", sol_id),  # the approval was spent
+        ]
+        assert read_at is not None
+
+
+def test_a_plain_rejection_stays_permanent(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+        first = _close(client, sol, work["id"]).json()["approval"]
+        rejected = _ok(_decide(client, first["id"], "reject", "not this one"))
+        assert rejected["ask_again"] is False
+        for _attempt in range(3):
+            refused = _close(client, sol, work["id"])
+            assert refused.status_code == 409
+            assert refused.json()["code"] == "approval_rejected"
+            assert refused.json()["approval"]["id"] == first["id"]
+        # No new request was made, and the answer was never "spent".
+        pending = _ok(client.get("/approvals?state=pending", headers=ADMIN))
+        assert pending == []
+        assert (
+            _ok(client.get(f"/approvals/{first['id']}", headers=ADMIN))["consumed_at"]
+            is None
+        )
+
+
+def test_send_back_needs_a_note_and_a_later_rejection_is_still_final(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+        first = _close(client, sol, work["id"]).json()["approval"]
+
+        # "Not yet" with nothing to do first is refused, and decides nothing.
+        for note in (None, "", "   "):
+            empty = _decide(client, first["id"], "send_back", note)
+            assert empty.status_code == 422, empty.text
+        assert _ok(client.get(f"/approvals/{first['id']}", headers=ADMIN))["state"] == (
+            "pending"
+        )
+
+        _ok(_decide(client, first["id"], "send_back", "Run the tests first."))
+        assert _close(client, sol, work["id"]).json()["code"] == "approval_sent_back"
+        second = _close(client, sol, work["id"]).json()["approval"]
+        _ok(_decide(client, second["id"], "reject", "no after all"))
+        # The newest answer governs: an earlier "not yet" does not reopen it.
+        for _attempt in range(2):
+            assert _close(client, sol, work["id"]).json()["code"] == "approval_rejected"
+
+
+def test_a_sent_back_close_on_completion_names_the_retry(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+
+        def complete_and_close():
+            lease = _claim(client, sol, work["id"])
+            return _ok(
+                client.post(
+                    f"/issues/{work['id']}/complete",
+                    json={"generation": lease["generation"], "close_status": "done"},
+                    headers=bearer(sol),
+                )
+            )
+
+        first = complete_and_close()["close"]
+        assert first["applied"] is False and first["code"] == "approval_required"
+        _ok(_decide(client, first["approval"]["id"], "send_back", "Add a test."))
+
+        told = complete_and_close()["close"]
+        assert told["applied"] is False and told["code"] == "approval_sent_back"
+        assert told["approval"]["decision_note"] == "Add a test."
+        assert told["next"]["tool"] == "update_issue"
+        assert told["next"]["arguments"] == {"issue_id": work["id"], "status": "done"}
+
+        # Read once: the completion after it asks again.
+        again = complete_and_close()["close"]
+        assert again["code"] == "approval_required"
+        assert again["approval"]["id"] != first["approval"]["id"]
+
+
+def test_the_operators_page_has_the_third_decision(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+        first = _close(client, sol, work["id"]).json()["approval"]
+        login(client, "a@e.com")
+
+        page = " ".join(client.get("/admin/agents").text.split())
+        assert 'name="decision" value="send_back"' in page
+        assert "To say &#34;not yet&#34;" in page or 'To say "not yet"' in page
+
+        decided = client.post(
+            f"/admin/approvals/{first['id']}/decision",
+            data={"decision": "send_back", "note": "Update the README first."},
+            follow_redirects=False,
+        )
+        assert decided.status_code == 303
+        assert decided.headers["location"] == "/admin/agents?decided=send_back"
+        landed = client.get(decided.headers["location"]).text
+        assert "Sent back: the requester reads your note" in landed
+        told = _close(client, sol, work["id"]).json()
+        assert told["code"] == "approval_sent_back"
+        assert "Update the README first." in told["detail"]
+
+
+def test_a_control_sent_during_a_parked_wait_rides_on_that_answer(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        run = bearer(sol, run="sol-run-1")
+        bound = _ok(
+            client.post("/issues", json={"title": "bind the run"}, headers=run), 201
+        )
+        newest = _ok(client.get("/events?limit=200", headers=run))["next_after"]
+        assert bound["id"]
+
+        # Authentication looked before the wait began; the control arrives while
+        # the request is parked, on an issue the waiter is not waiting on.
+        sender = threading.Timer(0.3, _steer, args=(TestClient(app), "sol-run-1"))
+        sender.start()
+        try:
+            waited = client.get(
+                f"/events?after={newest}&wait=2&kind=issue&target={bound['id']}",
+                headers=run,
+            )
+        finally:
+            sender.join()
+        assert waited.status_code == 200, waited.text
+        assert waited.json()["wait"]["outcome"] == "timeout"
+        assert waited.headers[ASKED].startswith("run_control=")
+
+
+def test_only_a_plain_value_becomes_the_header():
+    assert middleware._declared_asked(
+        {"state": {"asked": "run_control=1; kind=steer; total=1"}}
+    ) == (b"run_control=1; kind=steer; total=1")
+    for state in (
+        None,
+        {},
+        {"asked": None},
+        {"asked": 7},
+        {"asked": "a\r\nb"},
+        {"asked": "é"},
+    ):
+        assert middleware._declared_asked({"state": state}) is None
+
+
+def test_a_note_that_could_not_be_recorded_as_read_is_delivered_again(
+    tmp_path, monkeypatch
+):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol, work = _gated_close(client)
+        first = _close(client, sol, work["id"]).json()["approval"]
+        _ok(_decide(client, first["id"], "send_back", "Run the tests first."))
+
+        def broken(conn, request):
+            raise RuntimeError("database is locked")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(approval_commands, "deliver_sent_back", broken)
+            told = _close(client, sol, work["id"])
+        # The answer still goes out, and nothing was recorded as read.
+        assert told.status_code == 409 and told.json()["code"] == "approval_sent_back"
+        # So the next attempt delivers the note again instead of asking over a
+        # note the agent may never have seen.
+        again = _close(client, sol, work["id"])
+        assert again.status_code == 409 and again.json()["code"] == "approval_sent_back"
+        assert _close(client, sol, work["id"]).status_code == 202

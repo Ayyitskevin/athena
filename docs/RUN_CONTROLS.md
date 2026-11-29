@@ -132,6 +132,36 @@ as **Run controls awaiting an agent**, standing rather than window-bounded,
 using the same `open` predicate the page lists by
 (see [`EXCEPTION_SURFACES.md`](EXCEPTION_SURFACES.md)).
 
+## How a control reaches the agent
+
+An agent reads its controls on its desk (`asks.run_controls`) and with
+`list_run_controls`. An agent in the middle of a task opens neither, so a
+control also comes to it:
+
+- **On every answer to its run.** While a control for a run is unacknowledged
+  and unexpired, every authenticated answer to a request tagged with that run
+  (`X-Athena-Run`) carries the response header
+
+  ```text
+  X-Athena-Asked: run_control=12; kind=steer; total=1
+  ```
+
+  the oldest such control's id and kind, and how many there are. The operator's
+  text is never in the header; acknowledging returns it. Over MCP the answer
+  carries `_asked`: `{run_control: {id, kind}, total, next}`, where `next` is
+  the `acknowledge_run_control` call. A request that names no run or another
+  run, another agent, and a person's request carry nothing. A parked
+  `wait_for_events` answers with what is true when it wakes.
+- **Before its claim is complete.** `complete_claim` by the holder, under a
+  run with an unacknowledged control, is refused 409 `run_control_unanswered`
+  with `run_control: {id, kind}`. The lease is kept. Acknowledging (which is
+  reading) clears it; the agent then completes or acts on what it read.
+  Clearing a lapsed row, an administrator's release, and a completion under
+  another run are unchanged.
+
+Neither makes the agent obey. Both make sure it has read what was sent before
+it says it is done.
+
 ## The fresh-context handoff
 
 A `request_fresh_context` completion stores exactly this bounded object, and

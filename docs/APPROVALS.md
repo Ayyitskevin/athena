@@ -98,6 +98,7 @@ Deliberately **not** gated:
   agent may already have acted on.
 - **Audited.** Every step records an activity event atomically with its change:
   `approval_requested`, `approval_approved`, `approval_rejected`,
+  `approval_sent_back`,
   `approval_consumed`, `approval_policy_set`, `approval_policy_cleared`.
   `approval_consumed` is bookkeeping: it is in the trail and the feed and in
   nobody's inbox, because the act it gated is its own event and notifies.
@@ -150,12 +151,44 @@ HTTP/1.1 409 Conflict
 agent that branches on `code` stops retrying instead of waiting for a decision
 that already arrived. Branch on `code`, not on prose.
 
+An action the operator sent back ("not yet"):
+
+```http
+HTTP/1.1 409 Conflict
+
+{
+  "detail": "issue.close was sent back by the operator: Add the currencies to the README first. Do what the note asks, then make this call again: it asks for approval afresh",
+  "code": "approval_sent_back",
+  "approval": { "id": 7, "state": "rejected", "ask_again": true,
+                "decision_note": "Add the currencies to the README first.", ... }
+}
+```
+
+Also an answer, and one the agent acts on: do what the note asks, then make
+the same call again. This 409 is given **once**. Giving it records that the
+note was read (`consumed_at` on the request, and an `approval_consumed`
+event), and the attempt after it is an ordinary ask: 202 `approval_required`
+with a new pending request. Like the 202, it is never an `Idempotency-Key`'s
+receipt, so the same key runs again.
+
+## Three decisions
+
+| Decision | The request becomes | The requester's next attempt |
+|---|---|---|
+| `approve` | `approved` | applies once and spends the approval |
+| `reject` | `rejected` | 409 `approval_rejected`, every time: stop |
+| `send_back` | `rejected`, `ask_again: true` | 409 `approval_sent_back` once, with the note; then it may ask again |
+
+`send_back` needs a note: "not yet" with nothing to do first is a rejection
+the agent cannot act on, and is refused (422). The newest decision governs, so
+a request rejected after an earlier one was sent back is final.
+
 ## Surfaces
 
 ```text
 GET    /approvals?state=pending          # admin: the decision queue
 GET    /approvals/{id}                   # admin: one request
-POST   /approvals/{id}/decision          # admin: {"decision":"approve","note":"…"}
+POST   /approvals/{id}/decision          # admin: {"decision":"approve"|"reject"|"send_back","note":"…"}
 GET    /approvals/policies/{user_id}     # admin: gated action kinds for a user
 PUT    /approvals/policies/{user_id}     # admin: {"action_kind":"issue.close"}
 DELETE /approvals/policies/{user_id}/{action_kind}   # admin: ungate (idempotent)
@@ -165,7 +198,7 @@ GET    /users/me                         # carries your own "approval_required"
 MCP: `list_approvals`, `decide_approval`, `set_approval_policy`, and the
 `approval_required` field in `whoami`. `decide_approval` succeeds only with a
 human administrator's token; an agent account's call is refused with a 403. The browser cockpit shows a **Waiting on
-you** queue with approve/reject controls on **Admin → Agents**, alongside
+you** queue with Approve, Send back and Reject on **Admin → Agents**, alongside
 per-agent gate toggles.
 
 As with `scopes` and `budget`, an agent is expected to learn its gates by
@@ -182,4 +215,5 @@ As with `scopes` and `budget`, an agent is expected to learn its gates by
   next hour" — that would be the standing permission single-use exists to
   prevent.
 - A rejection is permanent for that exact intent: the operator ungates the actor,
-  or the agent asks about a different target. There is no un-reject.
+  or the agent asks about a different target. There is no un-reject. An
+  operator who means "not yet" sends the request back instead.

@@ -17,8 +17,10 @@ from athena.core.approvals import (
     VERB_APPROVED,
     VERB_POLICY_CLEARED,
     VERB_POLICY_SET,
+    VERB_CONSUMED,
     VERB_REJECTED,
     VERB_REQUESTED,
+    VERB_SENT_BACK,
     ApprovalRequest,
     get_request,
     is_gated,
@@ -39,6 +41,16 @@ class ApprovalDecisionError(Exception):
         self.detail = detail
 
 
+#: What an operator can answer a pending request with. ``send_back`` is "not
+#: yet" (Q3): a rejection, with a note, that the requester may ask again.
+DECISIONS = ("approve", "reject", "send_back")
+_DECISION_VERBS = {
+    "approve": VERB_APPROVED,
+    "reject": VERB_REJECTED,
+    "send_back": VERB_SENT_BACK,
+}
+
+
 def _refuse_own_gate(actor_id: int, target_user_id: int) -> None:
     if actor_id == target_user_id:
         raise ApprovalDecisionError(
@@ -54,7 +66,10 @@ def decide(
     decision: str,
     note: str | None = None,
 ) -> ApprovalRequest:
-    """Approve or reject a pending request atomically with its audit event.
+    """Approve, reject or send back a pending request atomically with its audit
+    event. Sending back settles the request as rejected and marks it
+    ``ask_again``: the requester's next attempt is answered with the note once,
+    and the one after it asks afresh (:func:`deliver_sent_back`).
 
     Only a *pending* request can be decided: re-deciding a settled one raises
     rather than silently flipping an answer the agent may already have acted on.
@@ -64,8 +79,16 @@ def decide(
     requester. The caller still owns the admin gate; the human-only rule is here
     so no transport can skip it. A refusal writes nothing, not even an event.
     """
-    if decision not in ("approve", "reject"):
-        raise ApprovalDecisionError("invalid", "decision must be 'approve' or 'reject'")
+    if decision not in DECISIONS:
+        raise ApprovalDecisionError(
+            "invalid", "decision must be 'approve', 'reject' or 'send_back'"
+        )
+    if decision == "send_back" and not (note or "").strip():
+        # "Not yet" with nothing to do first is a rejection the agent cannot
+        # act on: the note is the answer.
+        raise ApprovalDecisionError(
+            "invalid", "send_back needs a note saying what to do before asking again"
+        )
     with db.transaction(conn, immediate=True):
         decider = users.get_user(conn, actor_id)
         if decider is None or decider["is_agent"]:
@@ -86,13 +109,14 @@ def decide(
         state = "approved" if decision == "approve" else "rejected"
         conn.execute(
             "UPDATE approval_requests SET state = ?, decided_by = ?, "
-            "decided_at = datetime('now'), decision_note = ? WHERE id = ?",
-            (state, actor_id, note, request_id),
+            "decided_at = datetime('now'), decision_note = ?, ask_again = ? "
+            "WHERE id = ?",
+            (state, actor_id, note, int(decision == "send_back"), request_id),
         )
         activity.record(
             conn,
             actor_id=actor_id,
-            verb=VERB_APPROVED if state == "approved" else VERB_REJECTED,
+            verb=_DECISION_VERBS[decision],
             target_kind=request.target_kind,
             target_id=request.target_id,
             detail=f"{request.action_kind} (approval #{request_id})",
@@ -209,3 +233,37 @@ def open_request(
         created = get_request(conn, request_id)
         assert created is not None
         return created
+
+
+def deliver_sent_back(conn: sqlite3.Connection, request: ApprovalRequest) -> None:
+    """Record that a sent-back request's answer reached its requester (Q3.2).
+
+    Called by the transport that just answered ``approval_sent_back``, AFTER
+    the refused command's transaction unwound, on a freed connection, for the
+    reason :func:`open_request` is. From here the gate asks afresh: the next
+    attempt at the same intent opens a new pending request. Idempotent, and a
+    no-op for a plain rejection, which is never spent: that answer is final.
+
+    Bookkeeping like an approval's consumption: in the trail, in nobody's
+    inbox."""
+    if not request.sent_back:
+        return
+    with db.transaction(conn, immediate=True):
+        cursor = conn.execute(
+            "UPDATE approval_requests SET consumed_at = datetime('now') "
+            "WHERE id = ? AND state = 'rejected' AND ask_again = 1 "
+            "AND consumed_at IS NULL",
+            (request.id,),
+        )
+        if cursor.rowcount != 1:
+            return
+        activity.record(
+            conn,
+            actor_id=request.requested_by,
+            verb=VERB_CONSUMED,
+            target_kind=request.target_kind,
+            target_id=request.target_id,
+            detail=f"{request.action_kind} (approval #{request.id}, sent back: read)",
+            commit=False,
+            notify=False,
+        )
