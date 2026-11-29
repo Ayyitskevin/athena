@@ -96,8 +96,13 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
    account has answered (`answered`): `get_issue_work_context(issue_id)`,
    which holds the handoff with the reply;
 5. your lease expiring within 10 minutes: renew with
-   `claim_issue(issue_id, generation)`; or already lapsed: clear it with
-   `complete_claim(issue_id, generation)`;
+   `claim_issue(issue_id, generation)`; or already lapsed. On an issue that is
+   still open the move is `get_issue_work_context(issue_id)`: the issue is
+   ready again, and to go on you claim it again with its `issue_etag` (the
+   claim replaces the lapsed row; nothing is cleared first). Clearing it with
+   `complete_claim(issue_id, generation)` is how you put it down, and is a
+   completion, so `claim_next_ready` does not offer it back to you. On a done
+   issue the move is that clearing;
 6. a question asked of you (`asks.questions`): `comment_on_issue(issue_id)`;
 7. a review requested of you: `get_issue_work_context(issue_id)` on the review
    issue;

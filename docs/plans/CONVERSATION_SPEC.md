@@ -364,18 +364,34 @@ What it found, and what was done:
   take no key (Q7.3); and a delegation's `next_after_complete`, which told an
   MCP agent to "PATCH the issue status" where `complete_claim` takes
   `close_status`.
-- **Left, each small and none in the way of the run:**
-  - an issue whose lapsed claim its holder clears with `complete_claim` is
-    then "completed by you", so `claim_next_ready` does not offer it back and
-    the holder must know to call `claim_issue`. The conductor closing a
-    finished outcome met the same thing: the desk said "close it" while
-    listing the issue as not offered;
+- **Fixed after it (#504):** a lapsed lease on an issue that is still open.
+  The desk said "clear it", clearing is a completion, and a completion is not
+  offered back to its completer, so a seat that came back from the outage
+  cleared its row as told and was then answered `nothing_ready` for its own
+  unfinished issue. The desk's move now leads back to the work
+  (`get_issue_work_context`, then `claim_issue` again: the claim replaces the
+  lapsed row), and the answer of a clearing says that pickup will not offer
+  the issue back and what does take it.
+- **Read again and left as they are, each with its reason:**
   - `warnings: ["context_clipped"]` on a work context whose every section
-    says `clipped: false`;
-  - a control that expires unanswered is on no desk afterwards;
-  - `create_issue` does not echo the delegates it was given, and tool
-    descriptions name documents by repository path, which does not say
-    whether an agent can read them over MCP.
+    says `clipped: false`. A text excerpt was cut and says so beside it
+    (`truncated: true`, with `total_chars`); `docs/WORK_CONTEXT.md` defines
+    the warning as either. Nothing was lost: the cut event carried its
+    structured report in full.
+  - `create_issue` does not echo the delegates it was given. Its description
+    says the parts "apply in the same call, all or nothing", so a 201 is the
+    echo; repeating them would add to every create answer.
+  - Tool descriptions name documents by repository path, which does not say
+    whether an agent can read them over MCP. No call was spent on it, and
+    each way to settle it adds something (four more packaged documents, or
+    bytes in the instructions every session reads).
+  - The conductor's desk said "close it" of an outcome it also listed as not
+    offered. Both are true: not offered is about `claim_next_ready`, and the
+    move names the issue directly.
+- **For the next specification (recovery):** a control that expires
+  unanswered is on no desk afterwards, and an acknowledged control cannot be
+  completed once it has expired. The seat did what the steer asked and could
+  not say so.
 
 ## Scorecard
 
