@@ -20,7 +20,7 @@ import httpx
 from mcp.shared.memory import create_connected_server_and_client_session
 from support import ADMIN, bearer, bootstrap, lapse_lease, make_app, onboard_agent
 
-from athena.aegis import fleet_attention
+from athena.aegis import fleet_attention, run_state
 from athena.core import db, refusal_codes
 from athena.mcp import server as mcp_server
 from athena.mcp.client import AthenaClient
@@ -420,3 +420,210 @@ def test_an_unread_control_outside_the_window_is_no_longer_shown(clock, tmp_path
         clock.advance(hours=25)
         assert _card(db_file)["unread_run_controls"]["count"] == 0
         assert _unread_rows(client) == []
+
+
+# ── R4: waiting has an age ──────────────────────────────────────────────────
+
+
+def _ask(client, agent, issue_id, question="Raise or clamp above 100?"):
+    generation = _claim(client, agent, issue_id)
+    yielded = client.post(
+        f"/issues/{issue_id}/yield",
+        json={
+            "generation": generation,
+            "reason": "needs_input",
+            "attempted_work": "wrote the function up to the undecided case",
+            "evidence": ["pytest -q: 12 passed"],
+            "blocking_question": question,
+            "resume_instructions": "apply the answer and close",
+        },
+        headers=bearer(agent),
+    )
+    assert yielded.status_code == 201, yielded.text
+    return yielded.json()
+
+
+def _questions(db_file):
+    conn = db.connect(db_file)
+    try:
+        return run_state.open_questions(conn, actor=None, with_answers=True)["items"]
+    finally:
+        conn.close()
+
+
+def _dashboard(client):
+    page = client.get("/aegis/dashboard")
+    assert page.status_code == 200, page.text
+    return " ".join(page.text.split())
+
+
+def test_a_question_asked_again_unanswered_keeps_its_first_time(clock, tmp_path):
+    """WHY: a seat resumed its own unanswered question to act on a late steer
+    and asked it again. The operator's row for a question twelve minutes old
+    then read as asked that minute."""
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        issue_id = _issue(client, "Discount", assignee_id=sol["user"]["id"])
+        _ask(client, sol, issue_id)
+        (first,) = _questions(db_file)
+        asked_at = first["asked_at"]
+
+        clock.advance(minutes=12)
+        # The asker picks its own question up again and yields it again.
+        generation = _claim(client, sol, issue_id)
+        resumed = client.post(
+            f"/issues/{issue_id}/claim-handoffs/{first['handoff_token']}/resume",
+            json={"generation": generation},
+            headers=bearer(sol),
+        )
+        assert resumed.status_code in (200, 201), resumed.text
+        again = client.post(
+            f"/issues/{issue_id}/yield",
+            json={
+                "generation": generation,
+                "reason": "needs_input",
+                "attempted_work": "added the README line meanwhile",
+                "evidence": ["pytest -q: 12 passed"],
+                "blocking_question": "Raise or clamp above 100?",
+                "resume_instructions": "apply the answer and close",
+            },
+            headers=bearer(sol),
+        )
+        assert again.status_code == 201, again.text
+
+        (question,) = _questions(db_file)
+        assert question["handoff_token"] != first["handoff_token"]  # the new handoff
+        assert question["asked_at"] == asked_at  # the first time it was asked
+        assert question["waiting_seconds"] >= 12 * 60
+
+        # A person answers, and the agent asks something new: a new question.
+        clock.advance(minutes=1)
+        answer = client.post(
+            f"/issues/{issue_id}/comments", json={"body": "Raise."}, headers=ADMIN
+        )
+        assert answer.status_code == 201, answer.text
+        generation = _claim(client, sol, issue_id)
+        (open_now,) = _questions(db_file)
+        picked_up = client.post(
+            f"/issues/{issue_id}/claim-handoffs/{open_now['handoff_token']}/resume",
+            json={"generation": generation},
+            headers=bearer(sol),
+        )
+        assert picked_up.status_code in (200, 201), picked_up.text
+        clock.advance(minutes=3)
+        later = client.post(
+            f"/issues/{issue_id}/yield",
+            json={
+                "generation": generation,
+                "reason": "needs_input",
+                "attempted_work": "raised above 100",
+                "evidence": ["pytest -q: 14 passed"],
+                "blocking_question": "And exactly 100?",
+                "resume_instructions": "apply the answer and close",
+            },
+            headers=bearer(sol),
+        )
+        assert later.status_code == 201, later.text
+        (fresh,) = _questions(db_file)
+        assert fresh["asked_at"] > asked_at
+        assert fresh["waiting_seconds"] < 60
+
+
+def test_the_operators_rows_say_how_long(clock, tmp_path):
+    from support import login
+
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        issue_id = _issue(client, "Discount", assignee_id=sol["user"]["id"])
+        _ask(client, sol, issue_id)
+        clock.advance(minutes=12)
+        login(client, "a@e.com")
+        # The Now queue's row, and the questions panel's.
+        assert "UTC (12m ago)" in _dashboard(client)
+        panel = " ".join(client.get("/admin/agents").text.split())
+        assert "Sol asked" in panel and "UTC (12m ago)" in panel
+
+
+def test_a_missed_check_in_says_when_the_last_one_was_and_what_frees_the_issue(
+    clock, tmp_path
+):
+    """WHY: "Held by Sol: missed its check-in: the last one is overdue" told the
+    operator neither how long ago nor what to do about a session that had died."""
+    from support import login
+
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        issue_id = _issue(client, "Format price", assignee_id=sol["user"]["id"])
+        tag = client.get(f"/issues/{issue_id}", headers=bearer(sol)).headers["ETag"]
+        run = {"X-Athena-Run": "mcp-dead"}
+        held = client.post(
+            f"/issues/{issue_id}/claim",
+            json={},
+            headers={**bearer(sol), "If-Match": tag, **run},
+        )
+        assert held.status_code == 201, held.text
+        beat = client.put(
+            "/agent-runs/heartbeat", json={"run_id": "mcp-dead"}, headers=bearer(sol)
+        )
+        assert beat.status_code == 200, beat.text
+        clock.advance(minutes=4)  # the session is gone; the lease has 26 left
+
+        login(client, "a@e.com")
+        text = _dashboard(client)
+        assert "Held by Sol: no check-in since" in text
+        assert "UTC (4m ago); its session may have ended" in text
+        assert "The lease runs until" in text
+        assert "release it on the issue page to free the issue now" in text
+        assert "missed its check-in" not in text
+
+
+def test_an_answered_question_says_when_its_asker_was_last_there(clock, tmp_path):
+    """WHY: the operator answered after every session had ended. The row said
+    "Nothing to do until the agent resumes", and nothing on whether one would."""
+    from support import login
+
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        issue_id = _issue(client, "Discount", assignee_id=sol["user"]["id"])
+        beat = client.put(
+            "/agent-runs/heartbeat", json={"run_id": "mcp-gone"}, headers=bearer(sol)
+        )
+        assert beat.status_code == 200, beat.text
+        _ask(client, sol, issue_id)
+        clock.advance(minutes=6)
+        answer = client.post(
+            f"/issues/{issue_id}/comments", json={"body": "Raise."}, headers=ADMIN
+        )
+        assert answer.status_code == 201, answer.text
+
+        login(client, "a@e.com")
+        text = _dashboard(client)
+        assert "answered, waiting on the agent (Sol last checked in" in text
+        assert "UTC (6m ago)): Sol asks:" in text
+
+
+def test_an_asker_that_never_checked_in_is_said_so(clock, tmp_path):
+    from support import login
+
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        sol = onboard_agent(client)
+        issue_id = _issue(client, "Discount", assignee_id=sol["user"]["id"])
+        _ask(client, sol, issue_id)
+        client.post(
+            f"/issues/{issue_id}/comments", json={"body": "Raise."}, headers=ADMIN
+        )
+        login(client, "a@e.com")
+        assert (
+            "answered, waiting on the agent (Sol has never checked in)"
+            in _dashboard(client)
+        )

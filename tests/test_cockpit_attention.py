@@ -420,7 +420,11 @@ def test_the_dashboard_shows_the_rollup_to_admins_only(tmp_path):
         # and still links the issue's history.
         assert f'<a href="/aegis/issues/{urgent["id"]}">urgent</a>' in page.text
         assert f"/aegis/issues/{urgent['id']}/history" in page.text
-        assert "Held by Sol: missed its check-in" in page.text
+        # A missed check-in says since when (docs/plans/RECOVERY_SPEC.md,
+        # R4.3): "missed its check-in: the last one is overdue" told an
+        # operator neither how long ago nor what to do.
+        assert "Held by Sol: no check-in since" in page.text
+        assert "its session may have ended" in page.text
         assert "owner Sol" in page.text
         # The link says where it goes (K3.3, Q6.5): a claim's own link is its
         # holder's runs in Mission Control; the issue is linked beside it.

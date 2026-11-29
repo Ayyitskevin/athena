@@ -25,6 +25,7 @@ from athena.aegis import (
     reported_spend,
     run_state,
     statuses,
+    work_progress,
 )
 from athena.core import (
     agent_commands,
@@ -204,6 +205,7 @@ def _build_agents_context(
     # Workers told to stop that have not answered are the operator's live question,
     # so they are surfaced above the per-agent detail rather than buried in it.
     unanswered_kills, stop_total = workers.unanswered_page(conn, limit=200, now=now)
+    open_questions = run_state.open_questions(conn, actor=viewer, with_answers=True)
     return {
         "agents": agent_rows,
         # The ask-and-answer ledger, one row per agent (zero-filled). Facts per
@@ -226,9 +228,14 @@ def _build_agents_context(
         # Beside the approvals: blocking questions from yielded claims nobody has
         # resumed. The page is admin-only; the reader still applies visibility.
         # Each marked answered or not by the ready lane's rule (U7).
-        "open_questions": run_state.open_questions(
-            conn, actor=viewer, with_answers=True
-        ),
+        "open_questions": open_questions,
+        # How long each has waited, in words, row for row (R4.1 of
+        # docs/plans/RECOVERY_SPEC.md): the time asked alone read the same at
+        # zero minutes and at ten.
+        "question_ages": [
+            work_progress.age_text(question["waiting_seconds"])
+            for question in open_questions["items"]
+        ],
         "notice": None,
         "error": None,
         **extra,
