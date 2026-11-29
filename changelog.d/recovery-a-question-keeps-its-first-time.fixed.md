@@ -1,0 +1,1 @@
+- A blocking question that its asker yields again while it is still unanswered keeps the time it was first asked. The operator's row for a question twelve minutes old read as asked that minute after the seat resumed and re-yielded it.

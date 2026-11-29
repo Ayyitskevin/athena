@@ -4,7 +4,7 @@ Date: 2026-11-29. Baseline: `fdf75ea` (`main` after the conversation
 specification and its follow-up, #504).
 Status: **specified. Proposed to the owner on 2026-11-29 as the next step and
 written under his standing delegation ("default to your recs"). Every decision
-below is reversible. Built: R1, R3, R5 (#505); R2 (#506).**
+below is reversible. Built: R1, R3, R5 (#505); R2 (#506); R4 (#507).**
 Requirement IDs begin `R`. Decision IDs continue the conversation
 specification's, from D47.
 

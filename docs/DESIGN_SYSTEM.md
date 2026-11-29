@@ -162,6 +162,17 @@ the steer form for its holder's run from the issue page and from its Mission
 Control row; on the run's page the controls come before everything else an
 operator can do there.
 
+## A row that waits says for how long
+
+A time something was asked is a fact; how long it has waited is what the
+operator reads. Every row of the Now queue and the questions panel gives the
+age beside its time ("asked 03:54:47 UTC (12m ago)"), in the words the progress
+lane already uses. A row about a claim that stopped checking in says when the
+last check-in was, when the lease ends, and what frees the issue. A question
+that has been answered says when its asker last checked in, so "waiting on the
+agent" also says whether an agent is there. Ages come from the read's own
+clock (`cockpit_rows` in `aegis/fleet_attention.py`), never from the browser.
+
 ## A secret shown once is the first panel
 
 A new agent's token and its MCP configuration are the first panel of the page

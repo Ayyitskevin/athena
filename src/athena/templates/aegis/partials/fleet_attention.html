@@ -54,7 +54,7 @@
                 <span class="muted">
                     {% if item.source_link and (not row.subject or item.source_link != row.subject.href) %}<a href="{{ item.source_link }}">{{ "History" if item.source_link.endswith("/history") else "Source" }}</a> · {% endif %}
                     owner {{ item.owner_name or 'unassigned' }}
-                    · {{ item.freshness }} UTC
+                    · {{ item.freshness }} UTC{% if row.age %} ({{ row.age }} ago){% endif %}
                     · {{ item.examined }} of {{ item.total }} examined
                 </span>
                 {% if item.next_action == "operator-link" and item.link %}

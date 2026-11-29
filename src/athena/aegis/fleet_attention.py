@@ -123,7 +123,9 @@ def build_attention(
             limit=ranking_limit,
         )
         projection["now"] = public_attention_ranking(conn, ranking, actor=actor)
-        projection["now"]["rows"] = cockpit_rows(conn, projection["now"]["items"])
+        projection["now"]["rows"] = cockpit_rows(
+            conn, projection["now"]["items"], now=current
+        )
     return projection
 
 
@@ -1149,13 +1151,80 @@ def _issue_subjects(conn: sqlite3.Connection, issue_ids: set[int]) -> dict[int, 
     return subjects
 
 
-def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
+def _age_of(stamp_text: str | None, now: datetime) -> str | None:
+    """How long ago a stored time was, in the progress lane's words ("12m"),
+    or None when it is not a time this can read."""
+    if not stamp_text:
+        return None
+    try:
+        then = datetime.strptime(
+            str(stamp_text)[:19].replace("T", " "), _TS_FORMAT
+        ).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return work_progress.age_text(max(0, int((now - then).total_seconds())))
+
+
+def _last_checkins(conn: sqlite3.Connection, agent_ids: set[int]) -> dict[int, str]:
+    """Each agent's newest check-in on any run."""
+    if not agent_ids:
+        return {}
+    ordered = sorted(agent_ids)
+    placeholders = ",".join("?" for _ in ordered)
+    return {
+        int(row["agent_id"]): row["seen"]
+        for row in conn.execute(
+            "SELECT agent_id, MAX(last_seen_at) AS seen FROM agent_run_checkins "
+            f"WHERE agent_id IN ({placeholders}) GROUP BY agent_id",
+            ordered,
+        )
+    }
+
+
+def _claim_headline(owner: str, reasons: list[str], claim: dict | None, now: datetime):
+    """A claim's trouble in words. A missed check-in says when the last one
+    was, and a lease still running says until when and what frees the issue
+    (R4.3 of docs/plans/RECOVERY_SPEC.md): "missed its check-in: the last one
+    is overdue" told an operator neither how long nor what to do."""
+    words = []
+    for code in reasons:
+        if claim is not None and code in ("checkin_stale", "checkin_missing"):
+            seen = claim["run"]["last_seen_at"]
+            since = seen or claim["lease"]["claimed_at"]
+            what = "no check-in since" if seen else "no check-in since it claimed at"
+            age = _age_of(since, now)
+            words.append(
+                f"{what} {since} UTC"
+                + (f" ({age} ago)" if age else "")
+                + "; its session may have ended"
+            )
+        else:
+            words.append(CLAIM_REASON_WORDS.get(code, _words(code)))
+    headline = f"Held by {owner}: " + "; ".join(words)
+    if (
+        claim is not None
+        and claim["lease"]["claim_state"] == "active"
+        and HEARTBEAT_REASONS.intersection(reasons)
+    ):
+        headline += (
+            f". The lease runs until {claim['lease']['expires_at']} UTC; release "
+            "it on the issue page to free the issue now"
+        )
+    return headline
+
+
+def cockpit_rows(
+    conn: sqlite3.Connection, items: list[dict], *, now: datetime | None = None
+) -> list[dict]:
     """One worded row per public ranked item, in the same order: ``kind`` (the
     signal in words), ``subject`` (the issue's key, title and link, when the row
-    is about an issue) and ``headline`` (what is wrong, in words).
+    is about an issue), ``headline`` (what is wrong, in words) and ``age`` (how
+    long ago the row's time was, R4.1).
 
     Called only with items the actor's ranking already returned, so it reads the
-    key and title of issues the actor was already shown, and nothing more."""
+    key and title of issues the actor was already shown, their claims, and the
+    last check-in of agents the rows already name, and nothing more."""
+    current = _normalized_now(now)
     approval_ids = [
         int(item["source_id"])
         for item in items
@@ -1181,6 +1250,28 @@ def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
         if row["target_kind"] == "issue"
     }
     subjects = _issue_subjects(conn, issue_ids)
+    # The claims behind the claim rows: the same projection that ranked them,
+    # read again for the lease and the check-in the row's sentence states.
+    claims: dict[int, dict] = {}
+    if any(item["signal"] == "claim_needs_attention" for item in items):
+        claims = {
+            int(work_item["issue"]["id"]): work_item
+            for work_item in fleet_work.build_active_work(
+                conn,
+                attention_state=fleet_work.NEEDS_ATTENTION,
+                limit=200,
+                now=current,
+            )["items"]
+        }
+    # Who asked each answered question, and when that agent last checked in.
+    answered_askers = {
+        int(item["owner_id"])
+        for item in items
+        if item["signal"] == "awaiting_input"
+        and item["reason"].startswith(ANSWERED_WAITING)
+        and item.get("owner_id") is not None
+    }
+    last_seen = _last_checkins(conn, answered_askers)
 
     rows = []
     for item in items:
@@ -1192,8 +1283,23 @@ def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
             subject = subjects.get(int(item["source_id"]))
         if signal == "claim_needs_attention":
             reasons = [r for r in item["reason"].split("; ") if r]
-            headline = f"Held by {owner}: " + "; ".join(
-                CLAIM_REASON_WORDS.get(code, _words(code)) for code in reasons
+            headline = _claim_headline(
+                owner, reasons, claims.get(int(item["source_id"])), current
+            )
+        elif signal == "awaiting_input" and item["reason"].startswith(ANSWERED_WAITING):
+            # Whether anyone is there to read the answer (R4.4): in the run the
+            # answer was given after every session had ended, and the row said
+            # only "Nothing to do until the agent resumes".
+            seen = last_seen.get(int(item["owner_id"] or 0))
+            age = _age_of(seen, current)
+            there = (
+                f"{owner} last checked in {seen} UTC" + (f" ({age} ago)" if age else "")
+                if seen
+                else f"{owner} has never checked in"
+            )
+            headline = (
+                f"{ANSWERED_WAITING} ({there})"
+                + item["reason"][len(ANSWERED_WAITING) :]
             )
         elif signal == "pending_approval":
             approval = approvals_by_id.get(int(item["source_id"]))
@@ -1222,6 +1328,7 @@ def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
                 "subject": subject,
                 "headline": headline,
                 "link_label": LINK_WORDS.get(signal),
+                "age": _age_of(item.get("freshness"), current),
             }
         )
     return rows

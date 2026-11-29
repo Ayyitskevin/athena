@@ -232,7 +232,7 @@
                 <a href="/aegis/issues/{{ question.issue.id }}">{{ question.issue.key or ('#' ~ question.issue.id) }} · {{ question.issue.title }}</a>
                 {% if question.answered %}<span class="chip" data-tone="neutral">answered, waiting on the agent</span>{% endif %}
                 <span class="muted">
-                    {{ question.asked_by.name }} asked {{ question.asked_at }} UTC
+                    {{ question.asked_by.name }} asked {{ question.asked_at }} UTC ({{ question_ages[loop.index0] }} ago)
                     {% if question.run_id %}· run <code class="checkin-run-id">{{ question.run_id }}</code>{% endif %}
                     · {{ question.reason | replace('_', ' ') }}
                 </span>
