@@ -38,6 +38,7 @@ from athena.aegis import (
 )
 from athena.core import (
     access,
+    activity,
     approvals,
     budgets,
     run_controls,
@@ -179,6 +180,13 @@ def needs_you(
     # like the kill count — a week-old unanswered steer is still unanswered —
     # and derived with the same predicate the controls page lists by.
     open_controls = run_controls.count_open(conn, now_stamp=run_controls.stamp(current))
+    # Controls whose lifetime ended with no receipt, and that were not sent
+    # again (R2.1 of docs/plans/RECOVERY_SPEC.md). A steer that expired while a
+    # server was down was on no surface: the agent was never told, and its
+    # sender learned it only by opening the run's page.
+    unread_controls = run_controls.count_expired_unread(
+        conn, since_stamp=since, now_stamp=run_controls.stamp(current)
+    )
     refusals = security_events.failure_counts(conn, since=since)
     # Native rows only, like the refusal counts above: a hostile import bundle
     # could back-date this verb into the window and inflate the card.
@@ -263,6 +271,17 @@ def needs_you(
             "scope": "asked, not yet answered",
         },
         {
+            "key": "unread_run_controls",
+            "label": "Run controls that expired unread",
+            "count": unread_controls,
+            "href": "/admin/run-controls?state=expired",
+            "scope": (
+                f"in the last {window_hours}h: the agent gave no receipt before "
+                "the lifetime ended, and it was not sent again. Each is in the "
+                "Now queue"
+            ),
+        },
+        {
             "key": "delegation_unclaimed",
             "label": "Delegations not picked up",
             "count": unclaimed["visible_total"],
@@ -343,6 +362,7 @@ AttentionSignal = Literal[
     "claim_needs_attention",
     "open_blocker",
     "open_run_control",
+    "run_control_unread",
     "failing_automation_rule",
     "failing_webhook",
     "budget_exhaustion",
@@ -367,6 +387,7 @@ RANKING_SIGNALS: tuple[AttentionSignal, ...] = (
     "claim_needs_attention",
     "open_blocker",
     "open_run_control",
+    "run_control_unread",
     "failing_automation_rule",
     "failing_webhook",
     "budget_exhaustion",
@@ -738,6 +759,57 @@ def _collect_open_run_controls(
     return items, examined, examined
 
 
+def _collect_unread_run_controls(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    window_hours: int,
+    now: datetime | None = None,
+) -> tuple[list[AttentionRankItem], int, int]:
+    """Controls that expired with no receipt (R2.1): the sender is told. The
+    row's link is the run's own control form, where the instruction can be sent
+    again; that makes a newer control, which is what takes this row away."""
+    current = _normalized_now(now)
+    rows = run_controls.expired_unread(
+        conn,
+        agent_id=None if _has_admin_visibility(actor) else actor["id"],
+        since_stamp=_since_text(window_hours=window_hours, now=current),
+        now_stamp=run_controls.stamp(current),
+    )
+    examined = len(rows)
+    items = []
+    for row in rows:
+        listed = f"/admin/run-controls?{urlencode({'state': 'expired'})}"
+        # The form that sends a control is on the run's page, and a run its
+        # agent only checked in under has no page (web/admin_security.py).
+        has_page = activity.run_lineage(conn, row["run_id"], actor=actor) is not None
+        items.append(
+            AttentionRankItem(
+                signal="run_control_unread",
+                severity="high",
+                source_kind="run_control",
+                source_id=row["id"],
+                owner_id=row["agent_id"],
+                reason=(
+                    f"{row['kind']} control on run {row['run_id']} expired unread "
+                    f"at {row['expires_at']} UTC; sent {row['created_at']} UTC"
+                ),
+                freshness=row["expires_at"],
+                examined=examined,
+                total=examined,
+                next_action="operator-link",
+                link=(
+                    f"/aegis/activity/runs/{quote(row['run_id'], safe='')}/lineage"
+                    "#run-controls-heading"
+                    if has_page
+                    else listed
+                ),
+                source_link=listed,
+            )
+        )
+    return items, examined, examined
+
+
 def _collect_failing_automation_rules(
     conn: sqlite3.Connection, *, actor: dict
 ) -> tuple[list[AttentionRankItem], int, int]:
@@ -994,6 +1066,7 @@ SIGNAL_WORDS: dict[str, str] = {
     "claim_needs_attention": "Claim",
     "open_blocker": "Blocked",
     "open_run_control": "Run control",
+    "run_control_unread": "Run control, not read",
     "failing_automation_rule": "Automation rule failing",
     "failing_webhook": "Webhook failing",
     "budget_exhaustion": "Budget ceiling hit",
@@ -1006,6 +1079,7 @@ SIGNAL_WORDS: dict[str, str] = {
 LINK_WORDS: dict[str, str] = {
     "claim_needs_attention": "Runs of this agent",
     "pending_approval": "Decide it",
+    "run_control_unread": "Send it again",
 }
 
 #: Every reason ``fleet_work._item`` can give, in words.
@@ -1130,6 +1204,13 @@ def cockpit_rows(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
         elif signal == "held_report":
             verdict = item["reason"].partition(";")[0].removeprefix("reported ")
             headline = f"{owner} reported {verdict}: decide what happens to the work"
+        elif signal == "run_control_unread":
+            kind, _, rest = item["reason"].partition(" control on run ")
+            when = rest.partition(" expired unread at ")[2]
+            headline = (
+                f"A {_words(kind)} to {owner} was not read: it expired at "
+                f"{when}. Send it again if it still applies"
+            )
         elif signal == "budget_exhaustion":
             headline = f"{owner} hit an action budget ceiling"
         elif signal == "security_refusal":
@@ -1209,6 +1290,10 @@ def build_attention_ranking(
         elif signal == "open_run_control":
             items, examined, total = _collect_open_run_controls(
                 conn, actor=actor, now=current
+            )
+        elif signal == "run_control_unread":
+            items, examined, total = _collect_unread_run_controls(
+                conn, actor=actor, window_hours=window_hours, now=current
             )
         elif signal == "failing_automation_rule":
             items, examined, total = _collect_failing_automation_rules(

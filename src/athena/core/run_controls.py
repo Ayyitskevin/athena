@@ -16,7 +16,7 @@ import json
 import sqlite3
 
 from athena import config
-from athena.core import packet_time
+from athena.core import clock, packet_time
 
 _TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -69,7 +69,9 @@ _SELECT = (
 
 
 def _utc_now(now: datetime | None) -> datetime:
-    current = datetime.now(UTC) if now is None else now
+    # The app's one clock (core/clock.py), so a control's lifetime runs on the
+    # same time as a lease's and a test can pass it without a sleep.
+    current = clock.now() if now is None else now
     if current.tzinfo is None:
         return current.replace(tzinfo=UTC)
     return current.astimezone(UTC)
@@ -235,6 +237,51 @@ def count_open(conn: sqlite3.Connection, *, now_stamp: str) -> int:
     return int(row["n"])
 
 
+#: An unacknowledged control whose lifetime ended, and that nothing newer of its
+#: kind has replaced on its run (R2.1 of docs/plans/RECOVERY_SPEC.md). Sending
+#: the instruction again makes a newer control, which is what clears this one.
+_EXPIRED_UNREAD = (
+    "c.settled_at IS NULL AND c.acknowledged_at IS NULL "
+    "AND c.expires_at <= ? AND c.expires_at >= ? "
+    "AND NOT EXISTS (SELECT 1 FROM run_controls n "
+    "WHERE n.run_id = c.run_id AND n.kind = c.kind AND n.id > c.id)"
+)
+
+
+def expired_unread(
+    conn: sqlite3.Connection,
+    *,
+    agent_id: int | None = None,
+    since_stamp: str,
+    now_stamp: str,
+    limit: int = MAX_LIST_LIMIT,
+) -> list[dict]:
+    """Controls that expired with no receipt since ``since_stamp``, oldest
+    expiry first: what a sender was not told. ``agent_id`` narrows to one
+    addressed agent."""
+    params: list = [now_stamp, since_stamp]
+    scope = ""
+    if agent_id is not None:
+        scope = " AND c.agent_id = ?"
+        params.append(agent_id)
+    rows = conn.execute(
+        f"{_SELECT} WHERE {_EXPIRED_UNREAD}{scope} ORDER BY c.expires_at, c.id LIMIT ?",
+        [*params, _bounded_limit(limit)],
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def count_expired_unread(
+    conn: sqlite3.Connection, *, since_stamp: str, now_stamp: str
+) -> int:
+    """How many :func:`expired_unread` would list, for the attention card."""
+    row = conn.execute(
+        f"SELECT COUNT(*) AS n FROM run_controls c WHERE {_EXPIRED_UNREAD}",
+        (now_stamp, since_stamp),
+    ).fetchone()
+    return int(row["n"])
+
+
 def unread_for_run(
     conn: sqlite3.Connection, *, agent_id: int, run_id: str, now_stamp: str
 ) -> tuple[dict | None, int]:
@@ -316,11 +363,17 @@ def cas_settle(
     result_payload: str | None,
     now_stamp: str,
 ) -> bool:
-    """Record the agent's settlement claim, first-writer-wins. Does not commit."""
+    """Record the agent's settlement claim, first-writer-wins. Does not commit.
+
+    A control acknowledged in time can be settled after its expiry (R2.2 of
+    docs/plans/RECOVERY_SPEC.md): expiry ends the wait for a receipt, and
+    ``acknowledged_at`` is only ever set before it. One with no receipt cannot
+    be settled once expired."""
     cur = conn.execute(
         "UPDATE run_controls SET settled_at = ?, settled_by = ?, settlement = ?, "
         "result_summary = ?, result_payload = ? "
-        "WHERE id = ? AND settled_at IS NULL AND expires_at > ?",
+        "WHERE id = ? AND settled_at IS NULL "
+        "AND (expires_at > ? OR acknowledged_at IS NOT NULL)",
         (
             now_stamp,
             settled_by,

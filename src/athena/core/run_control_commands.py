@@ -505,14 +505,30 @@ def create_control(
         return result
 
 
+#: What an attempt to answer a control that expired with no receipt is told
+#: (R2.3 of docs/plans/RECOVERY_SPEC.md): it is not delivered late, and its
+#: sender knows.
+EXPIRED_UNREAD_DETAIL = (
+    "control has expired: it was not acknowledged within the lifetime its "
+    "sender gave it, so it is not delivered late. The operator is shown that "
+    "it was not read and can send it again"
+)
+
+
 def _settlement_target(
     conn: sqlite3.Connection,
     *,
     agent_id: int,
     control_id: int,
     now: datetime | None,
+    settling: bool = False,
 ) -> dict:
     """The control this agent may answer, with every fail-closed refusal.
+
+    ``settling`` (complete or decline): a control the agent acknowledged before
+    it expired can still be answered (R2.2). Expiry ends the wait for a
+    receipt; an agent that gave one, did the work and came back hours later
+    was refused its answer.
 
     A control that is missing, or bound to a different agent, answers with the
     same not_found — cross-agent probes learn nothing. A control whose run
@@ -531,7 +547,14 @@ def _settlement_target(
     if state in (run_controls.STATE_COMPLETED, run_controls.STATE_DECLINED):
         raise RunControlCommandError("conflict", "control is already settled")
     if state == run_controls.STATE_EXPIRED:
-        raise RunControlCommandError("conflict", "control has expired")
+        if settling and row["acknowledged_at"] is not None:
+            return row
+        raise RunControlCommandError(
+            "conflict",
+            EXPIRED_UNREAD_DETAIL
+            if row["acknowledged_at"] is None
+            else "control has expired",
+        )
     return row
 
 
@@ -596,7 +619,7 @@ def _settle(
     with db.transaction(conn, immediate=True):
         _recheck_credentials(conn, agent_id=agent_id, token_id=token_id)
         row = _settlement_target(
-            conn, agent_id=agent_id, control_id=control_id, now=now
+            conn, agent_id=agent_id, control_id=control_id, now=now, settling=True
         )
         changed = run_controls.cas_settle(
             conn,
@@ -676,7 +699,7 @@ def complete_control(
     with db.transaction(conn, immediate=True):
         _recheck_credentials(conn, agent_id=agent_id, token_id=token_id)
         row = _settlement_target(
-            conn, agent_id=agent_id, control_id=control_id, now=now
+            conn, agent_id=agent_id, control_id=control_id, now=now, settling=True
         )
         if row["kind"] == run_controls.KIND_REQUEST_FRESH_CONTEXT:
             if handoff is None:
