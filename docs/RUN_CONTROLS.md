@@ -25,6 +25,20 @@ run is never "cancelled" by Athena; at most its agent *claims* it wound down.
 nothing is written, no event is recorded, and it means exactly "the clock ran
 out with no answer", never that anything stopped.
 
+Expiry ends the wait for a **receipt**. What happens next depends on whether
+one was given:
+
+- **Acknowledged in time.** The agent has the instruction. It may still
+  `complete` or `decline` it after `expires_at`, and the settlement is recorded
+  as any other. Until then the control reads `expired`.
+- **Never acknowledged.** The instruction was not read, and it is not
+  delivered late: its lifetime is its sender's statement of how long it is good
+  for. An attempt to answer it is refused (`409`), in words that say so. The
+  **sender** is told instead: the operator's attention card counts it under
+  "Run controls that expired unread" and the Now queue carries a row for it,
+  linked to the run's control form. Sending the instruction again clears the
+  row; so does the card's window (24 hours).
+
 ## The control vocabulary (closed, v1)
 
 | Kind | The operator asks | A completion means the agent claims |
@@ -114,8 +128,9 @@ POST /run-controls/{id}/complete     {"handoff": {...}}   ← request_fresh_cont
 
 `state` filters on the derived state (`requested`, `acknowledged`, `completed`,
 `declined`, `expired`) plus `open` — unsettled and not yet expired. Settling a
-settled or expired control, acknowledging late, or settling someone else's
-control refuses (`409`/`404`); refusals record nothing.
+settled control, settling an expired one that was never acknowledged,
+acknowledging late, or settling someone else's control refuses (`409`/`404`);
+refusals record nothing.
 
 MCP callers use `create_run_control`, `list_run_controls`, `get_run_control`,
 `acknowledge_run_control`, `decline_run_control`, and `complete_run_control`
@@ -130,7 +145,9 @@ filterable by the same derived states), each row linking back to its run's
 lineage page — and the dashboard's fleet-attention rollup counts live controls
 as **Run controls awaiting an agent**, standing rather than window-bounded,
 using the same `open` predicate the page lists by
-(see [`EXCEPTION_SURFACES.md`](EXCEPTION_SURFACES.md)).
+(see [`EXCEPTION_SURFACES.md`](EXCEPTION_SURFACES.md)). A control that expired
+with no receipt is counted beside it as **Run controls that expired unread**
+until it is sent again or a day passes.
 
 ## How a control reaches the agent
 

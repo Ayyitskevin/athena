@@ -22,6 +22,7 @@ On the dashboard, admin-only, above everything else:
 | Approvals waiting on you | Pending approval requests | standing |
 | Workers told to stop | Kill requests not yet confirmed | standing |
 | Run controls awaiting an agent | Live control requests — unsettled, unexpired | standing |
+| Run controls that expired unread | Control requests whose lifetime ended with no receipt from the agent, and that were not sent again (nothing newer of the same kind on the run) | last 24h |
 | Failing automation rules | Rules with a recorded failure | standing |
 | Failing webhooks | Endpoints with a delivery failure | standing |
 | Budget ceilings hit | `agent_budget_exhausted` and `agent_coordination_budget_exhausted` events: one of each per account and budget window. The first is the action ceiling, whose row says how much was spent, how many leases the account holds and the first request refused | last 24h |
