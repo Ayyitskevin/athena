@@ -306,24 +306,30 @@ def _age(stamp: str | None, now: datetime) -> int | None:
 
 
 _ANSWER_VERB_LIST = ", ".join(f"'{verb}'" for verb in ready_queue.ANSWER_VERBS)
-#: When a question was first asked (R4.2 of docs/plans/RECOVERY_SPEC.md). An
-#: asker that resumes its own unanswered question and yields it again makes a
-#: new handoff, and the time shown moved forward with it: a question twelve
-#: minutes old read as new. While no other account has acted on the issue, the
-#: question's time is that of the asker's first ``needs_input`` yield since the
-#: last such act. Aliases ``h`` (the open handoff) and ``ye`` (its yield).
-_FIRST_ASKED = (
-    "(CASE WHEN h.reason != 'needs_input' THEN ye.created_at ELSE COALESCE(("
-    "SELECT MIN(fe.created_at) FROM issue_claim_handoffs fh "
-    "JOIN activity fe ON fe.id = fh.yield_event_id "
-    "WHERE fh.issue_id = h.issue_id AND fh.reason = 'needs_input' "
-    "AND fe.actor_id = ye.actor_id AND fe.imported_at IS NULL "
-    "AND fe.id <= ye.id AND fe.id > COALESCE(("
-    "SELECT MAX(ae.id) FROM activity ae WHERE ae.target_kind = 'issue' "
-    "AND ae.target_id = h.issue_id AND ae.actor_id != ye.actor_id "
-    f"AND ae.verb IN ({_ANSWER_VERB_LIST}) AND ae.imported_at IS NULL "
-    "AND ae.id < ye.id), 0)), ye.created_at) END)"
-)
+
+
+def _first_asked_sql() -> str:
+    """When a question was first asked (R4.2 of docs/plans/RECOVERY_SPEC.md).
+
+    An asker that resumes its own unanswered question and yields it again
+    makes a new handoff, and the time shown moved forward with it: a question
+    twelve minutes old read as new. While no other account has acted on the
+    issue, the question's time is that of the asker's first ``needs_input``
+    yield since the last such act. Native rows only, on both reads: an imported
+    row is neither a yield nor an answer. Aliases ``h`` (the open handoff) and
+    ``ye`` (its yield)."""
+    return (
+        "(CASE WHEN h.reason != 'needs_input' THEN ye.created_at ELSE COALESCE(("
+        "SELECT MIN(fe.created_at) FROM issue_claim_handoffs fh "
+        "JOIN activity fe ON fe.id = fh.yield_event_id "
+        "WHERE fh.issue_id = h.issue_id AND fh.reason = 'needs_input' "
+        "AND fe.actor_id = ye.actor_id AND fe.imported_at IS NULL "
+        "AND fe.id <= ye.id AND fe.id > COALESCE(("
+        "SELECT MAX(ae.id) FROM activity ae WHERE ae.target_kind = 'issue' "
+        "AND ae.target_id = h.issue_id AND ae.actor_id != ye.actor_id "
+        f"AND ae.verb IN ({_ANSWER_VERB_LIST}) AND ae.imported_at IS NULL "
+        "AND ae.id < ye.id), 0)), ye.created_at) END)"
+    )
 
 
 def open_questions(
@@ -434,7 +440,8 @@ def open_questions(
     rows = conn.execute(
         "SELECT h.handoff_token, h.reason, h.blocking_question, h.issue_id, "
         "ye.actor_id AS asked_by_id, u.name AS asked_by_name, ye.run_id, "
-        f"{_FIRST_ASKED} AS asked_at, i.title, i.project_seq, p.key AS project_key, "
+        f"{_first_asked_sql()} AS asked_at, i.title, i.project_seq, "
+        "p.key AS project_key, "
         f"{answered} AS answered "
         f"{base} ORDER BY asked_at, ye.id LIMIT ?",
         [*answered_params, *params, limit],

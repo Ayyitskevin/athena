@@ -342,6 +342,15 @@ why = """\
     question in front of the operator, nor restate one; the answer is \
     answered_sql's, guarded in ready_queue.py"""
 
+[[guarded]]
+module = "run_state.py"
+function = "_first_asked_sql"
+pattern = '(?s)fe\.imported_at IS NULL.*ae\.imported_at IS NULL'
+why = """\
+    the time a question was first asked is its asker's first native yield \
+    since the last native act by another account; an imported row must \
+    neither age a question nor make it look newly asked"""
+
 # --- work_context.py ---------------------------------------------------------
 
 [[exempt]]
