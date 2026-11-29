@@ -788,7 +788,8 @@ def test_the_backfill_computes_the_trails_values(
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(issues)")}
         assert "last_work_at" not in columns
 
-        monkeypatch.setattr(db, "MIGRATIONS_DIR", packaged)
+        # The inventory gains exactly this migration, whichever came after it.
+        (db.MIGRATIONS_DIR / MIGRATION).write_bytes((packaged / MIGRATION).read_bytes())
         assert db.migrate(conn) == [MIGRATION]
         assert _stored_disagreements(conn) == []
         worked = conn.execute(

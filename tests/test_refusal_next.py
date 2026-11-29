@@ -452,6 +452,43 @@ def _run_id_mismatch(world: World) -> Scenario:
     return Scenario(world.ada, refusal, {"current_run": {}}, repeat)
 
 
+def _run_control_unanswered(world: World) -> Scenario:
+    """Q2.2: the operator steers the run Ada is working under, and she completes
+    her claim without having read it. The refusal's `next` is the
+    acknowledgement, which answers the operator's text; the completion then
+    goes through."""
+    world.ada.api.set_run("ada-session-run")
+    issue_id = world.issue("Steered while working", world.ada)
+    lease = world.ada.claim(issue_id)
+    steered = world.client.post(
+        "/run-controls",
+        json={"run_id": "ada-session-run", "kind": "steer", "payload": "Use plan B."},
+        headers=ADMIN,
+    )
+    assert steered.status_code == 201, steered.text
+    refusal = world.ada.refused_by(
+        "complete_claim", issue_id=issue_id, generation=lease["generation"]
+    )
+    # The refusal carries what the call needs: the control it names.
+    control_id = refusal["run_control"]["id"]
+    assert control_id == steered.json()["id"], refusal
+
+    def repeat(answer: Any) -> tuple[bool, Any]:
+        # Acknowledging is reading: the answer is the operator's own words.
+        assert answer["payload"] == "Use plan B.", answer
+        assert answer["state"] == "acknowledged", answer
+        return world.ada.call(
+            "complete_claim", issue_id=issue_id, generation=lease["generation"]
+        )
+
+    return Scenario(
+        world.ada,
+        refusal,
+        {"acknowledge_run_control": {"control_id": control_id}},
+        repeat,
+    )
+
+
 def _agent_budget_exhausted(world: World) -> Scenario:
     """F13: Ada holds the slice and spends her budget on it. No call of hers
     lifts the refusal before the window ends, so `next` hands the work back: a
@@ -550,6 +587,7 @@ SCENARIOS: dict[str, Callable[[World], Scenario]] = {
     "cursor_ahead": _cursor_ahead,
     "approval_required": _approval_required,
     "run_id_mismatch": _run_id_mismatch,
+    "run_control_unanswered": _run_control_unanswered,
     "idempotency_authorization_changed": _idempotency_authorization_changed,
     "agent_budget_exhausted": _agent_budget_exhausted,
 }
