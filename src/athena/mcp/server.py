@@ -1204,10 +1204,17 @@ def _listed_description(
     function: Callable[..., Any], declaration: ToolDeclaration
 ) -> str:
     """A tool's description as listed: its docstring without the source's
-    indentation, and for a write the one-line pointer to the shared retry-key
-    contract the server instructions state once (SERVER_INSTRUCTIONS)."""
+    indentation, and for a write that takes a retry key or an ETag the
+    one-line pointer to the shared contract the server instructions state
+    once (SERVER_INSTRUCTIONS)."""
     description = inspect.cleandoc(function.__doc__ or "")
-    if declaration.retry_pointer:
+    # Only a tool that takes a retry key or a tag: the pointer on one that
+    # takes neither (a heartbeat, a cursor) sent an agent to pass a key it
+    # then refused.
+    takes = inspect.signature(function).parameters
+    if declaration.retry_pointer and (
+        "idempotency_key" in takes or "if_match" in takes
+    ):
         description = f"{description}\n\n{RETRY_POINTER}"
     return description
 

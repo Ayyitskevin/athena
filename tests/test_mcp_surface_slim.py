@@ -124,12 +124,13 @@ def test_every_write_tool_keeps_a_one_line_pointer_and_nothing_else():
         if {"idempotency_key", "if_match"}
         & set((t.inputSchema or {}).get("properties", {}))
     }
-    writes = takes_key_or_tag | {
-        "claim_next_ready",
-        "open_my_notebook",
-        "heartbeat_agent_run",
-    }
-    assert writes <= pointing, sorted(writes - pointing)
+    # Exactly those. The pointer used to ride on every write, and on a write
+    # that takes neither it read as "takes idempotency_key": two fresh agents
+    # passed one to advance_desk_cursor and were refused (the acceptance run of
+    # docs/plans/CONVERSATION_SPEC.md).
+    assert pointing == takes_key_or_tag, sorted(pointing ^ takes_key_or_tag)
+    assert "claim_next_ready" in pointing
+    assert not pointing & {"advance_desk_cursor", "heartbeat_agent_run"}
     for name in pointing:
         description = tools[name].description or ""
         assert description.count(POINTER) == 1, name

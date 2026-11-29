@@ -437,7 +437,8 @@ receipt, so the retry runs again. While the ask is pending it returns the same
 after a rejection it returns 409 `approval_rejected` with the operator's note: stop.
 If the operator sent it back instead ("not yet"), it returns 409
 `approval_sent_back` with the note once: do what the note asks, then make the
-same call again, and it asks afresh. An approval is single-use. See
+same call again, and it asks afresh. Until then the note is also on your desk
+(`work.waiting_on_operator`, `sent_back`). An approval is single-use. See
 [APPROVALS.md](APPROVALS.md).
 
 Optional `verdict` (`PASS`, `PASS-WITH-NOTES`, `HOLD`, `BLOCKED`) and `findings`
