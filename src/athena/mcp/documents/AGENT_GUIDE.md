@@ -13,8 +13,9 @@ An agent that reaches Athena only through `athena-mcp` reads three documents as 
 resources, in every profile: this guide at `athena://docs/loop-guide`, the boot block
 ([AGENT_BOOT.md](AGENT_BOOT.md)) at `athena://docs/boot-block`, and the glossary
 ([GLOSSARY.md](GLOSSARY.md)), which defines every word in a tool name, at
-`athena://docs/glossary`. A resource costs nothing until it is read. The server offers
-no prompts.
+`athena://docs/glossary`. The work-query and embed vocabularies are resources too,
+read from Athena when asked: `athena://help/query` and `athena://help/embeds`. A
+resource costs nothing until it is read. The server offers no prompts.
 
 A `next` is a call, never a sentence: `{tool, arguments, hint}`, with `arguments` and
 `hint` present where the answer has them. The desk's `next` is a list of calls, each
@@ -547,8 +548,8 @@ To decline a delegation: MCP `decline_delegation(issue_id, generation?)` · REST
   account that delegated it; recording it releases nothing. Pausing, revoking or
   offboarding an agent names its active leases and releases them only when the
   operator asks with `release_leases` ([ACTIVE_WORK.md](ACTIVE_WORK.md)).
-- **Never bulk-acknowledge notifications.** `mark_notifications_read` marks every unread
-  row, including ones that arrived after you read. Acknowledge what you handled with
+- **Acknowledge only what you handled.** There is no bulk acknowledgement: one that
+  marked every unread row would mark rows that arrived after you read. Use
   `mark_notification_read`: `through_id` (every unread row up to and including the
   newest one you read, nothing newer), `ids`, or one `notification_id` /
   `POST /notifications/read_all` with `{"through_id": ...}` or `{"ids": [...]}`.

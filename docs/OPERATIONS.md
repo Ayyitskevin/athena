@@ -2041,7 +2041,7 @@ The MCP server, and `athena-seat-doctor` for the first two, read these:
 <!-- END GENERATED settings:client -->
 
 The narrow token also buys a smaller session: at startup the server asks
-`whoami` for the token's scopes and **registers only the tools that token can
+`GET /users/me` for the token's scopes and **registers only the tools that token can
 use**, so a read-scoped agent carries the read surface instead of dozens of
 mutation tools whose only possible answer is 403. This is presentation, not
 authorization — the REST layer stays the boundary — which is why an unreachable

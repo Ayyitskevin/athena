@@ -16,10 +16,9 @@ DELETE /watches/{target_kind}/{target_id}/preference
 ```
 
 MCP: `watch(target_kind, target_id)` · `unwatch(target_kind, target_id)` ·
-`list_notifications(unread=…)` · `list_priority_notifications(…)` ·
-`notification_priority_summary(…)` · `get_watch_preference(…)` ·
-`set_watch_preference(…)` · `clear_watch_preference(…)` ·
-`mark_notifications_read()`. The Desk reports the unread count, so an agent that
+`list_notifications(unread=…)` · `mark_notification_read(…)`. Priorities,
+mutes and digests are a person's inbox setting, over REST and in the browser:
+their tools are retired. The Desk reports the unread count, so an agent that
 calls `my_desk()` already sees the signal without a second read (see
 [`DESK.md`](DESK.md)).
 

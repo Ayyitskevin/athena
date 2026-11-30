@@ -117,7 +117,7 @@ def test_every_tool_states_its_declaration_at_its_definition():
     decorated = _decorated_tools()
     # H6: get_issue_comment; H14: the two admin tools for indeterminate keys;
     # decision 8: assign_issue_to_seat; AD11: list_fleet_seats
-    assert len(decorated) == 148
+    assert len(decorated) == 126
     assert set(decorated) == set(mcp_server.declared())
     assert set(decorated) == set(_listed())
     for name, decorator in decorated.items():
@@ -188,7 +188,7 @@ def test_the_surface_sizes_are_unchanged():
     # AD11 list_fleet_seats (new) to conductor; habit E11 unlink_issues to
     # seat+knowledge and conductor, wherever link_issues is; operator O1 the
     # operator profile (conductor plus 31), and detach_label to seat+knowledge
-    assert len(mcp_server.declared()) == 148
+    assert len(mcp_server.declared()) == 126
     assert len(mcp_server.PROFILES["seat"]) == 29
     assert len(mcp_server.PROFILES["seat+knowledge"]) == 44
     assert len(mcp_server.PROFILES["conductor"]) == 46

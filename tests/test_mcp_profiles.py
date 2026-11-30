@@ -407,7 +407,7 @@ def test_an_unset_profile_is_what_the_token_earns_and_full_only_by_name():
 
 def test_the_operator_profile_is_the_conductor_and_the_operators_levers():
     """WHY (operator O1.1): an operator supervising a fleet from their own
-    session, or a scheduled agent doing it, had `full` (148 tools) or a profile
+    session, or a scheduled agent doing it, had `full` (every tool) or a profile
     without approvals, run controls, account levers or run history."""
     operator = mcp_server.PROFILES["operator"]
     assert operator == mcp_server.PROFILES["conductor"] | OPERATOR_ADDITIONS

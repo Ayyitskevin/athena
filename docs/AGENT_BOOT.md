@@ -84,8 +84,8 @@ file's section census.
   generation.
 - Acknowledge only notifications you actually handled, in one call:
   `mark_notification_read` with `through_id` set to the newest id you read
-  (nothing newer is touched), with `ids`, or with one `notification_id`;
-  never bulk `mark_notifications_read`.
+  (nothing newer is touched), with `ids`, or with one `notification_id`.
+  There is no bulk acknowledgement.
   A desk preview, cursor advance, or claim completion is not acknowledgment.
 - Escape hatch: reading `athena.db` directly is last-resort triage — say so
   out loud when you do it. Writing to it directly is NEVER allowed: it
@@ -137,8 +137,7 @@ scope), so a `conductor` config is never printed for a token without
 printed `seat`.
 A profile intersects the scope filter: it can hide a tool the token could use,
 never show one it could not, and the REST layer stays the boundary either way.
-No seat profile carries `mark_notifications_read`: bulk acknowledgement is never
-a seat's move. An unknown value stops the server with a message naming the
+An unknown value stops the server with a message naming the
 five profiles; it never falls back to `full` by accident. A seat that needs a hidden
 tool for one task starts that session with `ATHENA_MCP_PROFILE=full`. The seat
 profile also includes `claim_next_ready` and `wait_for_events`: 29 tools for a
