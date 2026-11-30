@@ -78,6 +78,8 @@ KNOWLEDGE = frozenset(
         "link_issues",
         # Habit E11: whoever can link issues can unlink them.
         "unlink_issues",
+        # Operator O1.2: whoever can label an issue can unlabel it.
+        "detach_label",
         # G8: the desk tells a seat how to open its notebook, so the profile
         # that edits pages carries the tool that makes one.
         "open_my_notebook",
@@ -110,6 +112,44 @@ CONDUCTOR_ADDITIONS = frozenset(
         # seat slugs assign_issue_to_seat takes.
         "list_projects",
         "list_fleet_seats",
+    }
+)
+
+# Operator O1.1 (D68): the levers an operator drives a fleet with, on top of
+# the conductor's set, for the operator's own session or a supervising agent.
+OPERATOR_ADDITIONS = frozenset(
+    {
+        "list_approvals",
+        "decide_approval",
+        "set_approval_policy",
+        "create_run_control",
+        "get_run_control",
+        "pause_agent",
+        "resume_agent",
+        "revoke_agent_tokens",
+        "onboard_agent",
+        "offboard_agent",
+        "set_agent_budget",
+        "get_agent_budget",
+        "clear_agent_budget",
+        "list_users",
+        "get_fleet_active_work",
+        "get_agent_run_health",
+        "agent_answerability",
+        "get_fleet_metrics",
+        "list_security_events",
+        "list_run_events",
+        "get_run_replay",
+        "get_run_lineage",
+        "undo_action",
+        "list_indeterminate_keys",
+        "resolve_idempotency_key",
+        "bulk_update_issues",
+        "archive_issue",
+        "unarchive_issue",
+        "start_playbook",
+        "dispatch_to_icarus",
+        "list_dispatches",
     }
 )
 
@@ -157,8 +197,14 @@ def test_the_conductor_adds_exactly_the_coordination_tools():
     )
 
 
-def test_the_four_profiles_are_the_whole_vocabulary():
-    assert set(mcp_server.PROFILES) == {"seat", "seat+knowledge", "conductor", "full"}
+def test_the_five_profiles_are_the_whole_vocabulary():
+    assert set(mcp_server.PROFILES) == {
+        "seat",
+        "seat+knowledge",
+        "conductor",
+        "operator",
+        "full",
+    }
     assert mcp_server.PROFILES["full"] is None
 
 
@@ -171,12 +217,13 @@ def test_the_four_profiles_are_the_whole_vocabulary():
         # `conductor`, all three reads. Habit E11 added unlink_issues, an
         # issue:write tool, to `seat+knowledge` and `conductor`.
         ("seat", SEAT_SCOPES, 29),
-        ("seat+knowledge", SEAT_SCOPES, 43),
+        ("seat+knowledge", SEAT_SCOPES, 44),
         ("seat", ADMIN, 29),
-        ("seat+knowledge", ADMIN, 43),
+        ("seat+knowledge", ADMIN, 44),
         ("seat", ISSUE_ONLY, 29),
-        # the fourteen minus the four docs:write tools
-        ("seat+knowledge", ISSUE_ONLY, 39),
+        # the fifteen minus the four docs:write tools (operator O1.2 added
+        # detach_label, an issue:write tool)
+        ("seat+knowledge", ISSUE_ONLY, 40),
         # Decision 8 added assign_issue_to_seat, an issue:write conductor tool.
         ("conductor", SEAT_SCOPES, 46),
         ("conductor", ISSUE_ONLY, 46),
@@ -297,7 +344,11 @@ def test_the_onboarding_scope_table_is_what_registration_does():
 
     from athena.mcp import config as mcp_config
 
-    assert set(mcp_config.PRINTABLE_PROFILES) == set(mcp_server.PROFILES) - {"full"}
+    # `operator` is the operator's own (D68): agent onboarding never prints it.
+    assert set(mcp_config.PRINTABLE_PROFILES) == set(mcp_server.PROFILES) - {
+        "full",
+        "operator",
+    }
     vocabulary = ("read", "issue:write", "docs:write", tokens.ADMIN_SCOPE)
     classes = [
         frozenset(chosen)
@@ -315,7 +366,8 @@ def test_the_onboarding_scope_table_is_what_registration_does():
 # --- the environment knob -----------------------------------------------------------
 
 
-def test_profile_from_env_names_the_four_and_defaults_to_full():
+def test_profile_from_env_names_the_five_and_leaves_unset_to_the_token():
+    # Unset reads as None here; the entry point then asks unset_profile (O1.3).
     assert mcp_server.profile_from_env({}) is None
     assert mcp_server.profile_from_env({"ATHENA_MCP_PROFILE": ""}) is None
     assert mcp_server.profile_from_env({"ATHENA_MCP_PROFILE": "full"}) is None
@@ -331,6 +383,45 @@ def test_profile_from_env_names_the_four_and_defaults_to_full():
         mcp_server.profile_from_env({"ATHENA_MCP_PROFILE": " conductor "})
         == mcp_server.PROFILES["conductor"]
     )
+    assert (
+        mcp_server.profile_from_env({"ATHENA_MCP_PROFILE": "operator"})
+        == mcp_server.PROFILES["operator"]
+    )
+
+
+def test_an_unset_profile_is_what_the_token_earns_and_full_only_by_name():
+    """WHY (operator O1.3): an unset profile meant every tool the token can use,
+    about 120,000 characters of listing before a call, for any hand-written
+    config. Now it means what onboarding would print, and `operator` for an
+    admin token; `full` is had by naming it, or when the scopes could not be
+    read (the probe fails open, so an unreachable Athena changes no tools)."""
+    unset = mcp_server.unset_profile
+    assert unset(frozenset({tokens.ADMIN_SCOPE})) == "operator"
+    assert unset(SEAT_SCOPES) == "seat+knowledge"
+    assert unset(ISSUE_ONLY) == "seat"
+    assert unset(READ_TOKEN) == "seat"
+    assert unset(None) == "full"
+    source = inspect.getsource(mcp_server.main)
+    assert "unset_profile(scopes)" in source
+
+
+def test_the_operator_profile_is_the_conductor_and_the_operators_levers():
+    """WHY (operator O1.1): an operator supervising a fleet from their own
+    session, or a scheduled agent doing it, had `full` (148 tools) or a profile
+    without approvals, run controls, account levers or run history."""
+    operator = mcp_server.PROFILES["operator"]
+    assert operator == mcp_server.PROFILES["conductor"] | OPERATOR_ADDITIONS
+    assert mcp_server.PROFILES["conductor"].isdisjoint(OPERATOR_ADDITIONS)
+    # Every lever registers for an admin token; agent tokens see the conductor.
+    assert _names(ADMIN, operator) == operator
+    assert _names(SEAT_SCOPES, operator) <= mcp_server.PROFILES["conductor"] | {
+        name
+        for name in OPERATOR_ADDITIONS
+        if mcp_server.declared()[name].scope != tokens.ADMIN_SCOPE
+    }
+    # The levers answer as their REST routes do, as in `full`: no budget.
+    for name in OPERATOR_ADDITIONS:
+        assert mcp_server.declared()[name].response_budget is None, name
 
 
 def test_an_unknown_profile_is_refused_not_silently_widened():
@@ -339,7 +430,7 @@ def test_an_unknown_profile_is_refused_not_silently_widened():
         mcp_server.profile_from_env({"ATHENA_MCP_PROFILE": "lite"})
     message = str(refused.value)
     assert "ATHENA_MCP_PROFILE" in message
-    for name in ("full", "seat", "seat+knowledge", "conductor"):
+    for name in ("full", "seat", "seat+knowledge", "conductor", "operator"):
         assert name in message
 
 

@@ -20,6 +20,7 @@ from athena.mcp.server import (
     ERASES,
     FULL_ONLY,
     KNOWLEDGE,
+    OPERATOR,
     READS,
     READ_ONLY,
     SEAT,
@@ -377,7 +378,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
 
     # An admin read: the route carries the admin dependency
     # (aegis/fleet_work_api.py).
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def get_fleet_active_work(
         agent_id: FleetAgentId | None = None,
         limit: FleetWorkLimit = fleet_work.DEFAULT_LIMIT,
@@ -480,7 +481,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             limit=limit,
         )
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def get_fleet_metrics(
         start: FleetMetricDate | None = None,
         end: FleetMetricDate | None = None,
@@ -876,7 +877,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
 
     # An admin read: the route carries the admin dependency
     # (core/activity_api.py).
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def get_agent_run_health(agent_id: int | None = None) -> dict:
         """Read the admin-only fleet cockpit rollup: each agent's bounded recent
         runs, cooperative check-ins, replay posture, lineage counts, and totals.
@@ -984,7 +985,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             return {"items": runs, "count": len(runs), "truncated": True, "next": None}
         return listing(runs, truncated=True, next={"limit": wider})
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def list_run_events(
         run_id: str, before_id: int | None = None, limit: int = 100
     ) -> ListResult:
@@ -996,13 +997,13 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             return listing(events)
         return listing(events, truncated=True, next={"before_id": events[-1]["id"]})
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def get_run_lineage(run_id: str) -> dict:
         """Read a tagged run's causal tree: ancestors, the focal run's replayable
         events, and descendant runs spawned from it."""
         return client.get_run_lineage(run_id)
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def get_run_replay(run_id: str) -> dict:
         """Export one run as its portable replay ARTIFACT: the events in replay
         order plus lineage placement and a determinism contract, frozen from one

@@ -2,7 +2,10 @@
 
 Date: 2026-11-28. Baseline: `e4ee42f` (`main` after the dogfood verdict, #496).
 Status: **specified; decisions accepted by the owner's delegation of
-2026-11-28 ("I trust your judgement"). Built: K1 (#497), K2 (#498), K3 (this change).**
+2026-11-28 ("I trust your judgement"). Built: K1 (#497), K2 (#498), K3 (this change).
+K4 is superseded by the operator specification's O3 (`OPERATOR_SPEC.md`, D67):
+on the owner's direction of 2026-11-30, agentic use, not a deployment's logs,
+is the evidence for subtraction.**
 Requirement IDs begin `K`. Decision IDs continue the agent-day
 specification's, from D36.
 

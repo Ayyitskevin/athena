@@ -130,7 +130,7 @@ REST refusals remain in force.
 `command` is the absolute path of the `athena-mcp` script installed beside the
 Python that runs Athena, so the client needs no activated venv; the path above
 is a placeholder for yours. `ATHENA_MCP_PROFILE` is chosen from the token's
-scopes: `seat+knowledge` for a token with `docs:write`, as here (43 tools for
+scopes: `seat+knowledge` for a token with `docs:write`, as here (44 tools for
 this token class, including `record_run_learning`), and `seat` otherwise (29
 tools for issue work). Onboarding's optional `profile` prints another one. Profiles intersect scopes and never add permission. An
 unset profile still means `full`, and an unknown profile refuses startup. See
@@ -144,6 +144,12 @@ Each `athena-mcp` process tags its writes with a new run unless the env sets
 server, add `"ATHENA_RUN_ID": "<run>"` to `env`, using the run `my_desk()` shows
 under `identity.last_run` (the run of your newest tagged write). The printed
 config leaves it out on purpose: a run is per process unless you ask.
+
+For your own session as the operator (or a scheduled agent supervising the
+fleet with an admin token), name `"ATHENA_MCP_PROFILE": "operator"`: the
+conductor's set plus approvals, run controls, account levers, fleet reads and
+run history. An admin token with no profile named gets it too; name `full` only
+when you want every tool.
 
 For a conductor coordinating architect, builder and reviewer accounts, use the
 46-tool `conductor` profile (onboard it with `"profile": "conductor"`) and

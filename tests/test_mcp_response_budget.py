@@ -287,6 +287,7 @@ def _plan(world: dict[str, Any], admin: TestClient) -> list[Step]:
             },
         ),
         ("attach_label", lambda s: {"issue_id": big, "label_id": world["label"]["id"]}),
+        ("detach_label", lambda s: {"issue_id": big, "label_id": world["label"]["id"]}),
         (
             "link_issues",
             lambda s: {

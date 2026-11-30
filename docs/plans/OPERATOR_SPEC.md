@@ -1,0 +1,219 @@
+# Athena for an advanced operator: what to keep, park and add
+
+Date: 2026-11-30. Baseline: `a798906` (`main` after the habit follow-ups, #513).
+Status: **specified on the owner's direction of 2026-11-30: "go with your
+recs, but Athena is mainly an app meant for agentic AI use … take into account
+the opinion of an advanced AI operator and what they would want from Athena."
+Every decision below is reversible. Built: O1 (with this specification).**
+Requirement IDs begin `O`. Decision IDs continue the habit specification's,
+from D67.
+
+## Why this specification
+
+The consolidation specification's subtraction step (K4) waited on usage
+evidence from a live deployment, and none exists in the form it asked for. The
+owner has now said what the measure is: Athena is for agents, and the person
+to satisfy is an advanced operator of agent fleets, not a casual browser user.
+
+So the question K4 asked, "has anyone used this?", becomes "would an agent, or
+an operator supervising agents, reach for this?" To answer it without
+anchoring on this project's own view, an independent review was asked to read
+the code and documents as an advanced operator would (someone running coding
+agents daily through MCP, with CI, tracing and chat integrations), and to give
+a verdict per subsystem, per unprofiled tool, and on PR #442. It was given the
+questions, not the author's answers. Its main factual claims were then checked
+in the code:
+
+- `full` is what an unset `ATHENA_MCP_PROFILE` means (`mcp/server.py`
+  `profile_from_env`), about 120,000 characters of listing; `seat` is about
+  30,000.
+- The automation subsystem writes through `update_issue_as_automation`,
+  `attach_label_as_automation` and `add_contributor_as_automation`
+  (`aegis/issue_commands.py`), deliberately ungated and unmetered.
+- `list_issues` and `search_work` both call `GET /issues`; `recent_events` and
+  `wait_for_events` both call `GET /events`.
+- `seat+knowledge` carries `attach_label` and not `detach_label`.
+- athena-mcp checks in runs (`mcp/checkins.py`), never workers, so nothing
+  heartbeats the worker registry that `request_worker_kill` addresses.
+- #442 stores trace context as a suffix on an event's `detail`, which label
+  undo and reported usage both parse.
+
+## Principles
+
+1. **Agent-first.** A feature is judged by whether an agent, or an operator
+   supervising agents, would use it. A feature only a browser user reaches, with
+   no agent use, is parked.
+2. **Park before cut.** A parked subsystem leaves the listings and its routes
+   answer 410 with a pointer; its code and tables stay for one review cycle. A
+   parked subsystem still unwanted at the next review is cut.
+3. **The seat pays for every word.** Nothing here adds to what a seat must
+   learn. New rules need a recorded agent failure (the review's warning: the
+   desk has eleven moves and the guide 611 lines, and cheaper models fail
+   first). The listing ceilings in `tests/agent_day_ceilings.json` already hold
+   every profile to its measured size.
+
+## Requirements
+
+### O1. Who sees what
+
+**O1.1 An `operator` profile**, built on `conductor`, for the operator's own
+session or a scheduled supervising agent, with an admin token. It adds the 31
+tools an operator drives a fleet with, all of them today only in `full`:
+
+- approvals: `list_approvals`, `decide_approval`, `set_approval_policy`;
+- run control: `create_run_control`, `get_run_control`;
+- accounts: `pause_agent`, `resume_agent`, `revoke_agent_tokens`,
+  `onboard_agent`, `offboard_agent`, `set_agent_budget`, `get_agent_budget`,
+  `clear_agent_budget`, `list_users`;
+- the fleet: `get_fleet_active_work`, `get_agent_run_health`,
+  `agent_answerability`, `get_fleet_metrics`, `list_security_events`;
+- run history: `list_run_events`, `get_run_replay`, `get_run_lineage`,
+  `undo_action`, `list_indeterminate_keys`, `resolve_idempotency_key`;
+- shaping work: `bulk_update_issues`, `archive_issue`, `unarchive_issue`,
+  `start_playbook`, `dispatch_to_icarus`, `list_dispatches`.
+
+Agent onboarding never prints it: an agent's printed config names `seat`,
+`seat+knowledge` or `conductor`, as now.
+
+**O1.2 `detach_label` wherever `attach_label` is** (`seat+knowledge`). A
+profile that can label an issue can unlabel it.
+
+**O1.3 An unset profile is chosen from the token, and `full` only by name.**
+With no `ATHENA_MCP_PROFILE`, an admin token gets `operator`, a token with
+`docs:write` `seat+knowledge`, and any other `seat`: what onboarding would
+print. `ATHENA_MCP_PROFILE=full` still gives everything, and so does a session
+whose scopes could not be read at startup, since the scope probe fails open
+and an unreachable Athena must not change which tools exist.
+
+*Done when* an admin session with no profile lists `operator`'s tools, and
+each profile's listing is held by a ceiling.
+
+### O2. A seat keeps the protocol without remembering it
+
+**O2.1 Hooks for Claude Code.** `athena-mcp hook session-start` prints the lean
+desk, for a `SessionStart` hook to put in the session's context.
+`athena-mcp hook stop` exits 2 with a one-line reason while the token holds a
+live lease, naming `complete_claim` and `yield_claim`, so a `Stop` hook keeps
+the session from ending with work held; otherwise it exits 0 and says nothing.
+Both read the printed config's environment. The recipe shows the hooks block
+beside the MCP config.
+
+*Done when* a fresh seat with the hooks, told to stop mid-claim, settles the
+claim before it ends.
+
+### O3. Subtraction (K4, revised)
+
+**O3.1 Park five subsystems**, by the verdicts below:
+
+| subsystem | verdict | why |
+|---|---|---|
+| automation rules | park | admin-only, in no profile; the only writes that skip approval gates and budgets |
+| outbound webhook subscriptions | park; keep the signing and pinned poster | one generic event per request, so no chat tool takes it without a relay; `/events` with a cursor is the better feed. Icarus and forge sources use the shared code |
+| graph view | park; keep the `links` table | answers coordinates for a picture; backlinks answer the agent's question |
+| saved filters | park | agents have `search_work` and `count_work`; a person bookmarks the list's URL |
+| sprint lifecycle | park; keep `issues.sprint_id` and the `sprint:` term | time-boxes are a human ritual; agents pull from the ready queue |
+| answerability | keep | the one record per agent of what was asked, answered and reversed |
+| fleet metrics | keep | the one throughput number, and undo reads its facts |
+
+**O3.2 Retire what duplicates or nobody can reach**, from `full`: `list_issues`
+(`search_work`), `recent_events` (`wait_for_events` with `wait=0`), `whoami`
+(the desk), `my_office` (the desk), `set_issue_sprint` (`set_issue_placement`),
+`search_workspace` (folded into `search`), `mark_notifications_read` (the bulk
+read seats are told not to use), `query_help` and `embed_help` (become
+resources), `resolve_embeds`; the inbox tuning tools (the three watch
+preferences, `list_priority_notifications`, `notification_priority_summary`);
+the worker registry (`worker_heartbeat`, `list_workers`, `request_worker_kill`,
+`cancel_worker_kill`), unless athena-mcp is made to heartbeat its own worker;
+`get_run_fork_contract`, `list_activity_runs`, `get_issue_state`; and the
+tools of the parked subsystems. A retired name with a replacement answers as
+it, by the mechanism `list_comments` uses (D65); one without answers that it
+is retired and what to use.
+
+**O3.3 Count tools, not routes.** athena-mcp names the tool it is calling in
+a header and the request log records it, so the next review reads which tools
+were called. Routes cannot say: duplicate tools share them, and the startup
+scope probe reads `/users/me` on every session.
+
+*Done when* `full` lists at most 110 tools and the tool log shows a session's
+calls by name.
+
+### O4. What needs the operator reaches them
+
+**O4.1 A push for what blocks agents**: approvals waiting, questions to the
+operator, run controls unanswered, leases lapsed, each sent once, as plain
+text with a link, to an ntfy topic or a Slack-compatible incoming-webhook URL
+the operator configures. The signals are `fleet_attention`'s.
+
+**O4.2 `/metrics`** in the OpenMetrics format, with the same counts, for an
+operator whose alerting lives in Prometheus and Grafana.
+
+### O5. Trace context, rebuilt
+
+#442's successor. It keeps #442's validation, its rule of dropping a malformed
+value rather than refusing the write, and its rule that a trace grants
+nothing, and changes where the trace lives and who can use it:
+
+- stored in a side table beside the event, as `activity_event_facts` is, never
+  in `detail`;
+- `trace_id` on `/events` and `wait_for_events`, and a `trace_id` filter to
+  come back from a trace;
+- `ATHENA_TRACE_URL_TEMPLATE` turns it into a link on the issue activity, run
+  and lineage pages;
+- athena-mcp takes `TRACEPARENT` and `TRACESTATE` from its environment as the
+  session's default, which also covers its background check-ins.
+
+### O6. CI results on the claim
+
+Forge sources accept check-suite and workflow-run events, and the work
+context and a `work.to_check` row show the newest result for the issue's
+commits. Today "done" is only what the agent reports.
+
+## Considered and not done
+
+- **Cutting answerability or fleet metrics.** Both are what an operator
+  supervises with.
+- **Deleting parked code now.** Parked for one cycle first (D70).
+- **Printing `operator` to agents.** An agent with the operator's tools could
+  approve its own requests; the profile is for the operator's own session.
+- **Response budgets for `operator`.** Its tools answer as their REST routes
+  do, as `full`'s do; a budget follows if an operator session floods.
+
+## Compatibility
+
+- O1.3 changes what an unset profile means. A hand-written config with an
+  admin token and no profile gets `operator`, not `full`; naming `full` keeps
+  everything. Printed configs already name a profile and are unchanged.
+- O1.1 and O1.2 add a profile and one tool to `seat+knowledge`.
+- O3 removes tools from `full` and parks routes (410 with a pointer). Retired
+  names with a replacement still answer. Tables stay.
+- O4 to O6 add.
+
+## Decisions
+
+- **D67.** Agentic use is the evidence for subtraction, on the owner's
+  direction of 2026-11-30; it replaces D40's wait for deployment evidence. A
+  subsystem no agent profile reaches, and that an operator of agents would
+  not reach for, is parked. To reverse: unpark.
+- **D68.** `operator` is built on `conductor` and never printed by agent
+  onboarding.
+- **D69.** An unset profile is chosen from the token's scopes; `full` only by
+  name. To reverse: `profile_from_env` returns `None` again.
+- **D70.** To park is to hide from the listings and answer 410 with a pointer,
+  keeping code and tables for one review cycle.
+- **D71.** A retired tool name with a replacement answers as it.
+- **D72.** Trace context lives in a side table, never in `detail`.
+
+## Delivery
+
+One pull request per group, merged when hosted CI is green and the local
+product gate passes on its head:
+
+1. this specification and O1;
+2. O2;
+3. O3, in two: the parks, then the retirements and the tool log;
+4. O4;
+5. O5;
+6. O6.
+
+Then a short run with fresh agents, as for the habit follow-ups: a seat with
+the hooks, and an operator session supervising it.

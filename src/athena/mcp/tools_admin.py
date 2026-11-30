@@ -17,6 +17,7 @@ from athena.mcp.server import (
     ERASES,
     FULL_ONLY,
     KNOWLEDGE,
+    OPERATOR,
     READS,
     READ_ONLY,
     SEAT,
@@ -51,7 +52,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
     # --- agent control (admin) ---------------------------------------------
 
     # The same email (or name-derived email) is refused.
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def onboard_agent(
         name: str,
         scopes: list[str],
@@ -75,7 +76,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             profile=profile,
         )
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def pause_agent(user_id: int, release_leases: bool = False) -> dict:
         """Admin: PAUSE user_id — every authenticated action it attempts is
         refused until resumed, but nothing is destroyed (tokens and sessions
@@ -85,13 +86,13 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         per lease as lease_released."""
         return client.set_user_paused(user_id, True, release_leases=release_leases)
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def resume_agent(user_id: int) -> dict:
         """Admin: RESUME a paused user_id — restores the account exactly as it
         was before the pause. Audited. Requires an admin token."""
         return client.set_user_paused(user_id, False)
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ERASES)
     def revoke_agent_tokens(user_id: int, release_leases: bool = False) -> dict:
         """Admin kill switch: revoke EVERY live API token held by user_id — the
         lever to immediately stop a compromised or runaway agent. Idempotent and
@@ -100,7 +101,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         as lease_released. Requires an admin token."""
         return client.revoke_agent_tokens(user_id, release_leases=release_leases)
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ERASES)
     def offboard_agent(user_id: int, release_leases: bool = False) -> dict:
         """Admin one-click offboard: demote user_id to viewer, revoke every session,
         and revoke every token — one audited lockout. Refuses to strip the last
@@ -109,7 +110,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         lease_released. Requires an admin token."""
         return client.offboard_user(user_id, release_leases=release_leases)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=ADDS)
     def dispatch_to_icarus(
         issue_id: DispatchIssueId,
         repo: str,
@@ -142,7 +143,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def list_dispatches(
         work_item_id: DispatchIssueId | None = None,
         state: str | None = None,
@@ -190,7 +191,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         false}. Read it before work; add with `record_run_learning`."""
         return client.get_issue_runbook(issue_id)
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def list_security_events(
         verb: str | None = None,
         since: str | None = None,
@@ -213,7 +214,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             cap=security_events.MAX_LIST_LIMIT,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=ADDS)
     def start_playbook(
         page_id: int,
         project_id: int | None = None,
@@ -364,7 +365,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         WINDOW verified, not the whole trail."""
         return client.verify_activity_chain(after_id=after_id, limit=limit)
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def agent_answerability(agent_id: int | None = None) -> dict:
         """The per-agent ask-and-answer ledger (admin only).
 
@@ -447,7 +448,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         admin token."""
         return client.cancel_worker_kill(worker_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ADDS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ADDS)
     def create_run_control(
         run_id: RunId,
         kind: RunControlKind,
@@ -493,7 +494,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             cap=run_controls.MAX_LIST_LIMIT,
         )
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def get_run_control(control_id: RunControlId) -> dict:
         """One run control, for an admin or the agent it is addressed to."""
         return client.get_run_control(control_id)
@@ -545,7 +546,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         )
 
     # Inverses are reversible; a repeat is refused.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
     def undo_action(
         event_id: int,
         idempotency_key: IdempotencyKey | None = None,
@@ -568,7 +569,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         `recent_events(...)`."""
         return client.undo_action(event_id, idempotency_key=idempotency_key)
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def list_approvals(
         state: str | None = None, limit: int = 100, offset: ListOffset = 0
     ) -> ListResult:
@@ -582,7 +583,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             cap=APPROVAL_LIST_CAP,
         )
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def decide_approval(
         request_id: int,
         decision: str,
@@ -606,7 +607,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def set_approval_policy(
         user_id: int,
         action_kind: str,
@@ -621,7 +622,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             )
         )
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
+    @tool(scope=READ_ONLY, profiles=OPERATOR)
     def get_agent_budget(user_id: int) -> dict | None:
         """Read a user's durable action budget — how many metered writes it may
         make per fixed window, how many it has used, and how many remain — or
@@ -630,7 +631,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         return client.get_agent_budget(user_id)
 
     # Usage and window survive; each limit is audited.
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
     def set_agent_budget(
         user_id: int,
         window: str,
@@ -656,7 +657,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def list_indeterminate_keys(
         limit: IndeterminateKeyLimit = 50, cursor: ListCursor | None = None
     ) -> ListResult:
@@ -673,7 +674,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         return results.cursor_page(fetch, limit=limit)
 
     # Not undoable: a forgotten key lets the request run again.
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ERASES)
     def resolve_idempotency_key(
         key_id: int,
         key: str,
@@ -691,7 +692,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         )
 
     # Destructive: drops the window's usage count.
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ERASES)
     def clear_agent_budget(
         user_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
