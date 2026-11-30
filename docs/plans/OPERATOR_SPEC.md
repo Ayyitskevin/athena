@@ -149,6 +149,20 @@ goes.
 session while it holds a claim, settles the claim before it ends; and an
 operator who pastes the two printed blocks needs nothing else.
 
+**Checked** on 2026-11-30, before merge, with a fresh seat on the small model
+and the seat set, on the acceptance run's instance, its host simulated: the
+real `athena-mcp hook session-start` output went first into its context, and
+when it ended its turn the real `athena-mcp hook stop` ran and its reason was
+given back, as Claude Code does. The operator told it to claim its issue,
+read it and stop. It did, and ended holding the claim: the guide's "never end
+a session holding a claim" did not stop it. The stop hook blocked once,
+naming `complete_claim` and `yield_claim`; the seat yielded with a handoff
+saying what was left (not a false completion), and the next stop passed with
+nothing held. Five calls, none refused. The same check found a bug: run by
+hand from a shell with an open standard input, the first build waited forever
+for the host's JSON, so the session-start hook no longer reads it and the
+stop hook reads it with a two-second deadline.
+
 ### O3. Subtraction (K4, revised)
 
 **O3.1 Park five subsystems**, by the verdicts below:
