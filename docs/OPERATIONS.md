@@ -123,7 +123,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_WEBHOOK_TIMEOUT` | `5` | no | Cap in seconds on each outbound webhook POST, so one slow receiver cannot stall the loop. |
 | `ATHENA_AUTOMATION` | `true` | no | Run the in-process automation rules loop. Same single-runner rule as webhook delivery. |
 | `ATHENA_AUTOMATION_INTERVAL` | `5` | no | Seconds between automation passes. |
-| `ATHENA_UNPARK` | *(empty; all five parked)* | no | Parked subsystems to serve again, comma-separated (automation, webhooks, graph, saved_filters, sprints), or all. A parked subsystem's routes answer 410, its MCP tools are hidden and its loop does not run. |
+| `ATHENA_UNPARK` | *(empty)* | no | Parked subsystems to serve again, comma-separated (automation, webhooks, graph, saved_filters, sprints), or all. A parked subsystem's routes answer 410, its MCP tools are hidden and its loop does not run. |
 | `ATHENA_ATTACH_DIR` | `attachments` | no | Directory for uploaded attachment blobs. Use an absolute path owned by the service user; keep it outside any web-served directory (files are reachable only through the target-visibility-gated download route). |
 | `ATHENA_ATTACH_MAX_BYTES` | `10485760` | no | Per-attachment size cap (bounded by `ATHENA_MAX_REQUEST_BODY_BYTES`). |
 <!-- END GENERATED settings:server -->

@@ -72,14 +72,6 @@ _ENTRIES: tuple[RefusalCode, ...] = (
         meaning="The request is malformed outside its body schema; fix it and resend.",
     ),
     RefusalCode(
-        code="parked",
-        statuses=(410,),
-        meaning=(
-            "This subsystem is parked on this Athena (operator specification O3): "
-            "the answer says what to use instead. ATHENA_UNPARK serves it again."
-        ),
-    ),
-    RefusalCode(
         code="unauthenticated",
         statuses=(401,),
         meaning=(
@@ -163,6 +155,14 @@ _ENTRIES: tuple[RefusalCode, ...] = (
         meaning=(
             "The target's current state does not allow this action; read it "
             "again before deciding what to do."
+        ),
+    ),
+    RefusalCode(
+        code="parked",
+        statuses=(410,),
+        meaning=(
+            "This subsystem is parked on this Athena (operator specification O3): "
+            "the answer says what to use instead. ATHENA_UNPARK serves it again."
         ),
     ),
     RefusalCode(

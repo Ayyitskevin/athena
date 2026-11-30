@@ -308,7 +308,7 @@ def _run_entry_point(monkeypatch, tmp_path, *, valid: bool):
         def run(self) -> None:
             pass
 
-    def record_build(client, *, scopes=None, profile=None):
+    def record_build(client, *, scopes=None, profile=None, parked=()):
         built.append(scopes)
         return _Recorder()
 
