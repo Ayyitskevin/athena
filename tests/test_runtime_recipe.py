@@ -24,6 +24,7 @@ import pytest
 from athena.main import create_app
 from athena.mcp.config import (
     MCP_COMMAND,
+    claude_code_hooks,
     athena_mcp_command,
     claude_mcp_config,
     seat_profile_for,
@@ -93,8 +94,12 @@ def test_the_printed_mcp_config_parses_and_matches_what_athena_emits():
         for block in _FENCED.findall(RECIPE.read_text())
         if block.lstrip().startswith("{")
     ]
-    assert blocks, "the recipe no longer shows an MCP config block"
-    parsed = [json.loads(block) for block in blocks]
+    parsed = [
+        config
+        for config in (json.loads(block) for block in blocks)
+        if "mcpServers" in config
+    ]
+    assert parsed, "the recipe no longer shows an MCP config block"
     # The profile Athena prints follows the token's scopes, so the reference is
     # built from the scopes the recipe's own onboarding request mints.
     minted = re.search(r'"scopes":\s*(\[[^\]]*\])', RECIPE.read_text())
@@ -121,6 +126,37 @@ def test_the_printed_mcp_config_parses_and_matches_what_athena_emits():
             == expected["env"]["ATHENA_MCP_PROFILE"]
             == "seat+knowledge"
         )
+
+
+def test_the_printed_hooks_parse_and_match_what_athena_emits():
+    """The hooks block (operator O2.4) is copy-paste into .claude/settings.json;
+    a wrong event, matcher or hook name is a hook that never runs."""
+    shown = [
+        config
+        for config in (
+            json.loads(block)
+            for block in _FENCED.findall(RECIPE.read_text())
+            if block.lstrip().startswith("{")
+        )
+        if "hooks" in config
+    ]
+    assert shown, "the recipe no longer shows the Claude Code hooks block"
+    reference = claude_code_hooks(command=f"/x/{MCP_COMMAND}")["hooks"]
+    for config in shown:
+        assert set(config) == {"hooks"}
+        assert set(config["hooks"]) == set(reference)
+        for event, groups in config["hooks"].items():
+            (group,) = groups
+            (expected_group,) = reference[event]
+            assert group.get("matcher") == expected_group.get("matcher"), event
+            (hook,) = group["hooks"]
+            (expected,) = expected_group["hooks"]
+            assert hook["type"] == expected["type"] == "command"
+            assert hook["timeout"] == expected["timeout"]
+            script, name = hook["command"].rsplit(" hook ", 1)
+            assert name == expected["command"].rsplit(" hook ", 1)[1], event
+            assert PurePosixPath(script).is_absolute()
+            assert PurePosixPath(script).name == MCP_COMMAND
 
 
 def test_every_curled_endpoint_is_a_real_route(tmp_path):
