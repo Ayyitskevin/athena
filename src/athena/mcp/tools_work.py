@@ -75,8 +75,9 @@ ReportResults = Annotated[
     list[dict] | None,
     _report_list("results", lease_commands.MAX_COMPLETION_RESULTS),
 ]
+# An item is an object, or (habit E13) a line of text, as a yield's is.
 ReportEvidence = Annotated[
-    list[dict] | None,
+    list[dict | str] | None,
     _report_list("evidence", lease_commands.MAX_HANDOFF_EVIDENCE_ITEMS),
 ]
 ReportVerdict = Annotated[str | None, Field(description=_REPORT_DOCS["verdict"])]
@@ -574,7 +575,11 @@ def register_work_tools(tool, mutation_tool, client) -> None:
             issue_id, target_ref, relation, idempotency_key=idempotency_key
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    # Wherever link_issues is (habit E11): a conductor that could block an
+    # issue and not unblock it filed two new issues in place of one link.
+    @mutation_tool(
+        scope=tokens.ISSUE_WRITE_SCOPE, profiles=(KNOWLEDGE, CONDUCTOR), hints=SETS
+    )
     def unlink_issues(
         issue_id: int,
         relation: str,

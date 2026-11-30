@@ -421,7 +421,9 @@ A completion of your own that leaves the issue open answers with
 (its assignee, its creator, whoever delegated it to you, and its parent's
 assignee and creator, each only if it may see the issue). An empty list means
 nobody else answers for it: close it with `close_status`, or it stays open on
-no desk.
+no desk. It leaves their desks when one of them comments, changes its status or
+assignment, or closes it. A comment by anyone else, such as a peer's check,
+offers it back to you and leaves it on theirs.
 
 Each result has `state` of `met`, `not_met`, `not_assessed` or `inconclusive`. The
 report records what you say; it is not an independent assessment. Do not put

@@ -430,6 +430,11 @@ class IssueWorkContextOut(BaseModel):
     semantics: WorkContextSemanticsOut
     issue: IssueSummaryOut
     issue_etag: str
+    # Only present when the issue's project has a description (habit E8.1).
+    # Second, after the issue (E10): last, it went unread.
+    project: ProjectRulesOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     seat_slug: str | None = None
     protocol: dict
     how_to_claim: dict
@@ -455,10 +460,6 @@ class IssueWorkContextOut(BaseModel):
     )
     # Only present when the project has a checklist page the actor may see.
     definition_of_done: dict | None = None
-    # Only present when the issue's project has a description (habit E8.1).
-    project: ProjectRulesOut | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
     # Preserve ordinary response bytes, including existing optional defaults.
     review_request: ReviewRequest | None = Field(
         default=None, exclude_if=lambda value: value is None

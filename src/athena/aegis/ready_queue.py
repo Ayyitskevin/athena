@@ -96,11 +96,20 @@ BLOCKED_MEANING = (
 TO_CHECK_MEANING = (
     "open issues you answer for (you created or are assigned the issue or its "
     "parent, or delegated it) on which another account completed its claim "
-    "and left the issue open, with nothing done to it since by anyone else. "
-    "Nothing closes an "
-    "issue for you: check each against what it asked for, then close it or "
-    "comment what is missing. Either takes it off, and a comment offers it "
-    "back to whoever completed it."
+    "and left the issue open, with nothing done to it since by anyone who "
+    "answers for it: another account's check comment leaves it here. Nothing "
+    "closes an issue for you: check each against what it asked for, then "
+    "close it or comment what is missing. Either takes it off, and a comment "
+    "offers it back to whoever completed it."
+)
+#: Who answers a completion for ``build_to_check``: the act ``rqa`` is by the
+#: issue's or its parent's creator or assignee, or by the account that
+#: delegated the issue to its completer (``tc``). Over the query's aliases
+#: ``i``, ``tp`` and ``tc``; the same accounts ``accountable.checkers`` names.
+ANSWERS_FOR_SQL = (
+    "rqa.actor_id IN (i.created_by, i.assignee_id, tp.created_by, tp.assignee_id) "
+    "OR EXISTS (SELECT 1 FROM issue_contributors rqd WHERE rqd.issue_id = i.id "
+    "AND rqd.user_id = tc.actor_id AND rqd.added_by = rqa.actor_id)"
 )
 
 _READY_CATEGORIES = ("todo", "doing")
@@ -201,11 +210,14 @@ def answered_sql(
     after_ref: str,
     settler_ref: str,
     humans_only: bool = False,
+    answerer_sql: str = "",
 ) -> tuple[str, list]:
     """True when a settlement has been answered: a native act in
     ``ANSWER_VERBS`` on the issue ``issue_ref``, newer than the event
     ``after_ref``, by an account other than ``settler_ref`` and not the
-    Automation actor.
+    Automation actor. ``answerer_sql``, a condition on the act ``rqa``, narrows
+    who may answer: :func:`build_to_check` counts only those who answer for
+    the issue.
 
     The ready rule lifts its hold with exactly this (``humans_only`` off; its SQL
     and parameters are unchanged by U7). The operator's open questions narrow it
@@ -226,7 +238,8 @@ def answered_sql(
         f"AND rqa.verb IN ({_ANSWER_LIST}) "
         f"AND rqa.actor_id != {settler_ref} "
         "AND rqa.actor_id NOT IN (SELECT rqu.id FROM users rqu "
-        f"WHERE rqu.email = ? AND rqu.is_agent = 1){humans})",
+        f"WHERE rqu.email = ? AND rqu.is_agent = 1){humans}"
+        f"{f' AND ({answerer_sql})' if answerer_sql else ''})",
         [AUTOMATION_ACTOR_EMAIL],
     )
 
@@ -854,22 +867,28 @@ def build_to_check(
     An open issue the actor answers for (``accountable.checkers``: it created
     or is assigned the issue or its parent, or delegated the issue to whoever
     completed it), whose newest native settlement is another account's
-    ``claim_completed`` that nothing has answered (:func:`answered_sql`, the
-    ready rule's own definition), and that nobody holds. So the row leaves
-    this lane by exactly the acts that offer the issue back to its completer
-    (a comment, a status or assignment change, a claim by another account),
-    and by the issue closing. Oldest completion first.
+    ``claim_completed`` that nobody who answers for it has answered
+    (:func:`answered_sql`, the ready rule's own definition, narrowed to those
+    accounts), and that nobody holds. So the row leaves this lane when one of
+    them comments, changes its status or assignment or claims it, and when the
+    issue closes. Oldest completion first.
 
     In the habit study three slices were finished and left open for the
-    conductor, whose desk said nothing was asked of it. Visibility is the
-    actor's, for the issue and for the completion event. Read-only; the
-    caller owns the snapshot."""
+    conductor, whose desk said nothing was asked of it. In its acceptance run
+    a peer's passing check, a comment, answered two completions, and the
+    slices left the conductor's desk as though checked (E9). A comment by
+    anyone else offers the issue back to its completer (rule 6) and leaves it
+    here. Visibility is the actor's, for the issue and for the completion
+    event. Read-only; the caller owns the snapshot."""
     _require_limit(limit)
     me = int(actor["id"])
     vis_sql, vis_params = _visibility(conn, actor)
     gate, gate_params = access.event_visibility_clause(conn, actor, alias="tc")
     answered, answered_params = answered_sql(
-        issue_ref="i.id", after_ref="tc.id", settler_ref="tc.actor_id"
+        issue_ref="i.id",
+        after_ref="tc.id",
+        settler_ref="tc.actor_id",
+        answerer_sql=ANSWERS_FOR_SQL,
     )
     rows = conn.execute(
         "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "

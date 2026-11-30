@@ -111,12 +111,18 @@ COMPLETION_EVIDENCE_KINDS = (
     # AD9 (D31): a command the reporter ran and what it printed, the most
     # common evidence a builder has. Its keys are its own (below).
     "command",
+    # Habit E13: a line of text in the reporter's words, which is what an
+    # evidence string sent to complete_claim is kept as (a yield takes strings).
+    # Its keys are its own (below). It names no scope: nothing says it was run.
+    "note",
 )
 COMPLETION_ID_REF_KINDS = frozenset({"attachment", "forge_event"})
 COMPLETION_EVIDENCE_KEYS = ("kind", "source", "ref", "scope")
 #: The ``command`` kind's keys: what was run, what it printed (in the
 #: reporter's words) and the scope that run had. No optional keys.
 COMPLETION_COMMAND_EVIDENCE_KEYS = ("kind", "command", "outcome", "scope")
+#: The ``note`` kind's keys: the line itself. No optional keys.
+COMPLETION_NOTE_EVIDENCE_KEYS = ("kind", "note")
 MAX_COMPLETION_COMMAND_CHARS = 1_000
 COMPLETION_EVIDENCE_OPTIONAL = ("digest", "bytes", "locator")
 MAX_COMPLETION_SUBJECTS = 10
@@ -887,6 +893,8 @@ def _handoff_evidence_texts(evidence: object) -> object:
 
 def _evidence_line(item: dict) -> str:
     """One evidence object as the line a handoff stores."""
+    if item["kind"] == "note":
+        return str(item["note"])
     if item["kind"] == "command":
         return f"command ({item['scope']}): {item['command']} => {item['outcome']}"
     line = f"{item['kind']} ({item['scope']}) {item['source']}: {item['ref']}"
@@ -957,7 +965,8 @@ def report_field_docs() -> dict[str, str]:
             f"{', '.join(COMPLETION_EVIDENCE_OPTIONAL)}), or for kind command "
             f"{', '.join(COMPLETION_COMMAND_EVIDENCE_KEYS)}; kind is "
             f"{_one_of(COMPLETION_EVIDENCE_KINDS)}; scope is "
-            f"{_one_of(COMPLETION_EVIDENCE_SCOPES)}."
+            f"{_one_of(COMPLETION_EVIDENCE_SCOPES)}. A string is kept as kind "
+            "note."
         ),
     }
 
@@ -969,7 +978,9 @@ def report_item_schemas() -> dict[str, dict]:
     shape refused here is refused by path in ``violations``."""
     text: dict = {"type": "string"}
     scope = {"enum": list(COMPLETION_EVIDENCE_SCOPES)}
-    record_kinds = [kind for kind in COMPLETION_EVIDENCE_KINDS if kind != "command"]
+    record_kinds = [
+        kind for kind in COMPLETION_EVIDENCE_KINDS if kind not in {"command", "note"}
+    ]
     return {
         "results": {
             "type": "object",
@@ -1009,6 +1020,7 @@ def report_item_schemas() -> dict[str, dict]:
                     "required": list(COMPLETION_COMMAND_EVIDENCE_KEYS),
                     "additionalProperties": False,
                 },
+                {"type": "string", "description": "kept as kind note"},
             ]
         },
     }
@@ -1104,11 +1116,17 @@ def _evidence_keys(item: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The required and optional keys of one evidence item, by its kind."""
     if isinstance(item, dict) and item.get("kind") == "command":
         return COMPLETION_COMMAND_EVIDENCE_KEYS, ()
+    if isinstance(item, dict) and item.get("kind") == "note":
+        return COMPLETION_NOTE_EVIDENCE_KEYS, ()
     return COMPLETION_EVIDENCE_KEYS, COMPLETION_EVIDENCE_OPTIONAL
 
 
 def _evidence_problems(problems: _Problems, label: str, item: dict) -> None:
     kind = item.get("kind")
+    if "note" in item:
+        problems.text(
+            item["note"], f"{label}.note", maximum=MAX_HANDOFF_EVIDENCE_ITEM_CHARS
+        )
     if "command" in item:
         problems.text(
             item["command"], f"{label}.command", maximum=MAX_COMPLETION_COMMAND_CHARS
@@ -1171,6 +1189,12 @@ def _normalize_completion_report(
     accepting write commands, so existing stored history remains readable.
     """
     problems = _Problems()
+    if isinstance(evidence, list):
+        # Habit E13: a string is the line a yield would take, kept as a note.
+        evidence = [
+            {"kind": "note", "note": item} if isinstance(item, str) else item
+            for item in evidence
+        ]
     if usage is not None:
         for path, rule in reported_usage.usage_problems(usage):
             problems.add(path, rule)

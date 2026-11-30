@@ -236,7 +236,11 @@ def test_the_closed_sets_are_published_from_the_commands_constants(tmp_path):
                 "evidence[0].locator",
             ],
         ),
-        ({"results": "all of it", "evidence": [SENTINEL]}, ["results", "evidence[0]"]),
+        # A string is a note (habit E13); a number is still no evidence.
+        (
+            {"results": "all of it", "evidence": [SENTINEL, 7]},
+            ["results", "evidence[1]"],
+        ),
         (
             {"usage": {"estimated_cost": 1.5, "reported_at": "2026-11-22"}},
             ["usage", "usage.reported_at"],

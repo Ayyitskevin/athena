@@ -77,6 +77,12 @@ credentials like every other report text. `yield_claim` also takes these
 evidence objects beside plain strings; the handoff stores each object as one
 line, such as `command (actual-run): pytest -q => 12 passed`.
 
+A plain string is evidence too, as a yield takes it: `complete_claim` keeps it as
+kind `note`, `{kind: "note", note: "commit c03a86a on origin/master"}`, the line
+in your words with no `scope`, so nothing says it was run. Prefer a `command`
+object for what you ran. A note is at most 1,000 characters and scanned for
+credentials like every other report text.
+
 Validation of all of these is shape only. The one thing Athena checks is an
 `attachment` on the same issue that carries a `digest`: the history compares it
 with the SHA-256 (and `bytes`, if given) Athena stored when it received those

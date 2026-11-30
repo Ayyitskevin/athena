@@ -240,12 +240,13 @@ def test_an_unknown_tool_name_is_answered_with_what_was_meant(tmp_path):
         made = _workspace(client)
         server, _ = _server(app, made["sol"], profile="seat")
 
-        comments = _refused(server, "list_comments", issue_id=1)
+        # `list_comments` and `add_comment` answer as the tools they mean (E12).
+        comments = _refused(server, "get_comments", issue_id=1)
         assert comments["code"] == "unknown_tool"
-        assert comments["closest"][0] == "list_issue_comments"
+        assert "list_issue_comments" in comments["closest"]
         assert "list_issue_comments" in comments["detail"]
         assert (
-            "comment_on_issue" in _refused(server, "add_comment", body="x")["closest"]
+            "comment_on_issue" in _refused(server, "post_comment", body="x")["closest"]
         )
 
         page = _refused(server, "get_page", page_id=1)
@@ -964,3 +965,124 @@ def test_completing_says_its_two_endings_first():
     )
     lead = description.strip().split("\n\n")[0]
     assert "close_status" in lead and "NOT closed" in lead and "to_check_by" in lead
+
+
+# ── E9 to E12: what the acceptance run found ────────────────────────────────
+
+
+def test_a_peers_check_leaves_the_work_on_the_checkers_desk(tmp_path):
+    """WHY: in the acceptance run a peer re-checked two slices and passed them
+    in a comment. A comment answered the completion, so both left the
+    conductor's desk as though checked and went back to their builders, one of
+    whom wrote "no work is left for me; closing is for Cora or Kevin"."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora, sol = team["cora"], team["sol"]
+        terra = onboard_agent(client, email="terra@e.com", name="Terra")
+        piece = _issue(
+            client,
+            bearer(cora),
+            title="Reports",
+            project_id=team["project"]["id"],
+            assignee_id=sol["user"]["id"],
+        )
+        seat, _ = _server(app, sol)
+        peer, _ = _server(app, terra)
+        conductor, _ = _server(app, cora)
+        _ok(seat, "claim_next_ready")
+        _ok(seat, "complete_claim", issue_id=piece["key"])
+
+        _ok(peer, "comment_on_issue", issue_id=piece["key"], body="PASS: 12 tests.")
+        (row,) = _ok(conductor, "my_desk")["work"]["to_check"]["items"]
+        assert row["issue"]["key"] == piece["key"]
+        # Its builder is told, as before: a comment may say what is missing.
+        (back,) = _ok(seat, "my_desk")["work"]["ready"]["items"]
+        assert back["back_to_you"]["by"] == {"id": terra["user"]["id"], "name": "Terra"}
+
+        # Whoever answers for it takes it off, by a comment or by closing it.
+        _ok(conductor, "comment_on_issue", issue_id=piece["key"], body="Agreed.")
+        assert "to_check" not in _ok(conductor, "my_desk")["work"]
+        full = _ok(conductor, "my_desk", explain=True)["work"]["to_check"]
+        assert "check comment leaves it here" in full["meaning"]
+
+
+def test_the_projects_rules_come_right_after_the_issue(tmp_path):
+    """WHY: the project block came last in the packet, at character 5,103 of
+    6,746, after the hierarchy, comments and activity, and the seat it was
+    for skipped it."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _rules_workspace(client)
+        seat, _ = _server(app, made["sol"])
+        lean = list(_ok(seat, "get_issue_work_context", issue_id=made["issue"]["id"]))
+        full = list(
+            client.get(
+                f"/issues/{made['issue']['id']}/work-context", headers=ADMIN
+            ).json()
+        )
+        for keys in (lean, full):
+            assert keys[keys.index("issue") + 1 : keys.index("issue") + 3] == [
+                "issue_etag",
+                "project",
+            ], keys
+
+
+def test_whoever_can_link_issues_can_unlink_them(tmp_path):
+    """WHY: link_issues was in the conductor's set and unlink_issues was not.
+    A conductor blocked two checks on their slices and, to undo it, filed two
+    new issues in their place."""
+    for name, tools in mcp_server.PROFILES.items():
+        if tools is not None and "link_issues" in tools:
+            assert "unlink_issues" in tools, name
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora = team["cora"]
+        project = team["project"]["id"]
+        slice_ = _issue(client, bearer(cora), title="Import", project_id=project)
+        check = _issue(client, bearer(cora), title="Check import", project_id=project)
+        conductor, _ = _server(app, cora, profile="conductor")
+        _ok(
+            conductor,
+            "link_issues",
+            issue_id=check["key"],
+            target_ref=slice_["key"],
+            relation="blocked_by",
+        )
+        unlinked = _ok(
+            conductor,
+            "unlink_issues",
+            issue_id=check["key"],
+            relation="blocked_by",
+            target_id=slice_["id"],
+        )
+        assert unlinked["blocked_by"] == []
+
+
+def test_a_guessed_tool_name_that_means_one_tool_answers_as_it(tmp_path):
+    """WHY: `list_comments` was tried four times in the study and six in its
+    acceptance run. The refusal named the tool; a name that only ever means
+    one tool here can simply be that tool, as `issue` and `key` are
+    `issue_id`."""
+    assert not set(mcp_server.TOOL_ALIASES) & set(mcp_server.declared())
+    assert set(mcp_server.TOOL_ALIASES.values()) <= set(mcp_server.declared())
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        key = made["issue"]["key"]
+        server, _ = _server(app, made["sol"], profile="seat")
+        said = _ok(server, "add_comment", issue_id=key, body="Reading it.")
+        listed = _ok(server, "list_comments", issue_id=key)
+        assert listed == _ok(server, "list_issue_comments", issue_id=key)
+        assert [row["id"] for row in listed["items"]] == [said["id"]]
+        # Refused as the tool it ran as, with that tool's example.
+        wrong = _refused(server, "list_comments", issue_id=key, limit="many")
+        assert wrong["next"]["tool"] == "list_issue_comments"
+    # A session without the tool the name means answers the name as unknown.
+    reader = mcp_server.build_server(
+        AthenaClient(base_url="http://127.0.0.1:1", token="x"),
+        scopes=frozenset({"read"}),
+    )
+    assert mcp_server.called_as(reader, "add_comment") == "add_comment"
+    assert mcp_server.called_as(reader, "list_comments") == "list_issue_comments"

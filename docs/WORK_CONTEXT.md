@@ -469,7 +469,8 @@ still win, and `present` and `missing` still describe its own body only.
 An operator writes how work is done in a project once, in the project's
 description: where the repository is, how to run the tests, which page holds the
 conventions. Each issue's full work context carries it as `project` (habit E8),
-so a seat on an issue that links no page still reads it:
+right after the issue and its ETag (E10), so a seat on an issue that links no
+page still reads it, before anything else in the packet:
 
 - `id`, `key`, `name`, and `description`, an excerpt of up to 4,000 characters
   (`text`, `total_chars`, `truncated`), with `authored_by` (whoever last wrote the
