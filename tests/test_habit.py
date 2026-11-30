@@ -794,3 +794,173 @@ def test_a_lean_desk_leaves_out_a_lane_with_nothing_in_it(tmp_path):
         busy = _ok(server, "my_desk")
         assert _lanes(busy) == {"ready"}
         assert busy["work"]["ready"]["total"] == 1
+
+
+# ── E6, E7 and E8: handing over, finishing, and the project's rules ─────────
+
+
+def test_either_verb_alone_puts_the_issue_with_someone_who_answers_for_it(tmp_path):
+    """WHY: "I wasn't sure assigning alone would put an issue on a builder's
+    desk, so I did both." Delegating alone does: the issue is on the seat's
+    desk, and what the seat finishes comes back to the delegator to check. It
+    does not make the delegate the assignee, so a declined or removed
+    delegation leaves nothing behind to re-route (D60, revised)."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora, sol = team["cora"], team["sol"]
+        loose = _issue(
+            client, bearer(cora), title="Bug", project_id=team["project"]["id"]
+        )
+        conductor, _ = _server(app, cora, profile="conductor")
+        seat, _ = _server(app, sol)
+
+        _ok(
+            conductor,
+            "delegate_issue",
+            issue_id=loose["key"],
+            agent_user_id=sol["user"]["id"],
+        )
+        assert _ok(conductor, "get_issue", issue_id=loose["id"])["assignee_id"] is None
+        (row,) = _ok(seat, "my_desk")["work"]["ready"]["items"]
+        assert row["issue"]["id"] == loose["id"]
+        assert row["why"]["delegated_to_you"] is True
+
+        _ok(seat, "claim_next_ready")
+        done = _ok(seat, "complete_claim", issue_id=loose["id"])
+        assert done["to_check_by"] == [{"id": cora["user"]["id"], "name": "Cora"}]
+        (check,) = _ok(conductor, "my_desk")["work"]["to_check"]["items"]
+        assert check["issue"]["id"] == loose["id"]
+
+    listed = {
+        tool.name: tool.description
+        for tool in run_agents(
+            mcp_server.build_server(object(), scopes=None).list_tools()
+        )
+    }
+    delegating = " ".join(listed["delegate_issue"].split())
+    assert "on that agent's desk, no assign needed" in delegating
+    assert "delegate_issue" in listed["assign_issue"]
+
+
+def _rules_workspace(client) -> dict:
+    """TALLY, whose description links its conventions page twice over (by id
+    and by title), a page in a private space, and an issue for Sol."""
+    team = _team(client)
+    space = client.post("/spaces", json={"key": "ENG", "name": "Eng"}, headers=ADMIN)
+    assert space.status_code == 201, space.text
+    conventions = client.post(
+        f"/spaces/{space.json()['id']}/pages",
+        json={"title": "How we work", "body": "Repository: /srv/git/tally.git"},
+        headers=ADMIN,
+    ).json()
+    style = client.post(
+        f"/spaces/{space.json()['id']}/pages",
+        json={"title": "Style", "body": "Four spaces."},
+        headers=ADMIN,
+    ).json()
+    secret = client.post(
+        "/spaces", json={"key": "OPS", "name": "Ops"}, headers=ADMIN
+    ).json()
+    hidden = client.post(
+        f"/spaces/{secret['id']}/pages",
+        json={"title": "Keys", "body": "Rotate monthly."},
+        headers=ADMIN,
+    ).json()
+    private = client.put(
+        f"/spaces/{secret['id']}/visibility",
+        json={"visibility": "private"},
+        headers=ADMIN,
+    )
+    assert private.status_code == 200, private.text
+    described = client.patch(
+        f"/projects/{team['project']['id']}",
+        json={
+            "description": (
+                f"Read [[page:{conventions['id']}]] before you start. "
+                f"Style: [[Style]]. Keys: [[page:{hidden['id']}]]."
+            )
+        },
+        headers=ADMIN,
+    )
+    assert described.status_code == 200, described.text
+    issue = _issue(
+        client,
+        ADMIN,
+        title="Bug in totals",
+        project_id=team["project"]["id"],
+        assignee_id=team["sol"]["user"]["id"],
+    )
+    return {**team, "issue": issue, "conventions": conventions, "style": style}
+
+
+def test_a_projects_rules_travel_with_its_work(tmp_path):
+    """WHY: the operator filed a bug and linked the outcome, not the
+    conventions page. The builder on the seat set could not open a page,
+    searched the disk for the repository, and asked."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _rules_workspace(client)
+        seat, _ = _server(app, made["sol"])
+
+        packet = _ok(seat, "get_issue_work_context", issue_id=made["issue"]["key"])
+        rules = packet["project"]
+        assert rules["key"] == "TALLY" and rules["name"] == "Tally"
+        assert rules["description"]["text"].startswith("Read [[page:")
+        assert rules["authored_by"] == {"id": 1, "is_agent": False}
+        pages = rules["pages"]
+        # In the order written; the private page is neither shown nor counted.
+        assert [page["title"] for page in pages["items"]] == ["How we work", "Style"]
+        assert pages["visible_total"] == 2 and pages["clipped"] is False
+        first = pages["items"][0]
+        assert first["body"]["text"] == "Repository: /srv/git/tally.git"
+        assert first["authored_by"] == {"id": 1, "is_agent": False}
+        assert "Rotate" not in json.dumps(packet)
+        # The brief packet stays brief.
+        brief = _ok(
+            seat, "get_issue_work_context", issue_id=made["issue"]["id"], brief=True
+        )
+        assert "project" not in brief
+
+
+def test_a_page_the_issue_links_itself_is_not_repeated(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _rules_workspace(client)
+        linked = _issue(
+            client,
+            ADMIN,
+            title="Totals again",
+            project_id=made["project"]["id"],
+            assignee_id=made["sol"]["user"]["id"],
+            body=f"See [[page:{made['conventions']['id']}]].",
+        )
+        seat, _ = _server(app, made["sol"])
+        packet = _ok(seat, "get_issue_work_context", issue_id=linked["id"])
+        outgoing = packet["references"]["outgoing"]["items"]
+        assert [ref["id"] for ref in outgoing] == [made["conventions"]["id"]]
+        assert [page["title"] for page in packet["project"]["pages"]["items"]] == [
+            "Style"
+        ]
+
+
+def test_a_project_without_a_description_answers_as_before(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        server, _ = _server(app, made["sol"])
+        assert "project" not in _ok(server, "get_issue_work_context", issue_id=1)
+        full = client.get("/issues/1/work-context", headers=ADMIN).json()
+        assert "project" not in full
+
+
+def test_completing_says_its_two_endings_first():
+    """WHY: five completions of ten said nothing, and four agents had to read
+    twice that complete_claim does not close."""
+    description = (
+        mcp_server.build_server(object(), scopes=None)
+        ._tool_manager.get_tool("complete_claim")
+        .description
+    )
+    lead = description.strip().split("\n\n")[0]
+    assert "close_status" in lead and "NOT closed" in lead and "to_check_by" in lead

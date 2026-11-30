@@ -188,7 +188,9 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         if_match: str | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
-        """Assign an issue to a user id, or pass no assignee_id to unassign it."""
+        """Give an issue to the account that answers for it (assignee_id), or
+        unassign it with none. It is then on that account's desk; to add an
+        agent to work an issue someone else answers for, delegate_issue."""
         return client.assign_issue(
             issue_id,
             assignee_id,
@@ -202,9 +204,10 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         agent_user_id: int,
         idempotency_key: IdempotencyKey | None = None,
     ) -> ListResult:
-        """Delegate an issue to an agent, added as a contributor; the assignee
-        stays accountable. list_eligible_accounts lists the agents that can
-        work it; any other id gets one refusal."""
+        """Add an agent to work an issue (a contributor): it is then on that
+        agent's desk, no assign needed, and what it finishes comes back to you
+        to check. An assignee stays accountable. list_eligible_accounts lists
+        the agents that can work it; any other id gets one refusal."""
         return listing(
             client.delegate_issue(
                 issue_id, agent_user_id, idempotency_key=idempotency_key
@@ -420,8 +423,9 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         review_candidate_id: ReviewCandidateId | None = None,
         close_status: Annotated[str | None, Field(max_length=64)] = None,
     ) -> dict:
-        """Release your lease; NOT a close unless close_status (update_issue's
-        gates) applies after it; a refused close says why in close.
+        """Finish your claim. With close_status the issue is set to it too
+        (update_issue's gates; a refused close says why in close). Without, it
+        is NOT closed: it stays open for whoever answers for it (to_check_by).
 
         generation defaults to the lease you hold; to clear a lapsed row pass
         its own, from my_desk's work.leases.lapsed. While you hold the issue,

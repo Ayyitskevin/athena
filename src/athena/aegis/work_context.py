@@ -35,6 +35,7 @@ from athena.core import (
     etag,
     fleet_roster,
     graph,
+    links,
     packet_time,
     runbook_hints,
 )
@@ -524,6 +525,88 @@ def _outgoing_references(
     )
 
 
+#: How much of a project's description, and how many of the pages it links,
+#: travel with each of its issues' work contexts (habit E8.1).
+PROJECT_DESCRIPTION_LIMIT = 4_000
+PROJECT_PAGES_LIMIT = 3
+#: The events that write a project's name and description.
+PROJECT_TEXT_VERBS = ("created_project", "edited_project")
+
+
+def _project_rules(
+    conn: sqlite3.Connection,
+    project_id: int | None,
+    actor: dict | None,
+    *,
+    inlined: set[int],
+) -> dict[str, Any] | None:
+    """The issue's project's description, and the pages it links, inline (habit
+    E8.1, D61): what an operator writes once, on the project, about how work is
+    done there. None when the issue has no project or the project has no
+    description.
+
+    In the habit study the operator filed a bug and linked the outcome, not the
+    conventions page; the builder on the seat tool set could not open a page,
+    searched the disk for the repository, and asked.
+
+    A page is named as the description names it, by ``[[page:N]]`` or by
+    ``[[Title]]`` (a title that exactly one live page has), in the order
+    written. Only pages ``actor`` may see, not archived, and not already inline
+    among the issue's own references (``inlined``); ``visible_total`` counts
+    those, before :data:`PROJECT_PAGES_LIMIT`. Read-only."""
+    if project_id is None:
+        return None
+    row = conn.execute(
+        "SELECT id, key, name, description FROM projects WHERE id = ?",
+        (project_id,),
+    ).fetchone()
+    if row is None or not (row["description"] or "").strip():
+        return None
+    description = row["description"]
+    named = [
+        ref_id for kind, ref_id in links.extract_refs(description) if kind == "page"
+    ]
+    for key in sorted(
+        links.title_keys(description), key=lambda key: description.lower().find(key)
+    ):
+        found = links.resolve_title_ref(conn, key)
+        if found["exists"]:
+            named.append(int(found["id"]))
+    pages = []
+    for page_id in dict.fromkeys(named):
+        if page_id in inlined or not access.can_see_page(conn, actor, page_id):
+            continue
+        page = conn.execute(
+            "SELECT pg.id, pg.title, pg.body, pg.space_id, s.key AS space_key, "
+            "s.name AS space_name FROM pages pg JOIN spaces s ON s.id = pg.space_id "
+            "WHERE pg.id = ? AND pg.archived_at IS NULL",
+            (page_id,),
+        ).fetchone()
+        if page is not None:
+            pages.append(
+                {
+                    "kind": "page",
+                    "id": int(page["id"]),
+                    "title": page["title"],
+                    "space_id": page["space_id"],
+                    "space_key": page["space_key"],
+                    "space_name": page["space_name"],
+                    "body": _excerpt(page["body"], PAGE_BODY_LIMIT),
+                }
+            )
+    return {
+        "id": int(row["id"]),
+        "key": row["key"],
+        "name": row["name"],
+        "description": _excerpt(description, PROJECT_DESCRIPTION_LIMIT),
+        "pages": {
+            "items": pages[:PROJECT_PAGES_LIMIT],
+            "visible_total": len(pages),
+            "clipped": len(pages) > PROJECT_PAGES_LIMIT,
+        },
+    }
+
+
 def _backlinks(
     conn: sqlite3.Connection,
     issue_id: int,
@@ -687,6 +770,9 @@ def _mark_authors(
         *payload["related"]["items"],
     ]
     checklist = payload.get("definition_of_done")
+    project = payload.get("project")
+    if project is not None:
+        references.extend(project["pages"]["items"])
     issue_ids = [payload["issue"]["id"], *(item["id"] for item in related_issues)]
     issue_ids += [item["id"] for item in references if item["kind"] == "issue"]
     page_ids = [item["id"] for item in references if item["kind"] == "page"]
@@ -700,6 +786,15 @@ def _mark_authors(
     authorship.stamp_references(references, issues=issue_authors, pages=page_authors)
     if checklist is not None:
         checklist[authorship.KEY] = page_authors[checklist["page_id"]]
+    if project is not None:
+        # Whoever last wrote the project's name or description.
+        project[authorship.KEY] = authorship.latest_text_authors(
+            conn,
+            target_kind="project",
+            verbs=PROJECT_TEXT_VERBS,
+            ids=[project["id"]],
+            actor=actor,
+        )[project["id"]]
     # A comment whose text arrived in a bundle has no known author (G3); the
     # mark itself is not part of the packet.
     authorship.stamp(
@@ -911,6 +1006,20 @@ def build_work_context(
         checklist = definition_of_done.checklist(conn, issue["project_id"], actor=actor)
         if checklist is not None:
             payload["definition_of_done"] = checklist
+        # Present only when the project has a description (habit E8.1), for the
+        # same reason: a project without one answers what it always did.
+        rules = _project_rules(
+            conn,
+            issue["project_id"],
+            actor,
+            inlined={
+                item["id"]
+                for item in payload["references"]["outgoing"]["items"]
+                if item["kind"] == "page"
+            },
+        )
+        if rules is not None:
+            payload["project"] = rules
         _mark_authors(conn, payload, actor)
 
         warnings: list[str] = []
