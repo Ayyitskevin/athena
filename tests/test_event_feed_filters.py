@@ -20,8 +20,7 @@ that:
   project learns of a lapsed lease in one call;
 * each filter reads through an index (query-plan assertions), and the unfiltered
   read's statement is unchanged;
-* MCP's `wait_for_events` and `recent_events` take the same filters and answer what
-  REST answers.
+* MCP's `wait_for_events` takes the same filters and answers what REST answers.
 """
 
 from __future__ import annotations
@@ -607,7 +606,6 @@ def test_the_mcp_tools_take_the_filters_and_answer_what_rest_answers(ws, fast_wa
                 for key, value in filters.items()
             },
         )
-        assert call("recent_events", after=start, **filters) == rest
         assert call("wait_for_events", after=start, wait=0, **filters) == rest
         assert {event["target_id"] for event in rest["events"]} == {own}
     waited = call("wait_for_events", after=ws.latest(), wait=1, project_id=ws.beta)

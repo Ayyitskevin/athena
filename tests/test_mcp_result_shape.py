@@ -78,7 +78,11 @@ def test_a_list_is_one_object_with_its_four_keys(app_client):
         app_client.post("/issues", json={"title": title})
     server = mcp_server.build_server(AthenaClient(client=app_client))
     first, everything = _wire(
-        server, [("list_issues", {"limit": 2}), ("list_issues", {})]
+        server,
+        [
+            ("search_work", {"q": "sort:id-asc", "limit": 2}),
+            ("search_work", {"q": "sort:id-asc"}),
+        ],
     )
     page = _one(first)
     assert set(page) == LIST_KEYS
@@ -86,7 +90,9 @@ def test_a_list_is_one_object_with_its_four_keys(app_client):
     # More is behind it: truncated, and next continues it with the route's cursor.
     assert page["truncated"] is True
     assert set(page["next"]) == {"cursor"}
-    (rest,) = _wire(server, [("list_issues", {"limit": 2, **page["next"]})])
+    (rest,) = _wire(
+        server, [("search_work", {"q": "sort:id-asc", "limit": 2, **page["next"]})]
+    )
     tail = _one(rest)
     assert tail["count"] == 1
     assert tail["truncated"] is False and tail["next"] is None
@@ -145,7 +151,9 @@ def test_a_dict_answer_keeps_its_fields(app_client):
 def test_in_process_call_tool_answers_the_same_single_object(app_client):
     app_client.post("/issues", json={"title": "in process"})
     server = mcp_server.build_server(AthenaClient(client=app_client))
-    content, structured = asyncio.run(server.call_tool("list_issues", {}))
+    content, structured = asyncio.run(
+        server.call_tool("search_work", {"q": "sort:id-asc"})
+    )
     assert len(content) == 1
     assert json.loads(content[0].text) == structured
     assert set(structured) == LIST_KEYS
@@ -387,7 +395,6 @@ def test_run_events_continue_before_the_oldest_row(app_client):
         ("list_run_controls", "/run-controls", 200),
         ("list_dispatches", "/dispatches", 200),
         ("list_security_events", "/security/events", 200),
-        ("list_workers", "/workers", 500),
         ("list_approvals", "/approvals", 200),
     ],
 )
@@ -431,39 +438,3 @@ def test_a_limit_only_route_is_paged_by_offset_through_the_tool(tool, path, cap)
     refused = _one(past_cap)
     assert refused["code"] == "invalid_arguments"
     assert f"at most {cap}" in refused["detail"]
-
-
-def test_activity_runs_continue_by_widening_the_event_window():
-    def respond(request):
-        limit = int(request.url.params["limit"])
-        return httpx.Response(200, json=[{"run_id": "r", "partial": limit < 500}])
-
-    server = mcp_server.build_server(_mocked(respond))
-    clipped, widest = _wire(
-        server,
-        [
-            ("list_activity_runs", {"actor_id": 1}),
-            ("list_activity_runs", {"actor_id": 1, "limit": 500}),
-        ],
-    )
-    assert _one(clipped)["next"] == {"limit": 400}
-    assert _one(clipped)["truncated"] is True
-    assert _one(widest) == {
-        "items": [{"run_id": "r", "partial": False}],
-        "count": 1,
-        "truncated": False,
-        "next": None,
-    }
-    (at_cap,) = _wire(
-        mcp_server.build_server(
-            _mocked(lambda request: httpx.Response(200, json=[{"partial": True}]))
-        ),
-        [("list_activity_runs", {"actor_id": 1, "limit": 500})],
-    )
-    # The route's widest window still clips: more may exist, out of reach.
-    assert _one(at_cap) == {
-        "items": [{"partial": True}],
-        "count": 1,
-        "truncated": True,
-        "next": None,
-    }

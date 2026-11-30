@@ -28,7 +28,8 @@ from athena.core import activity, db, webhooks
 from athena.main import create_app
 
 LINE = re.compile(
-    r"request id=(?P<id>\S+) actor=(?P<actor>\S+) method=(?P<method>\S+) "
+    r"request id=(?P<id>\S+) actor=(?P<actor>\S+) tool=(?P<tool>\S+) "
+    r"method=(?P<method>\S+) "
     r"route=(?P<route>\S+) status=(?P<status>\S+) code=(?P<code>\S+) "
     r"ms=(?P<ms>\d+\.\d)"
 )
@@ -76,6 +77,7 @@ def test_one_line_names_the_request_and_its_id_is_the_responses_header(served, c
     assert line | {"id": "", "ms": ""} == {
         "id": "",
         "actor": "-",
+        "tool": "-",
         "method": "GET",
         "route": "/healthz",
         "status": "200",
@@ -133,6 +135,20 @@ def test_the_actor_is_named_however_the_request_authenticated(served, caplog):
         "401",
         "unauthenticated",
     )
+
+
+def test_the_tool_is_named_when_the_request_names_one(served, caplog):
+    # Operator specification O3.3: athena-mcp names the tool it calls in
+    # X-Athena-Tool, so the log reads which tools were called. Only a tool name
+    # is logged: anything else could break the line or carry text.
+    _app, client, _db = served
+
+    client.get("/users/me", headers={**ADMIN, "X-Athena-Tool": "my_desk"})
+    client.get("/users/me", headers={**ADMIN, "X-Athena-Tool": "Not A Tool=1"})
+    client.get("/users/me", headers={**ADMIN, "X-Athena-Tool": "x" * 65})
+    client.get("/users/me", headers=ADMIN)
+
+    assert [line["tool"] for line in _requests(caplog)] == ["my_desk", "-", "-", "-"]
 
 
 def test_a_refusal_names_its_code_and_the_account_refused(served, caplog):

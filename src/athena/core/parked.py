@@ -122,7 +122,6 @@ SUBSYSTEMS: Mapping[str, Parked] = MappingProxyType(
                     "list_sprints",
                     "start_sprint",
                     "update_sprint",
-                    "set_issue_sprint",
                     "project_timeline",
                 ),
             ),

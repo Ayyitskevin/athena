@@ -35,7 +35,6 @@ from athena.mcp.server import (
     CommentListLimit,
     DelegationLimit,
     DelegationOffset,
-    DigestWindowMinutes,
     EventLimit,
     FleetActorLimit,
     FleetAgentId,
@@ -43,21 +42,15 @@ from athena.mcp.server import (
     FleetMetricId,
     FleetWorkLimit,
     IdempotencyKey,
-    IssueFilterId,
     IssueHistoryLimit,
     IssueListLimit,
     ListCursor,
     ListOffset,
-    MuteUntil,
-    NotificationLimit,
-    NotificationPriority,
     ProjectId,
     RunId,
     WaitSeconds,
     WatchKind,
-    WatchPreferencePriority,
     WatchTargetId,
-    WorkspaceSearchLimit,
     WriteHint,
 )
 
@@ -123,63 +116,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         hits = client.search(query, kind=kind, limit=SEARCH_LIMIT, offset=offset)
         return paged(hits, limit=SEARCH_LIMIT, offset=offset)
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def search_workspace(
-        query: str, limit_per_kind: WorkspaceSearchLimit | None = None
-    ) -> dict:
-        """One ask across issues, pages, AND comments — use this when you do not
-        already know which module holds the answer.
-
-        The work query grammar works here: `is:open label:infra project:ATH`
-        filters issues structurally, and any bare words in the same query are
-        full-text searched across pages and comments. Plain words alone
-        full-text search all three. An unknown atom (`labl:infra`) is an ERROR
-        naming the atom, never an empty result — so a typo cannot read as "no
-        such work".
-
-        Results are GROUPED BY KIND, not globally ranked: two engines with two
-        orders cannot be interleaved into one honest relevance score, so compare
-        within a group, not across them. Each group reports `clipped` when its
-        bound cut the list. A pure-grammar query leaves the page and comment
-        groups empty — `query.text` shows exactly what was text-searched."""
-        return client.search_workspace(query, limit_per_kind=limit_per_kind)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def list_issues(
-        status: str | None = None,
-        project: str | None = None,
-        sprint: IssueFilterId | None = None,
-        label: str | None = None,
-        search: str | None = None,
-        include_archived: bool = False,
-        limit: IssueListLimit = 50,
-        cursor: ListCursor | None = None,
-    ) -> ListResult:
-        """List Aegis issues, optionally filtered by a project-configured status,
-        project (id or 'none' for the backlog), sprint id, label name, or a text
-        substring. Omit sprint to include every sprint (there is no unsprinted-only
-        value). Each result's assignee_is_agent is true for an agent, false for a
-        human, and null when unassigned. Archived issues are hidden by default; pass
-        include_archived=true to see them. The backlog defaults to
-        open/in_progress/done; other projects may define different status names.
-        Rows are in id order. While truncated, keep the filters fixed and add the
-        cursor in `next`; an issue created meanwhile never repeats a row."""
-        page = client.list_issues(
-            status=status,
-            project=project,
-            sprint=sprint,
-            label=label,
-            search=search,
-            include_archived=include_archived,
-            limit=limit,
-            cursor=cursor,
-        )
-        return listing(
-            [results.summary(row) for row in page["issues"]],
-            truncated=page["has_more"],
-            next={"cursor": page["next_cursor"]} if page["has_more"] else None,
-        )
-
     @tool(scope=READ_ONLY, profiles=SEAT)
     def search_work(
         q: str, limit: IssueListLimit = 50, cursor: ListCursor | None = None
@@ -221,22 +157,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         render. Nothing here is stored on the page: the page holds the directive,
         the data is resolved per reader."""
         return listing(client.page_embeds(page_id))
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def resolve_embeds(text: str) -> ListResult:
-        """Resolve embed directives in arbitrary text, as you.
-
-        The same resolver read_page_embeds uses. Useful before saving a page: see
-        what your ```athena blocks will actually show — including which ones will
-        render an error — without writing them first."""
-        return listing(client.resolve_embeds(text))
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def embed_help() -> dict:
-        """The embed vocabulary as data: every kind, its keys, and the limits.
-        Emitted by the parser itself, so it cannot drift from what actually
-        renders."""
-        return client.embed_help()
 
     @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def link_graph(
@@ -350,13 +270,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         return client.link_mention(
             source_kind, source_id, target_kind, target_id, if_match=if_match
         )
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def query_help() -> dict:
-        """The work-query vocabulary as data: every field, its accepted values,
-        and the limits. Emitted by the parser itself, so it cannot drift from
-        what search_work actually accepts."""
-        return client.query_help()
 
     @tool(scope=READ_ONLY, profiles=SEAT)
     def list_my_delegated_work(
@@ -532,60 +445,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             client.get_issue_comment(issue_id, comment_id), "body", body_offset
         )
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def get_issue_state(issue_id: int, as_of_event_id: int | None = None) -> dict:
-        """Reconstruct an issue's lifecycle state from the activity log. Pass
-        as_of_event_id to time-travel to the state at that activity checkpoint; omit
-        it for the current lifecycle state. Content fields are intentionally absent."""
-        return client.get_issue_state(issue_id, as_of_event_id=as_of_event_id)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def recent_events(
-        after: int | None = None,
-        kind: str | None = None,
-        target: int | None = None,
-        actor_id: int | None = None,
-        actor_type: Literal["agent", "human"] | None = None,
-        run_id: str | None = None,
-        parent_run_id: str | None = None,
-        verb: str | None = None,
-        project_id: ProjectId | None = None,
-        mine: bool = False,
-        limit: EventLimit = 50,
-    ) -> dict:
-        """Read the audit/event feed in ascending event-id order, with REST filters.
-
-        Pass `after` for newer events. Filters may be combined: kind, target
-        (requires kind), actor_id, actor_type (agent/human), run_id,
-        parent_run_id (events in child runs), verb, project_id (that project's
-        events; one you cannot see reads as empty) and mine=true (issues you
-        are assigned, delegated or created, or delegated to another account).
-        limit defaults to 50,
-        from 1 to 200. Returns {events, next_after, has_more}; an empty page
-        retains the input after. Each event's stored imported_at is null for a
-        native event; any non-null value marks an import, regardless of verb.
-        A lease event carries `generation`, a yield or handoff resume
-        `handoff_token`, a completion its reported `verdict`; absent otherwise.
-
-        A filtered read can omit intervening events: its next_after cannot
-        justify advancing the desk cursor. Advance only after processing the
-        unfiltered contiguous visible prefix from your last processed boundary.
-        Reading never advances the desk cursor or acknowledges notifications.
-        """
-        return client.recent_events(
-            after=after,
-            kind=kind,
-            target=target,
-            actor_id=actor_id,
-            actor_type=actor_type,
-            run_id=run_id,
-            parent_run_id=parent_run_id,
-            verb=verb,
-            project_id=project_id,
-            mine=mine,
-            limit=limit,
-        )
-
     @tool(scope=READ_ONLY, profiles=SEAT)
     def wait_for_events(
         after: int | None = None,
@@ -668,17 +527,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         (`state`, the request, and `retry` in words)."""
         return client.get_idempotency_key(key)
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def whoami() -> dict:
-        """Who am I? Your identity (id, email, role, agent flag), the acting
-        token's effective scopes (null means the auth is not scope-limited), your
-        durable action budget (null when unlimited), the action kinds that need
-        operator approval before you may take them (`approval_required`), and the
-        run identity currently stamped on your writes. `my_desk()` carries the
-        same identity lane plus your asks, work and signals, so start there; use
-        whoami when you only need the scopes or the run id."""
-        return {**client.whoami(), "run": client.current_run()}
-
     @tool(scope=READ_ONLY, profiles=SEAT)
     def list_notifications(
         unread: bool = False,
@@ -707,36 +555,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             offset=offset,
             cap=NOTIFICATION_LIST_CAP,
         )
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def list_priority_notifications(
-        unread: bool = False,
-        min_priority: NotificationPriority | None = None,
-        include_muted: bool = False,
-        digest: bool = False,
-        limit: NotificationLimit = 50,
-    ) -> dict:
-        """Read YOUR inbox as a priority/mute/digest projection. Priority is an
-        explicit watch override, then the Aegis issue priority, then `normal`.
-        Muted rows are hidden unless include_muted=true. digest=true adds the
-        stable digest bucket without claiming that an external delivery occurred."""
-        return client.list_priority_notifications(
-            unread=unread,
-            min_priority=min_priority,
-            include_muted=include_muted,
-            digest=digest,
-            limit=limit,
-        )
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def notification_priority_summary(unread: bool = False) -> dict:
-        """Count YOUR visible notifications by resolved priority and mute state."""
-        return client.notification_priority_summary(unread=unread)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def get_watch_preference(target_kind: WatchKind, target_id: WatchTargetId) -> dict:
-        """Read YOUR priority, mute, and digest preference for one active watch."""
-        return client.get_watch_preference(target_kind, target_id)
 
     # An acknowledgement moves a marker forward; what it acknowledges stays
     # readable.
@@ -773,15 +591,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             ids=ids, through_id=through_id, idempotency_key=idempotency_key
         )
 
-    # Not idempotent: a repeat also marks newer arrivals.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
-    def mark_notifications_read() -> dict:
-        """Mark ALL unread notifications in YOUR inbox as read, including rows not shown
-        in a bounded read and arrivals since that read (returns the cleared count).
-        Use mark_notification_read for one handled item. Bulk acknowledgment is
-        deliberate, never implied by reading the desk or completing work."""
-        return client.mark_all_notifications_read()
-
     @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
     def watch(target_kind: WatchKind, target_id: WatchTargetId) -> None:
         """Subscribe YOUR inbox to a target so you learn it changed without
@@ -807,39 +616,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         you were not watching it — the refusal distinguishes "stopped" from
         "was never subscribed", which a silent success would blur."""
         return client.unwatch(target_kind, target_id)
-
-    # Destructive: replaces the preference; no history is kept.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=ERASES)
-    def set_watch_preference(
-        target_kind: WatchKind,
-        target_id: WatchTargetId,
-        priority: WatchPreferencePriority | None = None,
-        mute_until: MuteUntil | None = None,
-        digest_window_minutes: DigestWindowMinutes | None = None,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Replace YOUR preference for an active watch. Omit or pass null for a
-        field to restore its default. This is owner-scoped personal state and
-        records no activity event; it cannot create a subscription by itself."""
-        return client.set_watch_preference(
-            target_kind,
-            target_id,
-            priority=priority,
-            mute_until=mute_until,
-            digest_window_minutes=digest_window_minutes,
-            idempotency_key=idempotency_key,
-        )
-
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=ERASES)
-    def clear_watch_preference(
-        target_kind: WatchKind,
-        target_id: WatchTargetId,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict | None:
-        """Delete YOUR preference for a watch, restoring target/default priority."""
-        return client.clear_watch_preference(
-            target_kind, target_id, idempotency_key=idempotency_key
-        )
 
     # Liveness: every call refreshes last-seen (and usage counts again). The
     # session's own timer sends the same PUT (mcp/checkins.py).
@@ -967,24 +743,6 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         failed. Failure counts are cumulative; inspect the rule before intervening."""
         return listing(client.list_automation_failures())
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def list_activity_runs(
-        actor_id: int, gap_seconds: int = 1800, limit: int = 200
-    ) -> ListResult:
-        """Reconstruct one actor's recent activity into runs. Explicit X-Athena-Run
-        ids are authoritative; untagged work falls back to a time-gap heuristic."""
-        runs = client.list_activity_runs(
-            actor_id=actor_id, gap_seconds=gap_seconds, limit=limit
-        )
-        # Only the oldest run can be clipped by the event window; widening the
-        # window is how this route continues.
-        if not any(run.get("partial") for run in runs):
-            return listing(runs)
-        wider = min(limit * 2, ACTIVITY_RUNS_EVENT_CAP)
-        if wider == limit:
-            return {"items": runs, "count": len(runs), "truncated": True, "next": None}
-        return listing(runs, truncated=True, next={"limit": wider})
-
     @tool(scope=READ_ONLY, profiles=OPERATOR)
     def list_run_events(
         run_id: str, before_id: int | None = None, limit: int = 100
@@ -1011,17 +769,3 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         handing a run to another agent or preserving it for audit. Hidden or
         unknown runs are a clean not-found."""
         return client.get_run_replay(run_id)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def get_run_fork_contract(
-        run_id: str, fork_from_event_id: int, fork_run_id: str
-    ) -> dict:
-        """Validate a fork point inside a parent run and return the child-run
-        headers to use on subsequent writes, plus the visible shared-prefix events.
-        This creates no state; pass the returned run/parent/fork values to begin_run
-        and the child run starts with your next write."""
-        return client.get_run_fork_contract(
-            run_id,
-            fork_from_event_id=fork_from_event_id,
-            fork_run_id=fork_run_id,
-        )

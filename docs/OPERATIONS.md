@@ -305,19 +305,21 @@ the time, the level and the logger.
 Each request leaves one line on `athena.request`, at `INFO`:
 
 ```text
-2026-11-24 19:40:41,929 INFO athena.request: request id=5f0c2a9be41d7c33 actor=7 method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
+2026-11-24 19:40:41,929 INFO athena.request: request id=5f0c2a9be41d7c33 actor=7 tool=claim_issue method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
 ```
 
 | Field | What it is |
 |---|---|
 | `id` | The request's id. The response carries it as `X-Request-Id`. A caller may send its own `X-Request-Id` (1 to 64 of `A-Z a-z 0-9 . _ -`) and it is kept; anything else is replaced. |
 | `actor` | The id of the account a token or a browser session resolved to. |
+| `tool` | The MCP tool `athena-mcp` made the request for (it sends `X-Athena-Tool`). Two tools can share a route and every session reads `/users/me` at startup, so routes cannot say which tools were called; this can. A request from anything else has none. |
 | `method`, `route` | The method and the route's template. Never the raw path or the query string, so no title, search term or token reaches the log. A request no route matched has no route. |
 | `status`, `code` | The status, and the registered refusal code of a 4xx or 5xx JSON answer. |
 | `ms` | Time to the last byte, in milliseconds. |
 
 A field with nothing to say is `-`. To see what one agent did, filter on its
-account id (`actor=7 `); to see what it was refused, add `status=4`. `athena-serve`
+account id (`actor=7 `); to see what it was refused, add `status=4`. To count
+which tools a fleet calls, count `tool=` values. `athena-serve`
 turns off the web server's own access line, which this one replaces.
 
 An unhandled error is logged once, at `ERROR`, as `unhandled error id=... method=...
