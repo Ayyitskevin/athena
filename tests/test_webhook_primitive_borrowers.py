@@ -16,6 +16,8 @@ WEBHOOK_PRIMITIVE_BORROWERS = {
         "urllib_poster",
     },
     "athena.aegis.dispatch_api": {"verify"},
+    # The operator push posts to one operator-set URL (O4.1).
+    "athena.aegis.operator_push": {"urllib_poster"},
     "athena.core.event_sources": {"sign"},
 }
 

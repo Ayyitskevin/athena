@@ -403,6 +403,39 @@ _DECLARED: tuple[Setting, ...] = (
         "integrations",
     ),
     Setting(
+        "ATHENA_NOTIFY_URL",
+        "",
+        "Where Athena pushes what blocks agents to the operator (operator "
+        "specification O4.1): an ntfy topic URL, or a Slack-compatible "
+        "incoming-webhook URL with ATHENA_NOTIFY_FORMAT=slack. Empty pushes "
+        "nothing. A private address also needs ATHENA_EGRESS_PRIVATE_HOSTS.",
+        "integrations",
+        secret=True,
+    ),
+    Setting(
+        "ATHENA_NOTIFY_FORMAT",
+        "ntfy",
+        "How the push is posted: ntfy (the line as the body, with Title and "
+        "Click headers) or slack (a JSON text field, which Slack, Mattermost "
+        "and Discord's /slack endpoint take).",
+        "integrations",
+    ),
+    Setting(
+        "ATHENA_NOTIFY_INTERVAL",
+        60.0,
+        "Seconds between passes of the operator push.",
+        "integrations",
+    ),
+    Setting(
+        "ATHENA_METRICS_TOKEN",
+        "",
+        "A bearer secret that reads GET /metrics and nothing else, for a "
+        "Prometheus scraper; 32-255 visible ASCII characters. Empty leaves the "
+        "route to administrators' tokens.",
+        "server",
+        secret=True,
+    ),
+    Setting(
         "ATHENA_PUBLIC_BASE_URL",
         "",
         "Base URL Athena writes into links it sends out (Buzz messages, fleet "
@@ -823,6 +856,33 @@ def buzz_assign_channel() -> str:
 
 def public_base_url() -> str:
     return _str_env("ATHENA_PUBLIC_BASE_URL").strip().rstrip("/")
+
+
+#: The operator push (operator specification O4.1): where, how, how often.
+NOTIFY_FORMATS = ("ntfy", "slack")
+NOTIFY_URL = _str_env("ATHENA_NOTIFY_URL").strip()
+NOTIFY_FORMAT = _str_env("ATHENA_NOTIFY_FORMAT").strip().lower()
+if NOTIFY_FORMAT not in NOTIFY_FORMATS:
+    raise ValueError(f"ATHENA_NOTIFY_FORMAT must be one of {', '.join(NOTIFY_FORMATS)}")
+NOTIFY_INTERVAL_SECONDS = _float_env(
+    "ATHENA_NOTIFY_INTERVAL", minimum=1.0, inclusive=True
+)
+
+# The scrape secret for GET /metrics (O4.2): it reads that route and nothing
+# else, so a Prometheus config never holds an administrator's token.
+METRICS_TOKEN = _str_env("ATHENA_METRICS_TOKEN")
+if METRICS_TOKEN:
+    try:
+        metrics_token_bytes = METRICS_TOKEN.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise ValueError(
+            "ATHENA_METRICS_TOKEN must be 32-255 visible ASCII characters"
+        ) from exc
+    if not 32 <= len(metrics_token_bytes) <= 255 or any(
+        byte < 0x21 or byte > 0x7E for byte in metrics_token_bytes
+    ):
+        raise ValueError("ATHENA_METRICS_TOKEN must be 32-255 visible ASCII characters")
+    del metrics_token_bytes
 
 
 def buzz_radio_configured() -> bool:

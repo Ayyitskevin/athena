@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 # What ``/readyz`` reports as ``background_loops``.
-DISABLED = "disabled"  # both loops are off: parked (the default) or by their settings
+DISABLED = "disabled"  # no loop is on: parked (the default), unset or turned off
 STANDBY = "standby"  # this process is not running them
 RUNNING = "running"  # this process holds the lock and runs each enabled loop
 

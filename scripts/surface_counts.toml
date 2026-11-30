@@ -65,3 +65,13 @@ earns = "An agent reads once, by schema and key path, the fixed explanations tha
 change = "Operator specification O3.2: retire 22 MCP tools that duplicated another or that no agent profile reached"
 tools = -22
 earns = "Every session's listing is shorter: full lists 108 tools on a default install, not 148. Seven retired names with one replacement are answered as it; the rest answer `retired` with what to use, and query and embed help are resources."
+
+[[change]]
+change = "Operator specification O4.2: GET /metrics"
+routes = 1
+earns = "An operator whose alerting lives in Prometheus and Grafana scrapes what needs them (the attention card's counts, what is parked, the build) with a token that reads that route and nothing else."
+
+[[change]]
+change = "Operator specification O4.1: operator_pushes"
+tables = 1
+earns = "The operator push sends each approval, question, expired run control and lapsed claim once, and tries a failed send again, because what it sent is kept."
