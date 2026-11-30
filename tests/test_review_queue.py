@@ -241,6 +241,8 @@ def test_mutually_exclusive_modes_and_explicit_predecessor(board):
         "issue_still_open",
         "lapsed",
         "next",
+        # The completion left the issue open: who checks it now (habit E5.2).
+        "to_check_by",
     }
 
 

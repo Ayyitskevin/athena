@@ -676,7 +676,8 @@ def test_ad5_a_delegates_question_is_on_the_delegators_desk(day):
         "tool": "comment_on_issue",
         "arguments": {"issue_id": slice_id},
     }
-    assert day.facts["first_desk"]["asks"]["questions"]["items"] == []
+    # A lean desk leaves out a lane with nothing in it (habit E5.4).
+    assert "questions" not in day.facts["first_desk"]["asks"]
 
 
 def test_ad6_the_reply_comes_back_with_the_handoff(day):

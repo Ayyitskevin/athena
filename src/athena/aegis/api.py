@@ -1693,6 +1693,13 @@ class ClaimCloseOut(BaseModel):
     next: NextCallOut | None = None
 
 
+class CheckerOut(BaseModel):
+    """An account an open issue waits on, to check (``accountable.checkers``)."""
+
+    id: int
+    name: str
+
+
 class CompleteClaimOut(BaseModel):
     released: bool
     issue_id: int
@@ -1704,6 +1711,10 @@ class CompleteClaimOut(BaseModel):
     # you had already lost".
     lapsed: bool
     next: NextCallOut
+    # On your own completion that left the issue open (habit E5.2): the
+    # accounts whose desk names it now, to check. Empty: nobody else answers
+    # for it.
+    to_check_by: list[CheckerOut] | None = None
     candidate_submission: CandidateSubmissionReceipt | None = None
     candidate_review: CandidateReviewReceipt | None = None
     close: ClaimCloseOut | None = None

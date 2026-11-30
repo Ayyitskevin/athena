@@ -256,7 +256,8 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         kill requests, handoffs to acknowledge), `work` (delegations, your
         leases; work.leases.lapsed are expired rows only complete_claim
         settles), `signals` (unread notifications, events past your cursor).
-        RESERVES NOTHING: seeing work here does not claim it.
+        A lane with nothing in it is left out. RESERVES NOTHING: seeing work
+        here does not claim it.
 
         The loop: `my_desk()` -> `claim_next_ready()` -> act ->
         `complete_claim(...)` -> `wait_for_events(after=<cursor>, wait=0)` ->

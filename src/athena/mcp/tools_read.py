@@ -107,6 +107,10 @@ def _comment_row(row: dict, include_body: bool, max_chars: int) -> dict:
 
 
 def register_read_tools(tool, mutation_tool, client) -> None:
+    #: Where this session's waits have read to, by the filters of the read
+    #: (habit E4.1). One server is one session, so this is the session's.
+    wait_places: dict[tuple, int] = {}
+
     # --- search & read ------------------------------------------------------
 
     @tool(scope=READ_ONLY, profiles=KNOWLEDGE)
@@ -596,19 +600,40 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         mine: bool = False,
         limit: EventLimit = 50,
     ) -> dict:
-        """Events you may read after `after` (omit it to start at the
-        first), ascending, in place of a sleep loop: it holds up to `wait`
-        seconds (25 at most; 0 answers at once) until one lands. project_id or
-        mine=true (issues you are assigned, delegated or created) narrows what
-        answers. Returns {events, next_after, has_more} and, when it waited,
-        wait: {outcome, ...}; outcome is event, asked (a run control waits:
-        see _asked), timeout (next_after is your cursor) or capacity (back
-        off, then wait again).
+        """Events you may read, ascending, in place of a sleep loop: it holds
+        up to `wait` seconds (25 at most; 0 answers at once) until one lands.
+        It goes on from this session's last answer to the same filters (at
+        first, from the first event): `after` is only to start elsewhere or,
+        with wait=0, to read again.
+        project_id or mine=true (issues you are assigned, delegated or
+        created) narrows what answers. Returns {events, next_after, has_more}
+        and, when it waited, wait: {outcome, ...}; outcome is event, asked (a
+        run control waits: see _asked), timeout (next_after is your cursor) or
+        capacity (back off, then wait again).
         It first records a lapsed lease you answer for as one `lease_lapsed`
         event. A filtered read can omit events, so its next_after cannot
         justify advancing the desk cursor."""
-        return client.wait_for_events(
-            after=after,
+        # Where this session is in each read (habit E4). Three of four agents
+        # that waited sent their first cursor again and again: 41 of 68 waits
+        # answered at once with events the agent had already been given.
+        read = (
+            kind,
+            target,
+            actor_id,
+            actor_type,
+            run_id,
+            parent_run_id,
+            verb,
+            project_id,
+            mine,
+        )
+        place = wait_places.get(read, 0)
+        behind = place > 0 and (after is None or after < place)
+        # Left out, or behind while waiting: go on. Behind with wait=0 is a
+        # deliberate second read, answered from where it asked.
+        goes_on = behind and (after is None or wait > 0)
+        answer = client.wait_for_events(
+            after=place if goes_on else after,
             wait=wait,
             kind=kind,
             target=target,
@@ -621,6 +646,19 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             mine=mine,
             limit=limit,
         )
+        if not isinstance(answer, dict):
+            return answer
+        if goes_on:
+            answer["continued_from"] = place
+        elif behind:
+            # Asked for again, on purpose: say how much of it is not news.
+            answer["repeated"] = sum(
+                1 for event in answer.get("events") or [] if event["id"] <= place
+            )
+        reached = answer.get("next_after")
+        if isinstance(reached, int) and reached > place:
+            wait_places[read] = reached
+        return answer
 
     @tool(scope=READ_ONLY, profiles=SEAT)
     def get_idempotency_key(key: str) -> dict:

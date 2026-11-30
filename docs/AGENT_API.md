@@ -134,7 +134,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `search_work` | `GET /issues` | read-only | Find issues with a work query: `field:value` atoms joined by AND, `-` … |
 | `search_workspace` | `GET /search/workspace` | read-only | One ask across issues, pages, AND comments — use this when you do not … |
 | `unlinked_mentions` | `GET /{base}/{node_id}/unlinked-mentions` | read-only | Documents whose text NAMES this issue/page without linking to it. |
-| `wait_for_events` | `GET /events` | read-only | Events you may read after `after` (omit it to start at the … |
+| `wait_for_events` | `GET /events` | read-only | Events you may read, ascending, in place of a sleep loop: it holds … |
 | `whoami` | `GET /users/me` | read-only | Who am I? Your identity (id, email, role, agent flag), the acting … |
 
 ## Aegis write tools — scope: `issue:write`

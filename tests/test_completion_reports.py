@@ -61,6 +61,10 @@ def _claimed(client, *, project_id=None):
     return issue, response.json()["generation"]
 
 
+#: What a completion of an issue nobody else answers for says next (E5.2).
+LEFT_OPEN_HINT = f"{lease_commands.COMPLETION_NEXT}. {lease_commands.LEFT_FOR_NOBODY}"
+
+
 def _client(tmp_path):
     client = TestClient(create_app(tmp_path / "completion.sqlite"))
     client.__enter__()
@@ -102,10 +106,10 @@ def test_reported_failure_and_unrun_evidence_release_the_claim_and_survive_conte
             "next": {
                 "tool": "claim_next_ready",
                 "arguments": {},
-                "hint": (
-                    "complete_claim released the lease only; issue status is unchanged"
-                ),
+                "hint": LEFT_OPEN_HINT,
             },
+            # Its creator completed it: nobody else answers for it (habit E5.2).
+            "to_check_by": [],
         }
         events = client.get(
             f"/activity?target_kind=issue&target_id={issue['id']}&verb=claim_completed",
@@ -155,10 +159,10 @@ def test_absent_report_preserves_legacy_detail_and_response(tmp_path, fields):
             "next": {
                 "tool": "claim_next_ready",
                 "arguments": {},
-                "hint": (
-                    "complete_claim released the lease only; issue status is unchanged"
-                ),
+                "hint": LEFT_OPEN_HINT,
             },
+            # Its creator completed it: nobody else answers for it (habit E5.2).
+            "to_check_by": [],
         }
         assert result.json() == expected
         assert result.content == json.dumps(expected, separators=(",", ":")).encode(

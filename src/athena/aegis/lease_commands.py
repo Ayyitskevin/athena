@@ -771,6 +771,24 @@ def _completion_next(
     )
 
 
+#: What a completion that leaves the issue open says about who looks at it
+#: next (habit E5.2). Fixed words: the accounts are named in ``to_check_by``.
+LEFT_FOR_CHECK = (
+    "The issue is still open: it is on the desk of each account in "
+    "to_check_by, to check and close or to say what is missing"
+)
+LEFT_FOR_NOBODY = (
+    "The issue is still open and nobody else answers for it (to_check_by is "
+    "empty): complete_claim with close_status closes it, update_issue assigns it"
+)
+
+
+def _left_open_next(call: dict, waits_on: list[dict]) -> dict:
+    """``call`` with its hint saying who the open issue waits on now."""
+    said = LEFT_FOR_CHECK if waits_on else LEFT_FOR_NOBODY
+    return {**call, "hint": f"{call['hint']}. {said}"}
+
+
 def _normalize_claim_yield(reason: str, note: str | None) -> tuple[str, str | None]:
     if not isinstance(reason, str) or reason not in CLAIM_YIELD_REASONS:
         raise IssueCommandError(
@@ -1676,6 +1694,13 @@ def complete_claim(
                 report, issue_id, cleared_open=mine and lapsed and still_open
             ),
         }
+        if mine and still_open:
+            # Finished and left open: say whose desk it is on now, or that it
+            # is on nobody's (habit E5.2). Ten completions of ten in the habit
+            # study said nothing of who checks the work.
+            waits_on = accountable.checkers(conn, actor=actor, issue_id=issue_id)
+            result["to_check_by"] = waits_on
+            result["next"] = _left_open_next(result["next"], waits_on)
         if submission is not None:
             result["candidate_submission"] = review_commands.insert_submission(
                 conn, issue_id=issue_id, event_id=event["id"], submission=submission

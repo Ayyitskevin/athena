@@ -124,6 +124,10 @@ def close_after_release(
             statuses.category_of(conn, updated.get("project_id"), updated["status"])
             != "done"
         )
+        # Closed, so nobody is left to check it (habit E5.2): the release named
+        # them while the issue was still open.
+        if not still_open:
+            released.pop("to_check_by", None)
         return {
             **released,
             "issue_status": updated["status"],

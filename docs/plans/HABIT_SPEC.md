@@ -4,7 +4,7 @@ Date: 2026-11-29. Baseline: `fb010d0` (`main` after the recovery
 specification, #508).
 Status: **specified. Accepted by the owner on 2026-11-29 ("lets go with your
 rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
-(#509).**
+(#509); E4 and E5 (group 2).**
 Requirement IDs begin `E`. Decision IDs continue the recovery
 specification's, from D54.
 
@@ -67,6 +67,7 @@ calls.
 | completions that say who checks the work now | 0 of 10 |
 | the seat's tool listing | 33,992 bytes |
 | a lean desk with nothing on it | 2,356 bytes |
+| the same for a new seat in the test suite | 1,558 bytes |
 
 ## Requirements
 
@@ -142,15 +143,29 @@ explained packet carries it as `work_context_etag`, the name
 Three of four agents that waited sent their first cursor again and again.
 Each wait answered at once with events they had read.
 
-**E4.1 `wait_for_events` with no `after` continues from this session's last
-answer** to the same read. The first such call of a session starts where it
-does today. A call that gives `after` is answered from there, as today.
+**E4.1 `wait_for_events` goes on from this session's last answer** to the
+same read (a read is its filters). With no `after` it continues from there;
+the first such call of a session starts where it does today. A wait (`wait`
+above 0) whose `after` is behind that place goes on from the place too, and
+says so (`continued_from`). `after` with `wait=0` is answered from there, as
+today.
 
-**E4.2 A read that repeats says so:** `repeated` counts the events in the
-answer that this session was already given.
+The second sentence was not in the first draft. Every one of the 41 stale
+waits gave an `after`: agents copied the cursor from the desk's move and sent
+it again. A rule for a missing `after` alone would have changed none of them.
+A wait asks to be woken by something new, so it is never answered with only
+what the session was given.
 
-**E4.3 An issue that waits on another offers the wait.** Where the reader's
-next issue has an open blocker, the desk's move is the wait for that issue
+**E4.2 A read that repeats says so:** asked for again on purpose (`after`
+with `wait=0`), the answer's `repeated` counts the events this session
+already had.
+
+**E4.3 An issue that waits on another is on the desk, with the wait.** An
+assigned issue with an open blocker was on no lane at all: its seat read
+"nothing is asked of you and nothing is ready". `work.blocked` lists the
+reader's own issues that only a blocker keeps from being ready, with the
+blockers the reader may see and a count of those it may not. When nothing
+else is asked, the desk's move is the wait for the first one's blocker
 (`kind: "issue"`, `target`), where two agents polled the whole feed and read
 verbs.
 
@@ -163,17 +178,23 @@ Three issues were finished and left open for the conductor. Its desk said
 "nothing is asked of you". It found them because it distrusted the desk.
 
 **E5.1 Work completed and left open is on the desk of whoever answers for
-it:** the issue's assignee or creator, or the assignee or creator of its
-parent, when the latest thing done to the issue is another account's
-completed claim. The row names who finished and when; the move is to read it
-and close it or say what is missing. Anything the reader then does to the
-issue takes it off.
+it** (`work.to_check`): the issue's assignee or creator, the account that
+delegated it to whoever completed it, or the assignee or creator of its
+parent. It is there while the issue's newest settlement is another account's
+completed claim that nobody else has answered and nobody holds the issue. The
+row names who finished and when; the move is to read it and close it or say
+what is missing. An answer is the ready rule's own: a comment, a status or
+assignment change, or a claim, by an account other than the completer. So
+what takes the issue off the checker's desk is exactly what offers it back
+to its completer.
 
-**E5.2 A completion that leaves the issue open says who it waits on now**, or
-that nobody answers for it.
+**E5.2 A completion that leaves the issue open says who it waits on now**
+(`to_check_by`, the accounts whose desk names it), or that nobody else
+answers for it and what closes it.
 
-**E5.3 A ready row says when it came back:** an issue the reader completed,
-reopened since by someone else, is marked so, with who and when.
+**E5.3 A ready row says when it came back** (`back_to_you`): an issue the
+reader completed and another account answered since is marked so, with who,
+when and how.
 
 **E5.4 The lean desk leaves out a lane that is empty**, as it already leaves
 out a key that is null.
@@ -260,10 +281,13 @@ finds the repository without asking.
 - E3.1 takes one key out of one MCP answer: `_etag` leaves
   `get_issue_work_context`, and `explain=true` carries it as
   `work_context_etag`. REST is unchanged.
-- E4.1 changes what a wait with no `after` means after the first such call
-  of a session.
-- E5 adds a lane and a move to the desk, a key to a ready row, words to an
-  answer, and removes empty lanes from the lean desk.
+- E4.1 changes what an MCP wait means once the session has read: with no
+  `after`, or with one that is behind, it goes on from the session's place.
+  `after` with `wait=0` is unchanged, and so is REST.
+- E4.3 and E5 add two lanes and two moves to the desk, a key to a ready row,
+  and a key and words to a completion's answer. They remove empty lanes from
+  the lean desk: a script that indexes a lane of the lean desk must read an
+  absent lane as empty. The full desk carries every lane, as before.
 - E6.1 changes what delegation does to an issue with no assignee.
 - E7.2 changes how one schema is listed, not what is accepted.
 - E8.1 adds the project's description, and pages it links, to a work
@@ -283,9 +307,12 @@ Accepted with the specification, each reversible:
 - **D56.** The holder's generation is optional where only the holder may
   act. To reverse: require it again; the 428 still names it.
 - **D57.** In MCP answers the work context's own tag is `work_context_etag`.
-- **D58.** A wait with no cursor continues from the session's last answer.
+- **D58.** A wait continues from the session's last answer to the same read:
+  with no cursor, or with one that is behind. To reverse the second half:
+  answer a stale cursor at once again; `continued_from` goes with it.
 - **D59.** Work completed and left open is on the desk of whoever answers
-  for it.
+  for it: its assignee, its creator, its delegator, and its parent's
+  assignee and creator.
 - **D60.** Delegating an issue nobody is assigned assigns it.
 - **D61.** A project's description, and the pages it links, are part of the
   work context of each of its issues.

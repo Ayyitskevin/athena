@@ -321,6 +321,19 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         ID,
         "the handoff's token",
     ),
+    "desk:.work.ready.items[].back_to_you.by.name": (
+        NAME,
+        "the answering account's display name, whose id is beside it",
+    ),
+    "desk:.work.ready.items[].back_to_you.at": (TIME, "server clock"),
+    "desk:.work.ready.items[].back_to_you.how": (CLOSED, "the answer's verb"),
+    "desk:.work.to_check.meaning": (SERVER, "fixed lane text"),
+    "desk:.work.to_check.items[].completed_by.name": (
+        NAME,
+        "the completer's display name, whose id is beside it",
+    ),
+    "desk:.work.to_check.items[].completed_at": (TIME, "server clock"),
+    "desk:.work.blocked.meaning": (SERVER, "fixed lane text"),
     "desk:.work.sub_issues_done.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.items[].kind": (CLOSED, "question or approval"),
@@ -717,6 +730,73 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             ),
             201,
         )
+        # Sol's own issue that waits on an open blocker (work.blocked, E4.3).
+        after = ok(
+            client.post(
+                "/issues",
+                json={"title": "after the fixture", "project_id": project},
+                headers=operator,
+            ),
+            201,
+        )
+        ok(
+            client.post(
+                f"/issues/{after['id']}/delegate",
+                json={"user_id": 2},
+                headers=operator,
+            ),
+            201,
+        )
+        ok(
+            client.post(
+                f"/issues/{after['id']}/links",
+                json={"relation": "blocked_by", "target_ref": str(waiting["id"])},
+                headers=operator,
+            ),
+            201,
+        )
+        # Sol finishes an issue and leaves it open; the operator says what is
+        # missing, so it is ready for Sol again, marked as come back (E5.3).
+        back = ok(
+            client.post(
+                "/issues",
+                json={"title": "came back", "project_id": project},
+                headers=operator,
+            ),
+            201,
+        )
+        ok(
+            client.post(
+                f"/issues/{back['id']}/delegate",
+                json={"user_id": 2},
+                headers=operator,
+            ),
+            201,
+        )
+        etag = client.get(f"/issues/{back['id']}", headers=sol).headers["etag"]
+        lease = ok(
+            client.post(
+                f"/issues/{back['id']}/claim",
+                json={},
+                headers={**sol, "If-Match": etag},
+            ),
+            201,
+        )
+        ok(
+            client.post(
+                f"/issues/{back['id']}/complete",
+                json={"generation": lease["generation"]},
+                headers=sol,
+            )
+        )
+        ok(
+            client.post(
+                f"/issues/{back['id']}/comments",
+                json={"body": "No tests."},
+                headers=operator,
+            ),
+            201,
+        )
         conn = db.connect(tmp_path / "desk.sqlite")
         try:
             conn.execute(
@@ -768,6 +848,12 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert terra["work"]["waiting_on_operator"]["not_offered"]["items"]
     assert any(item["open_handoff"] for item in terra["work"]["ready"]["items"])
     assert desks["operator"]["work"]["waiting_on"]["items"]
+    # The habit specification's lanes (E4.3, E5.1, E5.3) are reached too.
+    assert desks["operator"]["work"]["to_check"]["items"]
+    (blocked,) = sol["work"]["blocked"]["items"]
+    assert blocked["issue"][AUTHOR] == {"id": 1, "is_agent": False}
+    assert blocked["blocked_by"][0][AUTHOR] == {"id": 1, "is_agent": False}
+    assert any(item.get("back_to_you") for item in sol["work"]["ready"]["items"])
 
 
 def test_every_desk_classification_is_still_reached(tmp_path):
