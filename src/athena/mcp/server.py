@@ -23,6 +23,7 @@ from functools import cache, wraps
 import inspect
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import sys
@@ -66,7 +67,7 @@ from athena.core import (
     tokens,
 )
 from athena.mcp.client import AthenaClient, AthenaError
-from athena.mcp import checkins, config as mcp_config, resources, results
+from athena.mcp import checkins, config as mcp_config, hooks, resources, results
 from athena.mcp.results import ListResult, ListShape, ObjectShape
 from athena.mentor import pages
 from athena.workflows import workspace_search
@@ -1783,6 +1784,19 @@ def main() -> None:
     the activity trail BY DEFAULT, visible in Mission Control and replayable,
     rather than falling into the untagged time-gap heuristic. The agent can
     switch runs mid-session with the begin_run tool."""
+    # `athena-mcp hook <name>` is not a server: it is what a host runs at fixed
+    # points of a seat's session (operator specification O2), and exits.
+    if sys.argv[1:2] == ["hook"]:
+        raise SystemExit(
+            hooks.run(
+                sys.argv[2:],
+                stdin=sys.stdin,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                environ=os.environ,
+                home=Path.home(),
+            )
+        )
     # The profile is read first: a bad name stops the process before any client
     # exists or any probe is made, and never widens to the full surface.
     try:

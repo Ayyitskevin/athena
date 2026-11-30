@@ -36,6 +36,7 @@ from athena.core.identity import (
 from athena.mcp.config import (
     athena_mcp_command,
     PrintableProfile,
+    claude_code_hooks,
     claude_mcp_config,
 )
 from athena.core.refusals import Refusal
@@ -259,6 +260,10 @@ class AgentOnboardOut(BaseModel):
     token: OnboardedTokenOut
     # Ready-to-paste MCP client config wired to this deployment and the new token.
     mcp_config: dict
+    # The hooks block for Claude Code's .claude/settings.json (operator O2.4):
+    # the desk's gist at session start, no end of a turn with a claim held. No
+    # secret: the hooks read the token from the MCP config above.
+    claude_code_settings: dict
 
 
 class UserMeOut(UserOut):
@@ -462,6 +467,7 @@ def onboard_agent(
             profile=result["profile"],
             command=athena_mcp_command(),
         ),
+        "claude_code_settings": claude_code_hooks(command=athena_mcp_command()),
     }
 
 
@@ -690,6 +696,7 @@ def mint_agent_token(
             profile=result["profile"],
             command=athena_mcp_command(),
         ),
+        "claude_code_settings": claude_code_hooks(command=athena_mcp_command()),
     }
 
 

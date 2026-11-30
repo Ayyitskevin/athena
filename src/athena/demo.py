@@ -41,6 +41,7 @@ from athena.core import (
 )
 from athena.mcp.config import (
     athena_mcp_command,
+    claude_code_hooks,
     claude_mcp_config,
     seat_profile_for,
 )
@@ -594,6 +595,11 @@ def main(argv: list[str] | None = None) -> int:
             indent=2,
         )
     )
+    print()
+    print("Optional, for Claude Code: these hooks in .claude/settings.json put the")
+    print("desk in a session's context at start and keep a session from ending")
+    print("while it holds a claim. They read the token from the config above:")
+    print(json.dumps(claude_code_hooks(command=athena_mcp_command()), indent=2))
     if args.seed_only:
         return 0
 

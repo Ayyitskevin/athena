@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
+import shlex
 import sys
 from typing import Literal, get_args
 
@@ -80,9 +81,10 @@ def seat_profile_for(scopes: Iterable[str]) -> str:
     """The profile a printed config names for a token with these scopes:
     ``seat+knowledge`` when the token may write pages, ``seat`` otherwise.
 
-    An unset ATHENA_MCP_PROFILE still means ``full`` at runtime (decision D1);
-    this only decides what Athena *prints*, so a new agent starts on the seat
-    surface instead of every tool its token allows."""
+    It decides what Athena *prints*, so a new agent starts on the seat surface
+    instead of every tool its token allows; an unset ATHENA_MCP_PROFILE at
+    runtime means the same for a non-admin token (operator specification
+    O1.3, ``athena.mcp.server.unset_profile``)."""
     granted = set(scopes)
     if _DOCS_WRITE_SCOPE in granted or _ADMIN_SCOPE in granted:
         return SEAT_KNOWLEDGE_PROFILE
@@ -122,5 +124,45 @@ def claude_mcp_config(*, base_url: str, token: str, profile: str, command: str) 
                     "ATHENA_MCP_PROFILE": profile,
                 },
             }
+        }
+    }
+
+
+#: How long a host waits for a hook (seconds): the hook itself waits at most
+#: five for Athena (athena.mcp.hooks), and a hook never blocks on a failure.
+HOOK_TIMEOUT_SECONDS = 15
+
+
+def claude_code_hooks(*, command: str) -> dict:
+    """The ``hooks`` block an operator pastes into Claude Code's
+    ``.claude/settings.json`` beside the MCP config (operator specification
+    O2.4): the desk's gist into context at session start, and no end of a turn
+    while a claim or a steer is open. No secret: the hooks read the token from
+    the MCP config the session already uses (athena.mcp.hooks)."""
+    return {
+        "hooks": {
+            "SessionStart": [
+                {
+                    "matcher": "startup|resume|clear|compact",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": f"{shlex.quote(command)} hook session-start",
+                            "timeout": HOOK_TIMEOUT_SECONDS,
+                        }
+                    ],
+                }
+            ],
+            "Stop": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": f"{shlex.quote(command)} hook stop",
+                            "timeout": HOOK_TIMEOUT_SECONDS,
+                        }
+                    ]
+                }
+            ],
         }
     }
