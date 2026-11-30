@@ -262,7 +262,7 @@ SEAT_PAGE = """Subscribe to the space:
 watch("space", space_id)
 ```
 
-`unwatch` stops it. Mark them read with `mark_notifications_read()`.
+`unwatch` stops it. Change many at once with `bulk_update_issues()`.
 
 With the full profile, `watch("issue", issue_id)` follows one issue.
 
@@ -278,7 +278,7 @@ def test_the_seat_document_guard_would_catch_a_tool_the_seat_lacks():
     registered = set(_tools())
     assert _unqualified_tools(SEAT_PAGE, "seat", registered) == [
         (1, "watch"),
-        (7, "mark_notifications_read"),
+        (7, "bulk_update_issues"),
         (7, "unwatch"),
     ]
 

@@ -1,4 +1,8 @@
-"""X2: real MCP/client/REST parity, provenance and honest cursor boundaries."""
+"""X2: real MCP/client/REST parity, provenance and honest cursor boundaries.
+
+The MCP side reads the feed through `wait_for_events` with wait=0, which
+answers at once: `recent_events`, the tool these checks were written for, is
+retired and answered as that (operator specification O3.2)."""
 
 import asyncio
 import hashlib
@@ -18,7 +22,7 @@ VISIBLE = ["root", "child", "human", "page", "imported", "blank", "native_forge"
 
 
 def _mcp(server, **arguments):
-    result = asyncio.run(server.call_tool("recent_events", arguments))
+    result = asyncio.run(server.call_tool("wait_for_events", {"wait": 0, **arguments}))
     return json.loads(result[0][0].text)
 
 
@@ -188,7 +192,7 @@ def test_each_filter_and_combination_has_real_chain_parity(feed, query, expected
     assert [row["id"] for row in rest["events"]] == [
         records[name]["id"] for name in expected
     ]
-    assert api.recent_events(**arguments) == rest
+    assert api.wait_for_events(wait=0, **arguments) == rest
     assert _mcp(server, **arguments) == rest
     assert set(rest) == {"events", "next_after", "has_more"}
     assert rest["has_more"] is (query == {"limit": 1})
@@ -223,7 +227,7 @@ def test_invalid_queries_are_refused_through_all_surfaces(feed, query):
     before = _snapshot(conn)
     assert client.get("/events", params=query).status_code == 422
     with pytest.raises(AthenaError) as client_error:
-        api.recent_events(**query)
+        api.wait_for_events(wait=0, **query)
     assert client_error.value.status_code == 422
     with pytest.raises(ToolError):
         _mcp(server, **query)
@@ -254,9 +258,9 @@ def test_filtered_gap_does_not_advance_cursor_or_hide_the_required_next_read(fee
     ]
     assert before == _snapshot(conn)
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    description = tools["recent_events"].description
-    assert "filtered" in description and "contiguous" in description
-    assert "Reading never advances" in description
+    description = " ".join(tools["wait_for_events"].description.split())
+    assert "A filtered read can omit events" in description
+    assert "cannot justify advancing the desk cursor" in description
 
 
 def test_fixed_379_event_window_takes_eight_default_or_two_200_calls(feed):
@@ -284,7 +288,10 @@ def test_fixed_379_event_window_takes_eight_default_or_two_200_calls(feed):
     default_ids, default_sizes = drain()
     large_ids, large_sizes = drain(200)
     assert default_sizes == [50, 50, 50, 50, 50, 50, 50, 29]
-    assert large_sizes == [200, 179]
+    # A 200-row page is cut to the tool's response budget, and next_after
+    # names the last event it kept: fewer per call, none skipped, none twice.
+    assert max(large_sizes) < 200 and sum(large_sizes) == 379
+    assert len(large_sizes) < len(default_sizes)
     assert default_ids == large_ids == expected
     assert len(set(default_ids)) == 379
     assert before == _snapshot(conn)

@@ -164,14 +164,12 @@ def test_the_destructive_writes_are_the_ones_that_lose_something():
     )
     assert destructive == [
         "clear_agent_budget",
-        "clear_watch_preference",
         "delete_automation_rule",
         "delete_sprint",
         "offboard_agent",
         # Forgetting a key lets its request run again; nothing undoes that (H14).
         "resolve_idempotency_key",
         "revoke_agent_tokens",
-        "set_watch_preference",
         "unwatch",
         "update_sprint",
     ]
@@ -206,11 +204,9 @@ def test_writes_that_add_something_each_time_are_not_idempotent():
         "dispatch_to_icarus",
         "heartbeat_agent_run",
         "link_mention",
-        "mark_notifications_read",
         "record_run_learning",
         "start_playbook",
         "update_page",
-        "worker_heartbeat",
     ]
 
 

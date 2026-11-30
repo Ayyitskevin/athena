@@ -31,6 +31,9 @@ EXPECTED = {
     "athena://docs/glossary": "GLOSSARY.md",
     "athena://answers/glossary": "ANSWER_GLOSSARY.md",
 }
+# Read from Athena when asked (O3.2): listed in every profile, answered as JSON
+# by a real server (tests/test_retired_tools.py reads them).
+HELP = {"athena://help/query", "athena://help/embeds"}
 PROFILES = ("full", "seat", "seat+knowledge", "conductor")
 
 
@@ -50,6 +53,8 @@ def test_every_profile_serves_its_documents_over_the_protocol(profile_name):
             listed = (await session.list_resources()).resources
             read = {}
             for resource in listed:
+                if str(resource.uri) in HELP:
+                    continue
                 contents = (await session.read_resource(resource.uri)).contents
                 read[str(resource.uri)] = [
                     (getattr(item, "text", None), item.mimeType) for item in contents
@@ -57,9 +62,11 @@ def test_every_profile_serves_its_documents_over_the_protocol(profile_name):
             return listed, read
 
     listed, read = run_agents(play())
-    assert {str(resource.uri) for resource in listed} == set(EXPECTED)
+    assert {str(resource.uri) for resource in listed} == set(EXPECTED) | HELP
     for resource in listed:
-        assert resource.mimeType == "text/markdown"
+        assert resource.mimeType == (
+            "application/json" if str(resource.uri) in HELP else "text/markdown"
+        )
         assert resource.description, f"{resource.uri} says nothing about itself"
     for uri, filename in EXPECTED.items():
         text = (DOCS / filename).read_text(encoding="utf-8")
