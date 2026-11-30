@@ -24,7 +24,7 @@ browser adapters do not run parallel composition queries, and MCP calls REST.
 | Consumer | Surface | Result |
 |---|---|---|
 | REST client | `GET /issues/{ref}/work-context` | JSON packet plus a strong context `ETag` header |
-| MCP agent | `get_issue_work_context` with `{"ref": "<id-or-key>"}` | The same packet, lean unless `explain=true`; the official client adds the HTTP context tag as `_etag` |
+| MCP agent | `get_issue_work_context` with `{"issue_id": <number or "KEY-12">}` | The same packet, lean unless `explain=true`; the explained packet carries the HTTP context tag as `work_context_etag` |
 | Browser operator | `GET /aegis/issues/{ref}/work-context` | Read-only HTML rendering of the same packet |
 
 `ref` accepts a numeric issue id such as `12` or a project key such as
@@ -64,11 +64,12 @@ Then call:
 
 ```text
 tool: get_issue_work_context
-arguments: {"ref": "ATH-7"}
+arguments: {"issue_id": "ATH-7"}
 ```
 
-The tool takes `ref` or `issue_id` (one of them), `brief` and `explain`. It
-performs no claim, heartbeat, or write.
+The tool takes `issue_id` (the number or the key), `brief` and `explain`. It
+performs no claim, heartbeat, or write. `ref`, the name it listed before every
+tool took a key, still answers.
 
 ### Lean packets
 
@@ -306,8 +307,9 @@ Two strong, opaque validators appear, and they are not interchangeable:
    work-context payload. It can change when a visible nested comment,
    relationship, reference, activity item, count, warning, or excerpt changes,
    or when a claim handoff is yielded or resumed, even if the issue singleton
-   does not. The official MCP client exposes this
-   header as top-level `_etag`.
+   does not. No tool takes this tag, so the official MCP client leaves it
+   out of the lean packet and names it `work_context_etag` on the explained
+   one: beside an issue, `_etag` is only ever the issue's.
 2. The JSON body's `issue_etag` validates the root issue's public singleton
    representation. Copy this value exactly into `If-Match`/`if_match`
    for `PATCH /issues/{id}` and the guarded `PUT` assignee, project, and sprint

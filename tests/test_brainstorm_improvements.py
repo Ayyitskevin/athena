@@ -256,8 +256,11 @@ def test_claim_guidance_uses_command_owned_predicate(desk, case, expected):
         )
     assert guidance["satisfied_at_read"] is expected
     assert "not authority" in guidance["meaning"]
+    # The claim alone: it answers who holds the issue when someone does. Until
+    # the habit study this said "get_issue_lease then claim_issue", and agents
+    # made that read before every claim to be told nobody held it (E2.4).
     assert guidance["next_operation"] == (
-        "get_issue_lease then claim_issue with issue_etag"
+        "claim_issue with issue_etag"
         if expected
         else "request assignment or contributor delegation from an authorized actor"
     )

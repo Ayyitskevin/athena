@@ -773,17 +773,18 @@ def test_a_failure_before_any_request_is_one_object_with_an_mcp_side_code(world)
     # Bad arguments never reach Athena, so there is no REST body to hand over:
     # the failure is still one object, with a code that has no HTTP status (A4).
     server = mcp_server.build_server(AthenaClient(client=world["client"]))
-    result = _wire_call(server, "get_issue", {"ref": 5})
+    result = _wire_call(server, "get_issue", {"issue_id": 1, "body_offset": "far"})
     assert result.isError is True
     failure = _one_object(result)
+    message = "Input should be a valid integer"
     assert failure == {
-        "detail": "invalid arguments: ref: Input should be a valid string",
+        "detail": f"invalid arguments: body_offset: {message}",
         "code": "invalid_arguments",
         "status_code": None,
         # AD9: each bad argument by path, an example of its shape, and the same
-        # tool as next. The rejected value (5) is not repeated.
-        "violations": [{"path": "ref", "message": "Input should be a valid string"}],
-        "examples": {"ref": "text"},
+        # tool as next. The rejected value ("far") is not repeated.
+        "violations": [{"path": "body_offset", "message": message}],
+        "examples": {"body_offset": 1},
         "next": refusal_codes.next_call("invalid_arguments", tool="get_issue"),
     }
     assert failure["code"] in refusal_codes.MCP_REFUSAL_CODES

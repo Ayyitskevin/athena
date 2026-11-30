@@ -68,11 +68,14 @@ ACTIVITY_RUNS_EVENT_CAP = 500
 
 
 def _issue_ref(ref: str | None, issue_id: int | None) -> str:
-    """One issue, named either way: `issue_id` (the number every write tool
-    takes) or `ref` ('12' or 'ATH-12'). Exactly one of the two, so a call that
-    names two issues cannot silently read one of them."""
+    """One issue for a read that takes a key itself: `issue_id`, the number, or
+    `ref`, which is where a key given as `issue_id` arrives (server.named_issue)
+    and the name these two tools listed before every tool took a key. Exactly
+    one, so a call that names two issues cannot silently read one of them."""
     if (ref is None) == (issue_id is None):
-        raise ValueError("pass exactly one of ref or issue_id")
+        raise ValueError(
+            "issue_id is required, once: an issue's number or its key (ATH-12)"
+        )
     return ref if ref is not None else str(issue_id)
 
 
@@ -395,7 +398,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         issue_id: int | None = None,
         body_offset: BodyOffset = 0,
     ) -> dict:
-        """Get one issue by issue_id or by ref ('12' or 'ATH-12'); pass one. Its
+        """Get one issue; issue_id is its number or its key ('ATH-12'). Its
         `_etag` is the if_match a guarded update takes. A long body is cut;
         body_offset reads on."""
         issue = client.get_issue(_issue_ref(ref, issue_id))
@@ -412,8 +415,8 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         brief: bool = False,
         explain: bool = False,
     ) -> dict:
-        """A bounded, current packet: one visible issue and its
-        visible supporting docs, by issue_id or ref; pass one. brief=true keeps
+        """A bounded, current packet: one visible issue (issue_id: its number
+        or key) and its visible supporting docs. brief=true keeps
         issue, issue_etag, dependencies, warnings and work_order. work_order
         names the six body parts present and missing; check success_criteria
         before you claim. claim_handoffs.open is the handoff awaiting resume.
@@ -424,7 +427,16 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         options = {"brief": True} if brief else {}
         if not explain:
             options["lean"] = True
-        return client.get_issue_work_context(_issue_ref(ref, issue_id), **options)
+        packet = client.get_issue_work_context(_issue_ref(ref, issue_id), **options)
+        # Beside an issue, `_etag` is the issue's (habit E3.1): a conductor took
+        # the last `_etag` it saw here to claim_issue, and was refused 412. The
+        # packet's own tag goes by the name claim_next_ready gives it, and only
+        # the explained packet carries it: no tool takes it.
+        if isinstance(packet, dict) and "_etag" in packet:
+            own = packet.pop("_etag")
+            if explain:
+                packet["work_context_etag"] = own
+        return packet
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_history(

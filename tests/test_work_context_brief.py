@@ -249,7 +249,9 @@ def test_the_mcp_tool_returns_the_brief_packet_over_the_real_app(board):
         )
     )
     packet = json.loads(result[0][0].text)
-    assert set(packet) == BRIEF_KEYS | {"_etag"}
+    # The packet's own tag is not in the lean answer (habit E3.1): beside an
+    # issue, `_etag` is only ever the issue's.
+    assert set(packet) == BRIEF_KEYS
     assert packet["issue"]["id"] == board["issue"]["id"]
     description = next(
         tool.description

@@ -62,11 +62,11 @@ file's section census.
   (MCP) or `GET /desk` FIRST — one bounded read: who you are, what is asked
   of you, what you hold, what changed. Never reconstruct it from separate
   reads or raw SQL.
-- Claim before editing: check `get_issue_lease(issue_id)`, then
-  `claim_issue(...)`.
+- Claim before editing: `claim_issue(issue_id, if_match=<issue_etag>)`. If
+  someone holds it, the refusal says who.
   One issue per owned work slice, claimed before files change.
-- Read one issue properly with `get_issue_work_context(issue_id=...)` (or
-  `ref="ATH-12"`; supply exactly one) — the bounded
+- Read one issue properly with `get_issue_work_context(issue_id=...)`, by its
+  number or its key (`"ATH-12"`) — the bounded
   packet (issue, neighbours, blockers, runbook) — not five separate reads.
 - Tag your writes: `athena-mcp` gives the session a run identity automatically;
   `current_run()` shows it. The full profile also offers `begin_run(run_id=...)`

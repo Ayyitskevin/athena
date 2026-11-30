@@ -175,16 +175,17 @@ whole days: `idle:14d` is a 422.
 
 ## 3. Read the work context
 
-MCP `get_issue_work_context(ref)` · REST `GET /issues/{ref}/work-context`
+MCP `get_issue_work_context(issue_id)` · REST `GET /issues/{ref}/work-context`
 
-`ref` is an id or a key such as `ATH-1`.
+The issue is named by its number or its key, such as `ATH-1`. Over MCP every
+tool that takes `issue_id` takes either.
 
 ```json
 {"issue_etag":"\"sha256-7e8a…\"",
  "how_to_claim":{"claimant_prerequisite":{"satisfied_at_read":true,
    "policy":"assignee, delegated contributor, or admin; creator alone is insufficient"},
    "header":"If-Match","from":"issue_etag",
-   "not":"the work-context packet's top-level _etag"},
+   "not":"the work-context packet's own tag (work_context_etag over MCP)"},
  "complete_does_not_close_issue":true,
  "work_order":{"present":[],"missing":["goal","context","inputs","action","format","success_criteria"]},…}
 ```

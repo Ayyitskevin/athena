@@ -1,0 +1,319 @@
+# Athena, by habit: a tool takes what the agent is already holding
+
+Date: 2026-11-29. Baseline: `fb010d0` (`main` after the recovery
+specification, #508).
+Status: **specified. Accepted by the owner on 2026-11-29 ("lets go with your
+rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
+(#509).**
+Requirement IDs begin `E`. Decision IDs continue the recovery
+specification's, from D54.
+
+## Why this specification
+
+The last three specifications asked whether Athena works: for one agent's
+day, for a conversation with the operator, on a day when things break. This
+one comes from watching what agents do when nobody tells them how.
+
+Ten sessions of agents that had never seen Athena built a small program from
+an empty repository, over two days, with three different tool sets and two
+sizes of model. Every call was logged, and every agent was asked the same
+questions afterwards. The record is
+[`reports/habit-study-2026-11-29.md`](reports/habit-study-2026-11-29.md).
+
+The work got done, and the conductor caught two real defects by running the
+code. What the study found is not a failure. It is a cost, paid a little on
+every call:
+
+- an agent holds `TALLY-6`, and 33 of 35 tools want a number;
+- 41 of 68 waits read events the agent had already been given;
+- a one-line question needs four texts and a token the agent must fetch;
+- work left open for a check is on nobody's desk;
+- the same hand-over is done with two verbs, "to be sure";
+- a seat whose issue links no page cannot learn where the repository is.
+
+Each is small. Together they are most of the refusals and a quarter of the
+calls.
+
+## Principles
+
+1. **A tool takes what the agent is already holding.** The key it was shown,
+   the question it wants to ask, the lease it holds. Nothing it must fetch
+   first only to hand back.
+2. **One way to do what agents do every day.** Name an issue, hand it over,
+   finish it. Where two ways exist, both end in the same place.
+3. **What waits for you is on your desk.** Including work someone finished
+   and left for you to check.
+4. **Nothing an agent uses today stops working.** A name that leaves a
+   listing still answers.
+5. **The listing gets smaller.** The seat's tool listing ends below the
+   33,992 bytes it starts at.
+6. **No new route, tool or table.**
+
+## Measured on the baseline
+
+| measure | value |
+|---|---|
+| calls, and refused | 243, 28 |
+| refusals for the name of the argument that says which issue | 12 |
+| refusals for a tool name that does not exist or is not in the set | 5 |
+| tools that take an issue's key, of those that take an issue | 2 of 35 |
+| waits, and those that re-read events already given | 68, 41 |
+| refusals while asking a one-line question | 2 (missing evidence and resume instructions; missing generation) |
+| lease reads, and those made only because a claim was next | 5, 3 |
+| the wrong ETag passed to a claim | 1 (the packet's `_etag` for the issue's) |
+| issues left open for a check, named on the checker's desk | 0 of 3 |
+| slices handed over with two verbs where one would do | 4 of 5 |
+| a seat whose issue links no page | asked the operator where the repository is |
+| completions that say who checks the work now | 0 of 10 |
+| the seat's tool listing | 33,992 bytes |
+| a lean desk with nothing on it | 2,356 bytes |
+
+## Requirements
+
+### E1. One way to name an issue
+
+Agents are shown keys. A desk row, a work context, a comment and the
+operator's own words all say `TALLY-6`. `get_issue` and
+`get_issue_work_context` take that; the other 33 tools take only the number.
+Seven agents called the argument `issue`, three `key`, and two passed `ref`
+to a tool that has no such argument, because two tools do.
+
+**E1.1 `issue_id` takes the number or the key**, on every tool that has it.
+A key is resolved as the caller: an issue the caller cannot see reads as
+missing, as it does everywhere.
+
+**E1.2 An issue named `issue`, `key` or `ref` is taken as `issue_id`**, on a
+tool that has `issue_id` and no argument of that name, when `issue_id` is not
+given. The listing shows `issue_id` only. `ref` on the two reads becomes one
+of these: it still answers and is no longer listed.
+
+**E1.3 An unknown tool name answers with what was probably meant.** The
+refusal names the closest tools this session has, or says that the tool
+exists and is not in this session's profile.
+
+*Done when* no call in the acceptance run is refused for the way it names an
+issue, and a refusal for an unknown tool names a tool that would have worked.
+
+### E2. A question takes a question
+
+"For a one-line question it felt heavy." Asking is a yield, and a yield
+carries what a hand-back needs: attempted work, evidence, resume
+instructions. Then the answer is read by claiming again and resuming with a
+generation.
+
+**E2.1 A `needs_input` yield needs only its question.** Attempted work and
+resume instructions are optional for that reason. Handing work back still
+requires what was attempted and how to resume. Evidence is optional for
+both: a hand-back with nothing to show says so in its attempted work.
+
+**E2.2 The holder's generation is optional** on `yield_claim`,
+`resume_claim_handoff` and `complete_claim`. Left out, it is the lease the
+caller holds on that issue. A caller that holds none is refused as today.
+The refusal for a missing generation already named it, so the argument
+protected nothing; it cost a call.
+
+**E2.3 `resume_claim_handoff` with no token resumes the issue's open
+handoff.**
+
+**E2.4 A claim is not preceded by a lease read.** The work context of an
+issue its reader may claim says `claim_issue with issue_etag`, where it sent
+the reader to `get_issue_lease` first. A claim that someone else holds is
+refused with the holder, as it always was, so the read told the claimant
+nothing the claim would not.
+
+*Done when* an agent in the acceptance run asks and reads the answer with no
+refusal.
+
+### E3. One name for an ETag
+
+The work context answers with `issue_etag`, the issue's tag, and `_etag`, the
+packet's own. `get_issue` answers with `_etag`, the issue's. A conductor took
+the last `_etag` it saw and was refused 412.
+
+**E3.1 In an MCP answer, `_etag` beside an issue is the issue's.** No tool
+takes the work context's own tag, so the lean packet leaves it out. The
+explained packet carries it as `work_context_etag`, the name
+`claim_next_ready` already gives it.
+
+**E3.2 The server instructions say it in one sentence.**
+
+### E4. A wait remembers where you are
+
+Three of four agents that waited sent their first cursor again and again.
+Each wait answered at once with events they had read.
+
+**E4.1 `wait_for_events` with no `after` continues from this session's last
+answer** to the same read. The first such call of a session starts where it
+does today. A call that gives `after` is answered from there, as today.
+
+**E4.2 A read that repeats says so:** `repeated` counts the events in the
+answer that this session was already given.
+
+**E4.3 An issue that waits on another offers the wait.** Where the reader's
+next issue has an open blocker, the desk's move is the wait for that issue
+(`kind: "issue"`, `target`), where two agents polled the whole feed and read
+verbs.
+
+*Done when* five or fewer waits in the acceptance run return events the
+session was already given.
+
+### E5. What waits for your check is on your desk
+
+Three issues were finished and left open for the conductor. Its desk said
+"nothing is asked of you". It found them because it distrusted the desk.
+
+**E5.1 Work completed and left open is on the desk of whoever answers for
+it:** the issue's assignee or creator, or the assignee or creator of its
+parent, when the latest thing done to the issue is another account's
+completed claim. The row names who finished and when; the move is to read it
+and close it or say what is missing. Anything the reader then does to the
+issue takes it off.
+
+**E5.2 A completion that leaves the issue open says who it waits on now**, or
+that nobody answers for it.
+
+**E5.3 A ready row says when it came back:** an issue the reader completed,
+reopened since by someone else, is marked so, with who and when.
+
+**E5.4 The lean desk leaves out a lane that is empty**, as it already leaves
+out a key that is null.
+
+*Done when* every issue left for a check in the acceptance run is named on
+its checker's first desk.
+
+### E6. One hand-over
+
+"I took the assignee to be the accountable owner, and a delegate to be a
+contributor who does the work. I wasn't sure assigning alone would put an
+issue on a builder's desk, so I did both."
+
+**E6.1 Delegating an issue nobody is assigned also assigns it** to the
+delegate. An issue with an assignee is unchanged: its assignee stays
+accountable, as today. So either verb, alone, puts the issue on the desk of
+someone who answers for it.
+
+**E6.2 The two descriptions say when each is for.** Assign gives an issue to
+someone. Delegate adds a second pair of hands to an issue someone else
+answers for.
+
+### E7. One finish
+
+Five completions of ten said nothing. Four agents had to read twice that
+`complete_claim` does not close.
+
+**E7.1 `complete_claim`'s description leads with its two endings:** with
+`close_status` the issue is closed; without, it stays open and goes to
+whoever answers for it (E5.1).
+
+**E7.2 The shape of an evidence item is listed once.** It was written out
+in full in two schemas, 690 bytes of the seat's listing for the second.
+`complete_claim` keeps the typed shape. `yield_claim` lists an item as a
+string or an object and says the object is `complete_claim`'s. What either
+accepts is unchanged. (Built with group 1: it is what pays for E1's wider
+`issue_id` in the listing.)
+
+### E8. A project's rules travel with its work
+
+The operator filed a bug and linked the outcome, not the conventions page.
+The builder on the seat set could not open a page, searched the disk for the
+repository, and asked.
+
+**E8.1 A work context carries its project's description, and the pages that
+description links arrive inline**, as the issue's own links do. An operator
+writes "how we work here" once, on the project.
+
+*Done when* a seat in the acceptance run, on an issue that links no page,
+finds the repository without asking.
+
+## Considered and not done
+
+- **Removing `get_issue` or `delegate_issue` from the listings.** A literal
+  merge would break every prompt written against them. E1, E3 and E6 make
+  the pairs behave as one. Which names leave the listing belongs with the
+  cuts below.
+- **Hiding the 92 tools outside the working sets, and cutting what is behind
+  them.** No agent needed them. Whether the operator does is evidence only
+  the owner's instance has (the consolidation specification, K4).
+- **Renaming `fence`, `generation`, `office`, `seat`.** Seven of ten agents
+  guessed at them. Every stored prompt and document uses them. E2.2 takes
+  `generation` out of the common path; the rest wait for the cuts.
+- **Prompting agents to write notes.** Nobody used the notebook, learnings
+  or runbooks, and no later session looked for them. A prompt would add words
+  to every session for a habit that comments already serve.
+- **The review tools.** Looked at twice, used never. E5.1 gives a check a
+  place without them.
+- **A conductor could not close an issue the operator filed for a builder**
+  (403). Who may close what is the owner's to decide.
+- **Making an unread steer louder.** The marker went unread; the refusal of
+  the completion was read, and the steer was done in 40 seconds.
+- **A search for "delegated to me".** E6.1 leaves that gap only where
+  someone else is the assignee.
+
+## Compatibility
+
+- E1 widens `issue_id` from an integer to an integer or a key. `ref` leaves
+  two listings and still answers. Three more names answer as `issue_id`.
+- E2 makes five arguments optional: the generation, the handoff token,
+  and a yield's attempted work, evidence and resume instructions (the last
+  two of those only when it asks a question). A call that sends them is
+  unchanged. E2.4 changes one sentence of the work context.
+- E3.1 takes one key out of one MCP answer: `_etag` leaves
+  `get_issue_work_context`, and `explain=true` carries it as
+  `work_context_etag`. REST is unchanged.
+- E4.1 changes what a wait with no `after` means after the first such call
+  of a session.
+- E5 adds a lane and a move to the desk, a key to a ready row, words to an
+  answer, and removes empty lanes from the lean desk.
+- E6.1 changes what delegation does to an issue with no assignee.
+- E7.2 changes how one schema is listed, not what is accepted.
+- E8.1 adds the project's description, and pages it links, to a work
+  context.
+
+Not changed: routes, tools, tables, visibility (hidden reads as missing),
+what a lease is, what closes an issue, coverage floors.
+
+## Decisions
+
+Accepted with the specification, each reversible:
+
+- **D54.** An issue is named by number or key wherever a tool takes one, and
+  `issue`, `key` and `ref` answer as `issue_id`. To reverse: drop the
+  aliases; the widened type can stay.
+- **D55.** A question needs only its text.
+- **D56.** The holder's generation is optional where only the holder may
+  act. To reverse: require it again; the 428 still names it.
+- **D57.** In MCP answers the work context's own tag is `work_context_etag`.
+- **D58.** A wait with no cursor continues from the session's last answer.
+- **D59.** Work completed and left open is on the desk of whoever answers
+  for it.
+- **D60.** Delegating an issue nobody is assigned assigns it.
+- **D61.** A project's description, and the pages it links, are part of the
+  work context of each of its issues.
+
+## Delivery
+
+One pull request per group, merged when hosted CI is green and the local
+product gate passes on its head:
+
+1. this specification and the study, with E1, E2 and E3 (what a call takes);
+2. E4 and E5 (waiting, and the desk);
+3. E6, E7 and E8 (handing over, finishing, and the project's rules).
+
+Then the same study again, with fresh agents on the smaller models, as the
+acceptance test.
+
+## Scorecard
+
+| measure | baseline | target | now |
+|---|---|---|---|
+| refusals for the way a call names an issue | 12 | 0 | |
+| an unknown tool name is answered with one that works | no | yes | |
+| waits that re-read events already given | 41 of 68 | 5 or fewer | |
+| refusals while asking a one-line question | 2 | 0 | |
+| the wrong ETag passed to a claim | 1 | 0 | |
+| issues left for a check, named on the checker's first desk | 0 of 3 | every one | |
+| a completion that leaves the issue open says who checks | no | yes | |
+| an issue delegated with no assignee has someone who answers for it | no | yes | |
+| a seat on an issue that links no page finds the repository | asked | without asking | |
+| the seat's tool listing | 33,992 bytes | lower | |
+| a lean desk with nothing on it | 2,356 bytes | lower | |

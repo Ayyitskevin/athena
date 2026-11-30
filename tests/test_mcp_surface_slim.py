@@ -95,11 +95,13 @@ def test_the_retry_and_etag_guidance_is_server_instructions_not_63_appends():
     assert "idempotency_key" in instructions
     assert "if_match" in instructions
     assert "412" in instructions
-    # The fold: one issue ETag with two names, and the work-context packet's own
-    # tag is not it.
+    # The fold: one issue ETag under the two names the two reads give it. The
+    # work-context packet's own tag is no longer `_etag` (habit E3), so the
+    # instructions no longer have to warn against it.
     assert "issue_etag" in instructions
     assert "_etag" in instructions
-    assert "same value" in instructions
+    assert "one value" in instructions
+    assert "different tag" not in instructions
     descriptions = {
         tool.name: tool.description or "" for tool in asyncio.run(server.list_tools())
     }
@@ -109,10 +111,10 @@ def test_the_retry_and_etag_guidance_is_server_instructions_not_63_appends():
     # Once means once: the new text is not repeated on any tool either. Two
     # sentences that only the instructions carry must appear in no description.
     restated = sorted(
-        n for n, d in descriptions.items() if "two names" in d or "Retries:" in d
+        n for n, d in descriptions.items() if "one value" in d or "Retries:" in d
     )
     assert restated == []
-    assert "two names" in instructions and "Retries:" in instructions
+    assert "one value" in instructions and "Retries:" in instructions
 
 
 def test_every_write_tool_keeps_a_one_line_pointer_and_nothing_else():
@@ -608,6 +610,10 @@ def test_the_sweep_would_see_a_403_the_seven_refuse_the_same_seat(board):
 
 
 # --- 3. one argument name for an issue -----------------------------------------
+#
+# `issue_id` is that name, and it takes the number or the key (habit E1;
+# tests/test_habit.py holds the rest). `ref`, which these two reads listed
+# beside it, still answers and is no longer listed.
 
 
 def test_both_issue_reads_take_issue_id_as_well_as_ref(board):
@@ -616,7 +622,8 @@ def test_both_issue_reads_take_issue_id_as_well_as_ref(board):
     by_id = _call(server, "get_issue", issue_id=issue_id)
     by_ref = _call(server, "get_issue", ref=str(issue_id))
     by_key = _call(server, "get_issue", ref=board["issue"]["key"])
-    assert by_id == by_ref == by_key
+    by_key_as_id = _call(server, "get_issue", issue_id=board["issue"]["key"])
+    assert by_id == by_ref == by_key == by_key_as_id
     assert by_id["id"] == issue_id
     context_by_id = _call(server, "get_issue_work_context", issue_id=issue_id)
     context_by_ref = _call(server, "get_issue_work_context", ref=str(issue_id))
@@ -624,31 +631,35 @@ def test_both_issue_reads_take_issue_id_as_well_as_ref(board):
     assert context_by_ref["issue"]["id"] == issue_id
     # The fold the instructions state: one issue ETag under two names.
     assert context_by_id["issue_etag"] == by_id["_etag"]
-    assert context_by_id["_etag"] != by_id["_etag"]  # the packet's own tag is not it
+    # The packet's own tag is not it, and no longer shares its name: it is
+    # `work_context_etag`, on the explained packet only.
+    assert "_etag" not in context_by_id and "work_context_etag" not in context_by_id
+    explained = _call(server, "get_issue_work_context", issue_id=issue_id, explain=True)
+    assert explained["work_context_etag"] != by_id["_etag"]
 
 
-def test_an_issue_read_needs_exactly_one_of_ref_and_issue_id(board):
+def test_an_issue_read_needs_its_issue_named_once(board):
     server = board["session"](board["seat"])
     issue_id = board["issue"]["id"]
     for name in ("get_issue", "get_issue_work_context"):
-        with pytest.raises(ToolError, match="ref or issue_id"):
+        with pytest.raises(ToolError, match="issue_id is required, once"):
             asyncio.run(server.call_tool(name, {}))
-        with pytest.raises(ToolError, match="ref or issue_id"):
+        with pytest.raises(ToolError, match="issue_id is required, once"):
             asyncio.run(
                 server.call_tool(name, {"ref": str(issue_id), "issue_id": issue_id})
             )
 
 
-def test_the_issue_read_schemas_offer_both_names_and_require_neither():
+def test_the_issue_read_schemas_list_one_name_and_do_not_require_it():
     tools = _tools(None)
     expected = {
-        "get_issue": {"ref", "issue_id", "body_offset"},
-        "get_issue_work_context": {"ref", "issue_id", "brief", "explain"},
+        "get_issue": {"issue_id", "body_offset"},
+        "get_issue_work_context": {"issue_id", "brief", "explain"},
     }
     for name, properties in expected.items():
         schema = tools[name].inputSchema
         assert set(schema["properties"]) == properties, name
-        assert "ref" not in schema.get("required", []), name
+        assert "issue_id" not in schema.get("required", []), name
         assert "issue_id" in (tools[name].description or ""), name
 
 

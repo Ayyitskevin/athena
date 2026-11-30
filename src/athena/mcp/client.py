@@ -162,6 +162,8 @@ class AthenaClient:
         #: How many writes this session has had accepted. The session's own
         #: check-ins begin with the first (mcp/checkins.py).
         self.writes = 0
+        #: Issue keys this session has resolved to numbers (habit E1).
+        self._issue_numbers: dict[str, int] = {}
         if run_id is not None or parent_run_id is not None:
             self.set_run(run_id, parent_run_id=parent_run_id)
 
@@ -404,6 +406,24 @@ class AthenaClient:
 
     def get_issue(self, ref: str) -> Any:
         return self._result(self._client.get(f"/issues/{ref}"))
+
+    def issue_number(self, key: str) -> int:
+        """The number of the issue with this key (habit E1): read as this
+        token's actor, so an issue it may not see is missing, and remembered
+        for the session, since a key never moves to another issue."""
+        known = self._issue_numbers.get(key)
+        if known is None:
+            known = int(self.get_issue(key)["id"])
+            self._issue_numbers[key] = known
+        return known
+
+    def held_lease(self, issue_id: int) -> dict:
+        """The issue's lease as it stands, or {}: where a call that only the
+        holder may make left out the generation or the handoff token, this is
+        where they are read (habit E2). Who holds it is still the server's to
+        check."""
+        lease = self.get_issue_lease(issue_id)
+        return lease if isinstance(lease, dict) and lease.get("generation") else {}
 
     def get_issue_work_context(
         self, ref: str, *, brief: bool = False, lean: bool = False
@@ -708,7 +728,7 @@ class AthenaClient:
         self,
         issue_id: int,
         *,
-        generation: str,
+        generation: str | None,
         reason: str,
         attempted_work: str,
         evidence: list[str],
@@ -738,7 +758,7 @@ class AthenaClient:
         issue_id: int,
         handoff_token: str,
         *,
-        generation: str,
+        generation: str | None,
         resume_note: str | None = None,
         idempotency_key: str | None = None,
     ) -> Any:
@@ -757,7 +777,7 @@ class AthenaClient:
         self,
         issue_id: int,
         *,
-        generation: str,
+        generation: str | None,
         idempotency_key: str | None = None,
         results: list[dict] | None = None,
         unfinished: list[str] | None = None,

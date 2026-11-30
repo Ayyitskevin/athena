@@ -1500,7 +1500,7 @@ an issue in a private project it cannot access.
 Before acquiring a lease, fetch `GET /issues/{id}` and copy its
 response `ETag` header (exposed as `_etag` by the official client), or fetch Agent
 Work Context and copy its JSON `issue_etag`. Do not use the context packet's
-top-level `_etag`. Pass the root tag, including its quotes, as the only `If-Match`
+own tag (its `ETag` header; `work_context_etag` over MCP). Pass the root tag, including its quotes, as the only `If-Match`
 field value:
 
 ```bash

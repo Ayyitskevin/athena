@@ -234,6 +234,22 @@ def _nullable_as_type(schema):
     return merged
 
 
+def _an_issue_named_one_way(schema: dict) -> dict:
+    """The one difference in substance between a tool's argument model and its
+    listing (habit E1): `issue_id` is listed as a number or a key, and `ref`,
+    the same issue under the name two reads gave it, is not listed. The server
+    turns either into the number before the model sees the call."""
+    properties = dict(schema.get("properties", {}))
+    if "issue_id" not in properties:
+        return schema
+    kinds = properties["issue_id"]["type"]
+    kinds = [kinds] if isinstance(kinds, str) else list(kinds)
+    kinds.insert(kinds.index("integer") + 1, "string")
+    properties["issue_id"] = {**properties["issue_id"], "type": kinds}
+    properties.pop("ref", None)
+    return {**schema, "properties": properties}
+
+
 def test_the_listing_drops_only_titles_and_indentation():
     # WHY: AD3 cut the listing an agent reads before its first call. The cut
     # must not change what a client validates or what the server checks: each
@@ -249,7 +265,7 @@ def test_the_listing_drops_only_titles_and_indentation():
         registered = server._tool_manager.get_tool(name)  # noqa: SLF001
         model = registered.fn_metadata.arg_model.model_json_schema(by_alias=True)
         assert model.pop("additionalProperties") is False, name
-        assert tool.inputSchema == _without_titles(model), name
+        assert tool.inputSchema == _an_issue_named_one_way(_without_titles(model)), name
         assert tool.description == inspect.cleandoc(tool.description), name
     # A property named title survives (create_issue's title argument).
     assert "title" in listed["create_issue"].inputSchema["properties"]
