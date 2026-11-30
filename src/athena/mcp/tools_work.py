@@ -20,6 +20,7 @@ from athena.mcp.server import (
     ERASES,
     FULL_ONLY,
     KNOWLEDGE,
+    OPERATOR,
     READS,
     READ_ONLY,
     SEAT,
@@ -492,7 +493,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         """Add a comment to an issue, authored by the token's user."""
         return client.comment_on_issue(issue_id, body, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
     def archive_issue(
         issue_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -500,7 +501,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         row and its history are kept, and it can be restored. Returns the issue."""
         return client.archive_issue(issue_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
     def unarchive_issue(
         issue_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -508,7 +509,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         return client.unarchive_issue(issue_id, idempotency_key=idempotency_key)
 
     # These fields' previous values are in the trail.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
     def bulk_update_issues(
         ids: list[int],
         status: str | None = None,
@@ -728,7 +729,9 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         """Attach a label (id from list_labels) to an issue. Returns the issue."""
         return client.attach_label(issue_id, label_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    # Wherever attach_label is (operator specification O1.2): a profile that can
+    # label an issue can unlabel it.
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=KNOWLEDGE, hints=SETS)
     def detach_label(
         issue_id: int, label_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -751,7 +754,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         has_agent_account."""
         return listing(client.list_fleet_seats()["items"])
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
     def list_users() -> ListResult:
         """List users (id, name, role) — useful for resolving an assignee."""
         return listing(client.list_users())

@@ -69,6 +69,7 @@ SIZE_MEASURES = (
     "listing_bytes_seat",
     "listing_bytes_seat_knowledge",
     "listing_bytes_conductor",
+    "listing_bytes_operator",
     "instructions_bytes",
     "desk_full_bytes",
     "work_context_full_bytes",
@@ -166,7 +167,24 @@ def day(tmp_path, clock):
             headers={},
             profile="conductor",
         )
-        yield Day(app, seeded, operator, {"seat": sol, "conductor": nova})
+        # The operator's own session (operator O1.1): its admin token on the
+        # operator profile. Nobody plays it in the day; its listing is held.
+        kevin = {
+            "user": {"id": seeded["ids"]["operator"]},
+            "mcp_config": {
+                "mcpServers": {
+                    "athena": {
+                        "env": {
+                            "ATHENA_TOKEN": admin_token,
+                            mcp_server.PROFILE_ENV: "operator",
+                        }
+                    }
+                }
+            },
+        }
+        yield Day(
+            app, seeded, operator, {"seat": sol, "conductor": nova, "operator": kevin}
+        )
 
 
 class DayAgent(McpAgent):
@@ -497,6 +515,9 @@ def measure(day: Day, agents: dict[str, DayAgent]) -> dict[str, Any]:
 def test_an_agents_day_costs_no_more_than_its_ceilings(day):
     agents = play(day, the_day)
     day.sizes["listing_bytes_seat"] = run_agents(seat_listing_size(day))
+    day.sizes["listing_bytes_operator"] = run_agents(
+        listing_size(day, "operator", "operator")
+    )
 
     refused = [
         (refusal.tool, refusal.answer.get("code"))

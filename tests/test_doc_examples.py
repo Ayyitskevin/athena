@@ -604,6 +604,7 @@ def _read(doc: str) -> str:
 SEAT = mcp_server.PROFILES["seat"] or frozenset()
 KNOWLEDGE = mcp_server.PROFILES["seat+knowledge"] or frozenset()
 CONDUCTOR = mcp_server.PROFILES["conductor"] or frozenset()
+OPERATOR = mcp_server.PROFILES["operator"] or frozenset()
 
 # (document, pattern with one number group, the value in the code). Every pattern
 # must match at least once and every match must equal the code's value.
@@ -611,6 +612,7 @@ STATED_NUMBERS: list[tuple[str, str, int]] = [
     ("AGENT_BOOT.md", r"(\d+) tools for a\s+normal seat", len(SEAT)),
     ("AGENT_BOOT.md", r"seat, (\d+) with knowledge", len(KNOWLEDGE)),
     ("AGENT_BOOT.md", r"or (\d+) for a\s+conductor", len(CONDUCTOR)),
+    ("AGENT_BOOT.md", r"`operator` \((\d+) tools\)", len(OPERATOR)),
     ("RUNTIME_RECIPE.md", r"\((\d+) tools for\s+this token class", len(KNOWLEDGE)),
     ("RUNTIME_RECIPE.md", r"`seat` otherwise \((\d+)\s+tools", len(SEAT)),
     ("RUNTIME_RECIPE.md", r"the\s+(\d+)-tool `conductor` profile", len(CONDUCTOR)),
@@ -712,3 +714,4 @@ def test_the_profile_table_lists_each_profile_exactly():
     assert seat_row | set(extra.groups()) == SEAT
     assert _row(text, "seat+knowledge") == KNOWLEDGE - SEAT
     assert _row(text, "conductor") == CONDUCTOR - SEAT
+    assert _row(text, "operator") == OPERATOR - CONDUCTOR

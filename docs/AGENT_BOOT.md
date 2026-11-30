@@ -116,16 +116,20 @@ names a smaller set:
 
 | Value | Tools | For |
 |---|---|---|
-| `full` (the default; unset or empty means the same) | everything the token can use | operators, embedding callers, anything that is not a seat |
+| `full` | everything the token can use | embedding callers, and an operator who names it |
 | `seat` | the core loop: `my_desk`, `advance_desk_cursor`, `list_my_delegated_work`, `search_work`, `get_issue`, `get_issue_work_context`, `list_issue_comments`, `get_issue_comment`, `get_issue_lease`, `claim_issue`, `yield_claim`, `resume_claim_handoff`, `complete_claim`, `decline_delegation`, `update_issue`, `comment_on_issue`, `create_issue`, `heartbeat_agent_run`, `current_run`, `begin_run`, `list_notifications`, `mark_notification_read`, `list_run_controls`, `acknowledge_run_control`, `complete_run_control`, `decline_run_control`, `get_idempotency_key` | a seat working issues |
-| `seat+knowledge` | the above plus `search`, `get_page`, `list_pages`, `create_page`, `update_page`, `record_run_learning`, `get_issue_runbook`, `list_projects`, `attach_label`, `list_labels`, `link_issues`, `unlink_issues`, `open_my_notebook`, `list_spaces` | a seat that also reads and writes pages |
+| `seat+knowledge` | the above plus `search`, `get_page`, `list_pages`, `create_page`, `update_page`, `record_run_learning`, `get_issue_runbook`, `list_projects`, `attach_label`, `detach_label`, `list_labels`, `link_issues`, `unlink_issues`, `open_my_notebook`, `list_spaces` | a seat that also reads and writes pages |
 | `conductor` | `seat` plus `get_attention_ranking`, `get_project_floor`, `get_project_brief`, `get_project_review_queue`, `get_issue_history`, `get_issue_prior_text`, `assign_issue`, `assign_issue_to_seat`, `delegate_issue`, `list_eligible_accounts`, `request_candidate_review`, `set_issue_parent`, `list_subtasks`, `link_issues`, `unlink_issues`, `list_projects`, `list_fleet_seats` | a member agent coordinating role accounts; see [CONDUCTOR_RECIPE.md](CONDUCTOR_RECIPE.md) |
+| `operator` | `conductor` plus `list_approvals`, `decide_approval`, `set_approval_policy`, `create_run_control`, `get_run_control`, `pause_agent`, `resume_agent`, `revoke_agent_tokens`, `onboard_agent`, `offboard_agent`, `set_agent_budget`, `get_agent_budget`, `clear_agent_budget`, `list_users`, `get_fleet_active_work`, `get_agent_run_health`, `agent_answerability`, `get_fleet_metrics`, `list_security_events`, `list_run_events`, `get_run_replay`, `get_run_lineage`, `undo_action`, `list_indeterminate_keys`, `resolve_idempotency_key`, `bulk_update_issues`, `archive_issue`, `unarchive_issue`, `start_playbook`, `dispatch_to_icarus`, `list_dispatches` | the operator's own session, or a scheduled agent supervising the fleet, with an admin token; agent onboarding never prints it |
 
 Every config Athena prints names a profile: the one onboarding was asked for in
 `profile` (`seat`, `seat+knowledge` or `conductor`; `POST /users/onboard_agent`,
 the `onboard_agent` tool or the cockpit's onboarding form), else the widest seat
 profile the scopes suggest: `seat+knowledge` when the token carries `docs:write`
-(or `admin`), `seat` otherwise. Only a hand-written config falls back to `full`.
+(or `admin`), `seat` otherwise. A hand-written config that names no profile
+gets the same from its token, except that an admin token gets `operator`; it
+gets `full` only by naming it, or when Athena could not be asked for the
+token's scopes at startup.
 Only an explicitly requested `profile` is checked against the scopes: one whose
 tools they cannot all use is refused (422 `validation_error` naming the missing
 scope), so a `conductor` config is never printed for a token without
@@ -135,11 +139,13 @@ A profile intersects the scope filter: it can hide a tool the token could use,
 never show one it could not, and the REST layer stays the boundary either way.
 No seat profile carries `mark_notifications_read`: bulk acknowledgement is never
 a seat's move. An unknown value stops the server with a message naming the
-four profiles; it never falls back to `full` by accident. A seat that needs a hidden
+five profiles; it never falls back to `full` by accident. A seat that needs a hidden
 tool for one task starts that session with `ATHENA_MCP_PROFILE=full`. The seat
 profile also includes `claim_next_ready` and `wait_for_events`: 29 tools for a
-normal seat, 43 with knowledge, or 46 for a conductor, before any narrower token
-scope removes more. The conductor profile adds no admin tools or permission.
+normal seat, 44 with knowledge, or 46 for a conductor, before any narrower token
+scope removes more. The conductor profile adds no admin tools or permission;
+`operator` (77 tools) is the conductor's set plus an operator's own levers, for
+an admin token.
 `get_project_brief(project_id=..., limit=5)` provides a bounded project snapshot;
 it does not replace desk boot or full issue work context for claims and recovery.
 `claim_next_ready(project_id=..., idempotency_key=...)` uses one atomic server

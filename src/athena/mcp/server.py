@@ -415,9 +415,13 @@ FULL_ONLY = "full"
 SEAT = "seat"
 KNOWLEDGE = "seat+knowledge"
 CONDUCTOR = "conductor"
+# The operator's own session, or a scheduled agent supervising the fleet with
+# an admin token (operator specification O1.1): the conductor's set and the
+# levers an operator drives a fleet with. Agent onboarding never prints it.
+OPERATOR = "operator"
 # Each narrower profile and the profile it is built on, in PROFILES order.
 PROFILE_BASES: Mapping[str, str | None] = MappingProxyType(
-    {SEAT: None, KNOWLEDGE: SEAT, CONDUCTOR: SEAT}
+    {SEAT: None, KNOWLEDGE: SEAT, CONDUCTOR: SEAT, OPERATOR: CONDUCTOR}
 )
 
 # Response budgets: every tool in the `seat`, `seat+knowledge` and `conductor`
@@ -461,8 +465,9 @@ class ToolDeclaration(NamedTuple):
     @property
     def response_budget(self) -> int | None:
         """Characters an answer may take, or None when no budgeted profile
-        carries the tool (the full surface answers as the REST route does)."""
-        if self.profiles == (FULL_ONLY,):
+        carries the tool (the full surface answers as the REST route does, and so
+        do the tools only `operator` adds)."""
+        if set(self.profiles) <= {FULL_ONLY, OPERATOR}:
             return None
         return self.budget if self.budget is not None else DEFAULT_RESPONSE_BUDGET
 
@@ -997,7 +1002,8 @@ def _tool_visible(required: str, scopes: frozenset[str] | None) -> bool:
 def profile_from_env(
     environ: Mapping[str, str] = os.environ,
 ) -> frozenset[str] | None:
-    """The profile the environment names, or None (``full``) when unset or empty.
+    """The profile the environment names, or None (``full``) when it names
+    ``full`` or nothing; :func:`unset_profile` decides what nothing means.
 
     An unknown name is refused, never widened: a typo must not hand a seat the
     full surface by accident."""
@@ -1750,6 +1756,20 @@ def _advertise_no_prompts(mcp: FastMCP) -> None:
     handlers.pop(GetPromptRequest, None)
 
 
+def unset_profile(scopes: frozenset[str] | None) -> str:
+    """The profile a session gets when ATHENA_MCP_PROFILE is unset (operator
+    specification O1.3): what onboarding would print for the token, so ``full``
+    is only had by naming it, or when the scopes could not be read: the probe
+    fails open (``probe_scopes``), and an unreachable Athena must not change
+    which tools exist. Otherwise an admin token gets ``operator``, a token with
+    ``docs:write`` ``seat+knowledge``, and any other ``seat``."""
+    if scopes is None:
+        return FULL_ONLY
+    if tokens.ADMIN_SCOPE in scopes:
+        return OPERATOR
+    return mcp_config.seat_profile_for(scopes)
+
+
 def main() -> None:
     """Entry point for the `athena-mcp` script. Reads ATHENA_BASE_URL and
     ATHENA_TOKEN from the environment and serves over stdio.
@@ -1792,6 +1812,9 @@ def main() -> None:
         raise SystemExit(1) from None
     # The session reports its own liveness from here on (Q8.1): a daemon
     # thread, so it ends with the process, which is the point.
+    if not os.environ.get(PROFILE_ENV, "").strip():
+        unset = unset_profile(scopes)
+        profile = None if unset == FULL_ONLY else _profile(unset)
     session = checkins.SessionCheckins(client, interval=checkin_seconds)
     session.start()
     try:
