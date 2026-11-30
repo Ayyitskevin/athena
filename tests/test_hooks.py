@@ -305,3 +305,66 @@ def test_the_entry_point_runs_a_hook_and_never_starts_a_server(monkeypatch, caps
         mcp_server.main()
     assert ended.value.code == 0
     assert capsys.readouterr().out == ""
+
+
+def test_a_pipe_nobody_closes_never_hangs_a_hook(monkeypatch):
+    """WHY: run by hand from a shell whose standard input is an open pipe, the
+    first build of the hooks waited forever for the host's JSON."""
+    import os
+    import time
+
+    monkeypatch.setattr(hooks, "STDIN_SECONDS", 0.2)
+    reader, writer = os.pipe()
+    try:
+        with os.fdopen(reader, "r") as stdin:
+            started = time.monotonic()
+            assert hooks._payload(stdin) == {}
+            assert time.monotonic() - started < 2
+    finally:
+        os.close(writer)
+
+    reader, writer = os.pipe()
+    os.write(writer, b'{"stop_hook_active": true}')
+    os.close(writer)
+    with os.fdopen(reader, "r") as stdin:
+        assert hooks._payload(stdin) == {"stop_hook_active": True}
+
+
+def test_a_stream_select_refuses_is_read_as_the_host_closed_it(monkeypatch):
+    import os
+
+    def refuses(*args):
+        raise OSError("select takes no pipes here")
+
+    monkeypatch.setattr(hooks.select, "select", refuses)
+    reader, writer = os.pipe()
+    os.write(writer, b'{"stop_hook_active": false}')
+    os.close(writer)
+    with os.fdopen(reader, "r") as stdin:
+        assert hooks._payload(stdin) == {"stop_hook_active": False}
+
+
+def test_the_session_start_hook_never_reads_standard_input(tmp_path):
+    class Untouchable(io.StringIO):
+        def isatty(self) -> bool:
+            return False
+
+        def read(self, *args):
+            raise AssertionError("session-start must not read stdin")
+
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        sol, _ = _world(client)
+        out, err = io.StringIO(), io.StringIO()
+        code = hooks.run(
+            ["session-start"],
+            stdin=Untouchable(),
+            stdout=out,
+            stderr=err,
+            environ={"ATHENA_TOKEN": sol["token"]["token"]},
+            home=Path("/nonexistent"),
+            client_for=lambda base_url, key: AthenaClient(
+                client=TestClient(app, headers=bearer(key))
+            ),
+        )
+        assert code == 0 and out.getvalue().startswith("Athena (read at")

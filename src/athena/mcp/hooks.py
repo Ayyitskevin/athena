@@ -29,6 +29,8 @@ from collections.abc import Callable, Mapping, Sequence
 import json
 import os
 from pathlib import Path
+import select
+import time
 from typing import Any, TextIO
 
 from athena.mcp.client import AthenaClient
@@ -45,6 +47,10 @@ CONTEXT_LIMIT = 1_500
 MOVES_SHOWN = 3
 #: A hook waits this long for Athena, well inside the host's own timeout.
 READ_TIMEOUT_SECONDS = 5.0
+#: How long the stop hook waits for the host's JSON on standard input. Claude
+#: Code writes it and closes the pipe at once; a pipe nobody closes (a shell
+#: that runs the hook by hand) must not hang it.
+STDIN_SECONDS = 2.0
 
 
 class NoConnection(Exception):
@@ -73,7 +79,9 @@ def run(
     name, options = argv[0], _options(argv[1:], stderr)
     if options is None:
         return 1
-    payload = _payload(stdin)
+    # Only the stop hook needs the host's JSON; the session-start hook never
+    # reads standard input, so an open pipe cannot hold a session's start.
+    payload = _payload(stdin) if name == "stop" else {}
     if name == "stop" and payload.get("stop_hook_active"):
         # Told once already this stop (D73): no read, no second block.
         return 0
@@ -262,15 +270,40 @@ def _options(argv: Sequence[str], stderr: TextIO) -> dict[str, str] | None:
 
 
 def _payload(stdin: TextIO) -> dict:
-    """The host's JSON on standard input, or {} when there is none or it is
-    not JSON: the hooks need nothing from it but ``stop_hook_active``."""
+    """The host's JSON on standard input, or {} when there is none, it is not
+    JSON, or it does not end within ``STDIN_SECONDS``: the stop hook needs
+    nothing from it but ``stop_hook_active``."""
     try:
         if stdin.isatty():
             return {}
-        data = json.loads(stdin.read() or "{}")
+        data = json.loads(_read(stdin, STDIN_SECONDS) or "{}")
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _read(stdin: TextIO, seconds: float) -> str:
+    """All of ``stdin`` up to its end or the deadline. A stream with no file
+    descriptor (in memory) is read whole, and so is one ``select`` refuses
+    (Windows takes no pipes there): the host closes its pipe after writing."""
+    try:
+        fd = stdin.fileno()
+    except (OSError, ValueError):
+        return stdin.read()
+    deadline = time.monotonic() + seconds
+    chunks: list[bytes] = []
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            ready, _, _ = select.select([fd], [], [], remaining)
+            if not ready:
+                break
+            chunk = os.read(fd, 65_536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError:
+        return stdin.read()
+    return b"".join(chunks).decode("utf-8", "replace")
 
 
 def _said(exc: BaseException) -> str:
