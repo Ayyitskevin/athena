@@ -5,7 +5,7 @@ Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
 Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
-(#517); O3.2 and O3.3 (#518).**
+(#517); O3.2 and O3.3 (#518); O4 (#519).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -273,8 +273,56 @@ operator, run controls unanswered, leases lapsed, each sent once, as plain
 text with a link, to an ntfy topic or a Slack-compatible incoming-webhook URL
 the operator configures. The signals are `fleet_attention`'s.
 
+- **What is pushed.** Four rows of the ranked attention queue, read as the
+  operator (the lowest-numbered live administrator): `pending_approval`
+  (an approval waits), `awaiting_input` (an agent asked the operator a
+  question), `run_control_unread` (a steer or stop expired before the agent
+  read it) and `claim_needs_attention` when its reasons include
+  `lease_expired` (a claim lapsed). A missed check-in alone is not pushed: it
+  is not a decision, and on a busy fleet it is most of the queue.
+- **Each once.** A row is sent once per (signal, source, freshness): an
+  approval asked again, or a question asked again, is a new row and is sent
+  again. What was sent is kept in `operator_pushes` (migration 0098). A send
+  that fails is not kept, so the next pass tries it again; the failure is
+  logged once per pass, without the URL.
+- **Never a flood.** A pass with more than five new rows sends one message
+  that counts them by kind and links the dashboard's attention card, and keeps
+  every row as sent. So configuring the push on a fleet with a backlog sends
+  one message, not two hundred.
+- **The message.** A title ("Athena: approval waiting") and one line: the
+  row's own reason, then a link made from `ATHENA_PUBLIC_BASE_URL` and the
+  row's cockpit path (the path alone when the base is unset).
+  `ATHENA_NOTIFY_FORMAT=ntfy` (the default) posts the line as the body with
+  `Title`, `Click` and `Tags: athena` headers; `slack` posts
+  `{"text": "<title>: <line> <link>"}`, which Slack, Mattermost, Discord's
+  `/slack` endpoint and most chat relays take.
+- **The wire.** The webhook subsystem's poster: the host is resolved and
+  checked once and the connection pinned to that address, redirects are
+  refused, and a private address needs `ATHENA_EGRESS_PRIVATE_HOSTS`, as a
+  webhook receiver does. The push is not part of the parked webhook
+  subsystem: it posts to one URL the operator set, never to a subscription.
+- **The loop.** A third background loop, `operator push`, runs while
+  `ATHENA_NOTIFY_URL` is set, every `ATHENA_NOTIFY_INTERVAL` seconds (60), in
+  the one process that holds the loops' lock (H13).
+
 **O4.2 `/metrics`** in the OpenMetrics format, with the same counts, for an
 operator whose alerting lives in Prometheus and Grafana.
+
+- `GET /metrics` answers `application/openmetrics-text; version=1.0.0`: the
+  attention card's counts as the gauge `athena_attention{signal="..."}`, their
+  sum as `athena_needs_you` (the cockpit's figure), the parked subsystems as
+  `athena_parked{subsystem="..."}` (1 parked, 0 served), and
+  `athena_build_info{version="..."} 1`; then `# EOF`.
+- A scraper presents `Authorization: Bearer <ATHENA_METRICS_TOKEN>`, a secret
+  that reads this route and nothing else (D80); an administrator's token also
+  reads it. Anyone else is answered 401, or 403 for a token that is not an
+  administrator's.
+- The route reads what the attention card reads; it writes nothing and opens
+  no lock.
+
+*Done when* an approval an agent asks for reaches the configured topic once
+within one interval, a burst of a hundred reaches it as one message, and
+Prometheus scrapes `/metrics` with the metrics token.
 
 ### O5. Trace context, rebuilt
 
@@ -349,6 +397,12 @@ commits. Today "done" is only what the agent reports.
   is decided as before, and the log keeps the header only when it is a tool
   name (lowercase, digits and underscores, at most 64), so it cannot break or
   carry text into the line.
+- **D79.** The push reads the queue as the operator (the lowest-numbered live
+  administrator) and keys each row by signal, source and freshness. A backlog
+  is one counted message. To make it louder: push the `medium` rows too.
+- **D80.** `/metrics` takes a scrape secret that authorizes that route alone,
+  so a monitoring system never holds an administrator's token; an
+  administrator's own token also reads it.
 
 ## Delivery
 

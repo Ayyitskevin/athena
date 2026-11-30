@@ -175,6 +175,26 @@ def test_malformed_bootstrap_token_is_rejected_without_echoing_it(value):
     assert value not in result.stderr
 
 
+@pytest.mark.parametrize("value", ["x" * 31, "x" * 256, "é" * 32])
+def test_malformed_metrics_token_is_rejected_without_echoing_it(value):
+    # O4.2: the scrape secret is held to the bootstrap token's shape.
+    result = _import_config({"ATHENA_METRICS_TOKEN": value})
+    assert result.returncode != 0
+    assert "ATHENA_METRICS_TOKEN must be 32-255 visible ASCII characters" in (
+        result.stderr
+    )
+    assert value not in result.stderr
+    assert _import_config({"ATHENA_METRICS_TOKEN": "x" * 32}).returncode == 0
+
+
+def test_an_unknown_notify_format_is_rejected():
+    # O4.1: a typo must not post a body the topic cannot read.
+    result = _import_config({"ATHENA_NOTIFY_FORMAT": "teams"})
+    assert result.returncode != 0
+    assert "ATHENA_NOTIFY_FORMAT must be one of ntfy, slack" in result.stderr
+    assert _import_config({"ATHENA_NOTIFY_FORMAT": "Slack"}).returncode == 0
+
+
 def test_partial_oidc_configuration_is_rejected_without_echoing_values():
     issuer = "https://private-idp.example.invalid"
     result = _import_config({"ATHENA_OIDC_ISSUER": issuer})

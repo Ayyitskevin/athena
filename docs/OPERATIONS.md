@@ -126,6 +126,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_UNPARK` | *(empty)* | no | Parked subsystems to serve again, comma-separated (automation, webhooks, graph, saved_filters, sprints), or all. A parked subsystem's routes answer 410, its MCP tools are hidden and its loop does not run. |
 | `ATHENA_ATTACH_DIR` | `attachments` | no | Directory for uploaded attachment blobs. Use an absolute path owned by the service user; keep it outside any web-served directory (files are reachable only through the target-visibility-gated download route). |
 | `ATHENA_ATTACH_MAX_BYTES` | `10485760` | no | Per-attachment size cap (bounded by `ATHENA_MAX_REQUEST_BODY_BYTES`). |
+| `ATHENA_METRICS_TOKEN` | *(empty)* | yes | A bearer secret that reads GET /metrics and nothing else, for a Prometheus scraper; 32-255 visible ASCII characters. Empty leaves the route to administrators' tokens. |
 <!-- END GENERATED settings:server -->
 
 Typed configuration fails closed at import/startup. Boolean settings accept only
@@ -225,6 +226,9 @@ radio needs its CLI, key file and relay URL:
 | `ATHENA_BUZZ_KEY_FILE` | *(empty)* | no | Path of the signing key file the Buzz CLI uses. Athena stores no Buzz secret; it passes this path, never the key. |
 | `ATHENA_BUZZ_RELAY_URL` | *(empty)* | no | Buzz relay URL the radio posts to. |
 | `ATHENA_BUZZ_ASSIGN_CHANNEL` | `3fc2b270-cd0b-4a6b-afcd-f10471caffb2` | no | Buzz channel that assignment directives go to; override it if the channel is recreated. |
+| `ATHENA_NOTIFY_URL` | *(empty)* | yes | Where Athena pushes what blocks agents to the operator (operator specification O4.1): an ntfy topic URL, or a Slack-compatible incoming-webhook URL with ATHENA_NOTIFY_FORMAT=slack. Empty pushes nothing. A private address also needs ATHENA_EGRESS_PRIVATE_HOSTS. |
+| `ATHENA_NOTIFY_FORMAT` | `ntfy` | no | How the push is posted: ntfy (the line as the body, with Title and Click headers) or slack (a JSON text field, which Slack, Mattermost and Discord's /slack endpoint take). |
+| `ATHENA_NOTIFY_INTERVAL` | `60` | no | Seconds between passes of the operator push. |
 | `ATHENA_PUBLIC_BASE_URL` | *(empty)* | no | Base URL Athena writes into links it sends out (Buzz messages, fleet assignment); empty sends the issue key without a link. |
 <!-- END GENERATED settings:integrations -->
 
@@ -350,13 +354,55 @@ cockpit stops linking to it. Code and tables stay.
 read it when they start, so restart the server for a loop and start a new
 agent session for its tools. An unknown name is ignored, so a typo parks.
 
-## Background Loops (Webhooks and Automation)
+## What needs you: a push, and /metrics
 
-Athena runs two in-process background loops: webhook delivery (pushes new
-events to registered webhooks) and the automation rules engine (drains new
+Four things stop an agent until a person acts: an approval it waits for, a
+question it asked you, a run control that expired before it was read, and a
+claim that lapsed. Athena can push each to you once, and serve the attention
+card's counts to Prometheus.
+
+**The push.** Set `ATHENA_NOTIFY_URL` to an ntfy topic
+(`https://ntfy.sh/<a-topic-only-you-know>` or your own server's) and Athena
+posts each one as a line with a link, every `ATHENA_NOTIFY_INTERVAL` seconds
+(60). For Slack, Mattermost, Discord's `/slack` endpoint or another
+Slack-compatible incoming webhook, also set `ATHENA_NOTIFY_FORMAT=slack`. Set
+`ATHENA_PUBLIC_BASE_URL` so the link opens your cockpit; without it the line
+names the path. A request asked again is pushed again; the same one is not. A
+pass with more than five new ones sends one message that counts them, so
+turning the push on over a backlog sends one message. A failed send is logged
+(without the URL) and tried on the next pass. The post uses the webhook
+poster's protections: the address is pinned, redirects are refused, and a
+private address needs `ATHENA_EGRESS_PRIVATE_HOSTS` (a self-hosted ntfy on
+your tailnet, for example). It runs as a background loop, below.
+
+**The scrape.** `GET /metrics` answers in the OpenMetrics format:
+`athena_attention{signal="..."}` per attention signal, `athena_needs_you`
+(their sum, the cockpit's figure), `athena_parked{subsystem="..."}` (1 parked,
+0 served) and `athena_build_info{version="..."}`. Give Prometheus
+`ATHENA_METRICS_TOKEN` (generate it as you would the bootstrap token): it reads
+this route and nothing else.
+
+```yaml
+scrape_configs:
+  - job_name: athena
+    authorization:
+      credentials_file: /etc/prometheus/athena-metrics-token
+    static_configs:
+      - targets: ["athena.tailnet.example:8000"]
+```
+
+An administrator's token reads it too; anyone else is refused 401 or 403. An
+alert on `athena_needs_you > 0` for ten minutes is the push's backstop.
+
+## Background Loops (Webhooks, Automation and the Push)
+
+Athena runs up to three in-process background loops: webhook delivery (pushes
+new events to registered webhooks), the automation rules engine (drains new
 activity events, claims bounded UTC schedule slots, and fires matching rules'
-actions). Both default on, and neither runs while its subsystem is parked
-(see [Parked subsystems](#parked-subsystems)). Scheduled-rule configuration and recovery semantics are
+actions), and the operator push (above). Webhook delivery and automation
+default on, and neither runs while its subsystem is parked (see
+[Parked subsystems](#parked-subsystems)); the push runs while
+`ATHENA_NOTIFY_URL` is set. Scheduled-rule configuration and recovery semantics are
 documented in [AUTOMATION_SCHEDULES.md](AUTOMATION_SCHEDULES.md).
 
 Each loop runs in exactly one process per deployment, and Athena holds itself

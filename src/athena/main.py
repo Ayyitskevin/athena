@@ -39,6 +39,8 @@ from athena.aegis import api as aegis_api
 from athena.aegis import budget_exhaustion_commands
 from athena.aegis import automation as aegis_automation
 from athena.aegis import fleet_attention_api as aegis_fleet_attention_api
+from athena.aegis import metrics_api as aegis_metrics_api
+from athena.aegis import operator_push as aegis_operator_push
 from athena.aegis import notification_priority_api as aegis_notification_priority_api
 from athena.aegis import notification_state_api as aegis_notification_state_api
 from athena.aegis import automation_api as aegis_automation_api
@@ -514,6 +516,7 @@ def _site_router() -> APIRouter:
     site.include_router(aegis_filters_api.router)
     site.include_router(aegis_fleet_work_api.router)
     site.include_router(aegis_fleet_attention_api.router)
+    site.include_router(aegis_metrics_api.router)
     site.include_router(aegis_notification_priority_api.router)
     site.include_router(aegis_notification_state_api.router)
     site.include_router(aegis_sprints_api.router)
@@ -660,6 +663,11 @@ def create_app(
                     aegis_automation.process_loop
                     if config.AUTOMATION_ENABLED and not parked.is_parked("automation")
                     else None
+                ),
+                # What blocks agents, pushed to the operator (O4.1), while a
+                # topic is configured.
+                "operator push": (
+                    aegis_operator_push.push_loop if config.NOTIFY_URL else None
                 ),
             },
         )

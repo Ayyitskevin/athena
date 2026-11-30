@@ -91,7 +91,8 @@ def test_the_process_that_holds_the_lock_runs_the_loops_and_says_so(
 
     assert all(probe.stopped.is_set() for probe in probes)
     assert _lines(caplog) == [
-        "background loops: webhook delivery started, automation started"
+        "background loops: webhook delivery started, automation started, "
+        "operator push disabled"
     ]
 
 
@@ -182,7 +183,8 @@ def test_only_an_enabled_loop_runs_and_the_line_names_both(
         assert not _ran(rules)
 
     assert _lines(caplog) == [
-        "background loops: webhook delivery started, automation disabled"
+        "background loops: webhook delivery started, automation disabled, "
+        "operator push disabled"
     ]
 
 
@@ -201,7 +203,10 @@ def test_with_both_loops_off_no_lock_is_taken(tmp_path, monkeypatch, caplog):
     assert not Path(f"{database}.loops.lock").exists()
     assert (
         _lines(caplog)
-        == ["background loops: webhook delivery disabled, automation disabled"] * 2
+        == [
+            "background loops: webhook delivery disabled, automation disabled, operator push disabled"
+        ]
+        * 2
     )
 
 
