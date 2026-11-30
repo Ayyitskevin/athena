@@ -36,9 +36,9 @@ from athena.web.issue_html import (
 
 router = APIRouter()
 
-#: Where a posted comment lands when its form names where it came from. Any
-#: other value, or none, lands on the issue.
-_RETURN_TO = {"questions": "/admin/agents?answered=1#questions"}
+#: Where a posted comment lands when its form names the questions panel
+#: (``return_to=questions``). Any other value, or none, lands on the issue.
+QUESTIONS_LANDING = "/admin/agents?answered=1#questions"
 
 
 @router.post("/aegis/issues/{issue_id}/comments", dependencies=[Depends(verify_csrf)])
@@ -78,7 +78,13 @@ def add_issue_comment(
 
     # The command owns the insert AND its atomic 'commented' event (auto-watch + mentions).
     comment_commands.create_comment(conn, actor=user, issue_id=issue_id, body=body)
-    landing = _RETURN_TO.get(return_to, f"/aegis/issues/{issue_id}")
+    # A comparison with a fixed word, not a lookup keyed by the form's value,
+    # so the scanner (CodeQL py/url-redirection) can see that no form text
+    # reaches the redirect, as a reader can.
+    if return_to == "questions":
+        landing = QUESTIONS_LANDING
+    else:
+        landing = f"/aegis/issues/{issue_id}"
     return RedirectResponse(landing, status_code=303)
 
 
