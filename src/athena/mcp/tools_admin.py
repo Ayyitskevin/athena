@@ -478,7 +478,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         instead), a destroyed row is a trapdoor. Refused too when the event was
         already undone, was imported from another system, or when its effect is no
         longer in force (someone already changed it back). Find event ids with
-        `wait_for_events(wait=0, ...)`."""
+        `wait_for_events`."""
         return client.undo_action(event_id, idempotency_key=idempotency_key)
 
     @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
