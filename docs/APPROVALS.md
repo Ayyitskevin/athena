@@ -203,13 +203,13 @@ GET    /users/me                         # carries your own "approval_required"
 ```
 
 MCP: `list_approvals`, `decide_approval`, `set_approval_policy`, and the
-`approval_required` field in `whoami`. `decide_approval` succeeds only with a
+`approval_required` field the desk's identity carries (and `GET /users/me`). `decide_approval` succeeds only with a
 human administrator's token; an agent account's call is refused with a 403. The browser cockpit shows a **Waiting on
 you** queue with Approve, Send back and Reject on **Admin → Agents**, alongside
 per-agent gate toggles.
 
 As with `scopes` and `budget`, an agent is expected to learn its gates by
-**asking** (`whoami`), not by being refused.
+**asking** (`my_desk`), not by being refused.
 
 ## Limitations
 

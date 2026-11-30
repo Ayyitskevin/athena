@@ -94,11 +94,10 @@ def test_fork_contract_values_fed_to_set_run_continue_the_fork(tmp_path):
             e for e in _events(db_file, "created") if e["target_id"] == anchor["id"]
         ][0]
 
-        contract = ath.get_run_fork_contract(
-            "parent-run",
-            fork_from_event_id=anchor_event["id"],
-            fork_run_id="child-run",
-        )
+        contract = tc.get(
+            "/activity/runs/parent-run/fork",
+            params={"from_event_id": anchor_event["id"], "fork_run_id": "child-run"},
+        ).json()
         ath.set_run(
             contract["fork_run_id"],
             parent_run_id=contract["parent_run_id"],
@@ -138,7 +137,7 @@ def test_reads_are_also_stamped_but_recorded_nowhere(tmp_path):
     # reads is harmless — and it means an agent's whole session shares one run.
     tc, ath, db_file = _harness(tmp_path, run_id="mcp-session")
     try:
-        ath.list_issues()["issues"]
+        ath.search_work("sort:id-asc")["issues"]
         assert _events(db_file, "created") == []  # reads created no events
     finally:
         tc.__exit__(None, None, None)

@@ -829,6 +829,7 @@ def test_mcp_side_codes_have_no_http_status_and_never_collide():
     assert set(refusal_codes.MCP_REFUSAL_CODES) == {
         "invalid_arguments",
         "unknown_tool",
+        "retired",
         "coordination_root_unconfirmed",
         "athena_unreachable",
         "athena_no_response",

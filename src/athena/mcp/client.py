@@ -11,6 +11,7 @@ httpx and a pure wire normalizer (not the MCP SDK), so it can be unit-tested in 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import quote
 import re
@@ -95,6 +96,21 @@ class AthenaError(RuntimeError):
         return payload
 
 
+#: The MCP tool a request is made for (operator specification O3.3).
+#: athena-mcp sets it around each tool call, and every request made meanwhile
+#: names the tool in ``TOOL_HEADER``, which Athena's request log records: the
+#: log then reads which tools a session called, where routes cannot say (two
+#: tools can share a route, and every session reads /users/me at startup).
+CALLING_TOOL: ContextVar[str | None] = ContextVar("athena_calling_tool", default=None)
+TOOL_HEADER = "X-Athena-Tool"
+
+
+def _name_the_tool(request: httpx.Request) -> None:
+    tool = CALLING_TOOL.get()
+    if tool is not None:
+        request.headers[TOOL_HEADER] = tool
+
+
 # The run-identity headers RunContextMiddleware reads on every request. Managed as
 # a set so set_run can replace the whole identity atomically (stale parent/fork
 # headers from a previous run must never leak into the next one).
@@ -159,6 +175,11 @@ class AthenaClient:
             self._client = httpx.Client(
                 base_url=base_url, headers=headers, timeout=timeout
             )
+        # Any httpx-style client names the tool on each request; a stand-in
+        # transport without request hooks (a test's) names none.
+        hooks = getattr(self._client, "event_hooks", None)
+        if isinstance(hooks, dict) and _name_the_tool not in hooks["request"]:
+            hooks["request"].append(_name_the_tool)
         #: How many writes this session has had accepted. The session's own
         #: check-ins begin with the first (mcp/checkins.py).
         self.writes = 0
@@ -312,35 +333,6 @@ class AthenaClient:
         )
 
     # --- issues -------------------------------------------------------------
-
-    def list_issues(
-        self,
-        *,
-        status: str | None = None,
-        project: str | None = None,
-        sprint: int | None = None,
-        label: str | None = None,
-        search: str | None = None,
-        include_archived: bool = False,
-        limit: int = 50,
-        cursor: str | None = None,
-    ) -> Any:
-        """One page of issues: {issues, next_cursor, has_more} (D2)."""
-        # Validate the type before omitting the default: False compares equal to 0.
-        if type(limit) is not int:
-            raise ValueError("limit must be an integer")
-        params = self._params(
-            status=status,
-            project=project,
-            sprint=sprint,
-            label=label,
-            search=search,
-            limit=limit if limit != 50 else None,
-            cursor=cursor,
-        )
-        if include_archived:  # only send it when set, so the default stays clean
-            params["include_archived"] = True
-        return self._result(self._client.get("/issues", params=params))
 
     def search_work(self, q: str, *, limit: int = 50, cursor: str | None = None) -> Any:
         """Run a work query: one page, {issues, next_cursor, has_more} (D2). Same
@@ -497,17 +489,6 @@ class AthenaClient:
                     actor_id=actor_id,
                     actor_limit=actor_limit,
                 ),
-            )
-        )
-
-    def get_issue_state(
-        self, issue_id: int, *, as_of_event_id: int | None = None
-    ) -> Any:
-        """Reconstruct an issue's lifecycle state from the activity log."""
-        return self._result(
-            self._client.get(
-                f"/issues/{issue_id}/state",
-                params=self._params(as_of=as_of_event_id),
             )
         )
 
@@ -1050,23 +1031,6 @@ class AthenaClient:
             idempotency_key=idempotency_key,
         )
 
-    def set_issue_sprint(
-        self,
-        issue_id: int,
-        sprint_id: int | None,
-        *,
-        if_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> Any:
-        # Send sprint_id even when None (move to the backlog) — _params would drop it.
-        return self._mutate(
-            self._client.put,
-            f"/issues/{issue_id}/sprint",
-            json={"sprint_id": sprint_id},
-            if_match=if_match,
-            idempotency_key=idempotency_key,
-        )
-
     # --- labels -------------------------------------------------------------
 
     def list_labels(self) -> Any:
@@ -1396,41 +1360,6 @@ class AthenaClient:
 
     # --- events -------------------------------------------------------------
 
-    def recent_events(
-        self,
-        *,
-        after: int | None = None,
-        kind: str | None = None,
-        target: int | None = None,
-        actor_id: int | None = None,
-        actor_type: str | None = None,
-        run_id: str | None = None,
-        parent_run_id: str | None = None,
-        verb: str | None = None,
-        project_id: int | None = None,
-        mine: bool = False,
-        limit: int = 50,
-    ) -> Any:
-        return self._result(
-            self._client.get(
-                "/events",
-                params=self._params(
-                    after=after,
-                    kind=kind,
-                    target=target,
-                    actor_id=actor_id,
-                    actor_type=actor_type,
-                    run_id=run_id,
-                    parent_run_id=parent_run_id,
-                    verb=verb,
-                    project_id=project_id,
-                    # Absent unless asked: an unfiltered read sends what it did.
-                    mine=True if mine else None,
-                    limit=limit,
-                ),
-            )
-        )
-
     def wait_for_events(
         self,
         *,
@@ -1484,80 +1413,6 @@ class AthenaClient:
             params["unread"] = True
         return self._result(self._client.get("/notifications/grouped", params=params))
 
-    def list_priority_notifications(
-        self,
-        *,
-        unread: bool = False,
-        min_priority: str | None = None,
-        include_muted: bool = False,
-        digest: bool = False,
-        limit: int = 50,
-    ) -> Any:
-        """Read the actor's priority/mute/digest inbox projection."""
-        return self._result(
-            self._client.get(
-                "/notifications/priority",
-                params=self._params(
-                    unread=unread or None,
-                    min_priority=min_priority,
-                    include_muted=include_muted or None,
-                    digest=digest or None,
-                    limit=limit,
-                ),
-            )
-        )
-
-    def notification_priority_summary(self, *, unread: bool = False) -> Any:
-        """Count the actor's notifications by priority and mute state."""
-        return self._result(
-            self._client.get(
-                "/notifications/priority/summary",
-                params=self._params(unread=unread or None),
-            )
-        )
-
-    def get_watch_preference(self, target_kind: str, target_id: int) -> Any:
-        """Read the actor's preference for one active watch."""
-        return self._result(
-            self._client.get(f"/watches/{target_kind}/{target_id}/preference")
-        )
-
-    def set_watch_preference(
-        self,
-        target_kind: str,
-        target_id: int,
-        *,
-        priority: str | None = None,
-        mute_until: str | None = None,
-        digest_window_minutes: int | None = None,
-        idempotency_key: str | None = None,
-    ) -> Any:
-        """Replace the actor's preference for one active watch."""
-        return self._mutate(
-            self._client.put,
-            f"/watches/{target_kind}/{target_id}/preference",
-            json={
-                "priority": priority,
-                "mute_until": mute_until,
-                "digest_window_minutes": digest_window_minutes,
-            },
-            idempotency_key=idempotency_key,
-        )
-
-    def clear_watch_preference(
-        self,
-        target_kind: str,
-        target_id: int,
-        *,
-        idempotency_key: str | None = None,
-    ) -> Any:
-        """Delete the actor's preference and restore target/default priority."""
-        return self._mutate(
-            self._client.delete,
-            f"/watches/{target_kind}/{target_id}/preference",
-            idempotency_key=idempotency_key,
-        )
-
     def mark_notification_read(
         self, notification_id: int, *, idempotency_key: str | None = None
     ) -> Any:
@@ -1582,19 +1437,6 @@ class AthenaClient:
             "/notifications/read_all",
             json=self._params(ids=ids, through_id=through_id),
             idempotency_key=idempotency_key,
-        )
-
-    def mark_all_notifications_read(self) -> Any:
-        """Clear the authenticated actor's inbox; returns how many were cleared."""
-        return self._mutate(self._client.post, "/notifications/read_all")
-
-    def search_workspace(self, query: str, *, limit_per_kind: int | None = None) -> Any:
-        """One search across issues, pages, and comments, grouped by kind."""
-        return self._result(
-            self._client.get(
-                "/search/workspace",
-                params=self._params(q=query, limit_per_kind=limit_per_kind),
-            )
         )
 
     def watch(self, target_kind: str, target_id: int) -> Any:
@@ -1918,10 +1760,6 @@ class AthenaClient:
             idempotency_key=idempotency_key,
         )
 
-    def my_office(self) -> Any:
-        """Your cubicle: one chair, fenced paths, checkout hint."""
-        return self._result(self._client.get("/office"))
-
     def get_project_floor(self, project_id: int) -> Any:
         """One project as a floor of chairs."""
         return self._result(self._client.get(f"/projects/{project_id}/floor"))
@@ -1979,56 +1817,6 @@ class AthenaClient:
             self._client.get(
                 "/fleet/answerability", params=self._params(agent_id=agent_id)
             )
-        )
-
-    def worker_heartbeat(
-        self,
-        *,
-        worker_key: str,
-        node_label: str | None = None,
-        capabilities: list[str] | None = None,
-        state: str = "running",
-        idempotency_key: str | None = None,
-    ) -> Any:
-        """Register or refresh YOUR worker, and learn whether you were asked to stop."""
-        return self._mutate(
-            self._client.put,
-            "/workers/heartbeat",
-            json=self._params(
-                worker_key=worker_key,
-                node_label=node_label,
-                capabilities=capabilities,
-                state=state,
-            ),
-            idempotency_key=idempotency_key,
-        )
-
-    def list_workers(self, *, agent_id: int | None = None, limit: int = 100) -> Any:
-        """The worker registry: every worker for an admin, your own otherwise."""
-        return self._result(
-            self._client.get(
-                "/workers", params=self._params(agent_id=agent_id, limit=limit)
-            )
-        )
-
-    def request_worker_kill(
-        self, worker_id: int, *, idempotency_key: str | None = None
-    ) -> Any:
-        """Admin: ask a worker to stop. Records the instruction; cannot end a process."""
-        return self._mutate(
-            self._client.post,
-            f"/workers/{worker_id}/kill",
-            idempotency_key=idempotency_key,
-        )
-
-    def cancel_worker_kill(
-        self, worker_id: int, *, idempotency_key: str | None = None
-    ) -> Any:
-        """Admin: withdraw a kill request the worker has not acknowledged yet."""
-        return self._mutate(
-            self._client.delete,
-            f"/workers/{worker_id}/kill",
-            idempotency_key=idempotency_key,
         )
 
     def create_run_control(
@@ -2201,19 +1989,6 @@ class AthenaClient:
             idempotency_key=idempotency_key,
         )
 
-    def list_activity_runs(
-        self, *, actor_id: int, gap_seconds: int = 1800, limit: int = 200
-    ) -> Any:
-        """Reconstruct one actor's recent activity into runs."""
-        return self._result(
-            self._client.get(
-                "/activity/runs",
-                params=self._params(
-                    actor_id=actor_id, gap_seconds=gap_seconds, limit=limit
-                ),
-            )
-        )
-
     def get_run_lineage(self, run_id: str) -> Any:
         """Read one tagged run's causal tree."""
         return self._result(self._client.get(f"/activity/runs/{run_id}/lineage"))
@@ -2221,19 +1996,3 @@ class AthenaClient:
     def get_run_replay(self, run_id: str) -> Any:
         """Freeze one visible run into its portable replay artifact."""
         return self._result(self._client.get(f"/activity/runs/{run_id}/replay"))
-
-    def get_run_fork_contract(
-        self, run_id: str, *, fork_from_event_id: int, fork_run_id: str
-    ) -> Any:
-        """Validate and describe how to fork a run from one parent event. The
-        returned ``headers`` map onto :meth:`set_run` — apply it and every
-        subsequent write continues the fork."""
-        return self._result(
-            self._client.get(
-                f"/activity/runs/{run_id}/fork",
-                params=self._params(
-                    from_event_id=fork_from_event_id,
-                    fork_run_id=fork_run_id,
-                ),
-            )
-        )

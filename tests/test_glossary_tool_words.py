@@ -35,7 +35,6 @@ VERBS_AND_CONNECTIVES = frozenset(
         # verbs
         "attach",
         "begin",
-        "cancel",
         "clear",
         "count",
         "create",

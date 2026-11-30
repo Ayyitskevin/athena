@@ -219,7 +219,7 @@ def test_an_mcp_session_leaves_parked_tools_out(tmp_path, monkeypatch, parked_de
         server = _session_server(app)
         listed = {tool.name for tool in asyncio.run(server.list_tools())}
         hidden = parked.tools_of(parked.SUBSYSTEMS)
-        assert len(hidden) == 19 and not listed & hidden
+        assert len(hidden) == 18 and not listed & hidden
         assert len(listed) == len(mcp_server.declared()) - len(hidden)
 
         async def play():

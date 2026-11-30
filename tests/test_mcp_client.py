@@ -20,7 +20,6 @@ from support import answer_fields, replayed_fields
 from athena.main import create_app
 from athena.aegis import automation, issues
 from athena.core import db, dispatch
-from athena.core.list_cursor import MAX_CURSOR_CHARS
 from athena.mcp.client import AthenaClient, AthenaError
 
 
@@ -280,12 +279,6 @@ MUTATION_CASES = [
         lambda c, k: c.delete_sprint(7, idempotency_key=k),
     ),
     (
-        "set_issue_sprint",
-        "PUT",
-        "/issues/7/sprint",
-        lambda c, k: c.set_issue_sprint(7, None, idempotency_key=k),
-    ),
-    (
         "create_label",
         "POST",
         "/labels",
@@ -346,24 +339,6 @@ MUTATION_CASES = [
         "POST",
         "/issues/5/learnings",
         lambda c, k: c.record_run_learning(5, summary="learned", idempotency_key=k),
-    ),
-    (
-        "worker_heartbeat",
-        "PUT",
-        "/workers/heartbeat",
-        lambda c, k: c.worker_heartbeat(worker_key="w-1", idempotency_key=k),
-    ),
-    (
-        "request_worker_kill",
-        "POST",
-        "/workers/3/kill",
-        lambda c, k: c.request_worker_kill(3, idempotency_key=k),
-    ),
-    (
-        "cancel_worker_kill",
-        "DELETE",
-        "/workers/3/kill",
-        lambda c, k: c.cancel_worker_kill(3, idempotency_key=k),
     ),
     (
         "create_run_control",
@@ -470,20 +445,6 @@ MUTATION_CASES = [
         "/automation/rules/7",
         lambda c, k: c.delete_automation_rule(7, idempotency_key=k),
     ),
-    (
-        "set_watch_preference",
-        "PUT",
-        "/watches/issue/7/preference",
-        lambda c, k: c.set_watch_preference(
-            "issue", 7, priority="urgent", idempotency_key=k
-        ),
-    ),
-    (
-        "clear_watch_preference",
-        "DELETE",
-        "/watches/issue/7/preference",
-        lambda c, k: c.clear_watch_preference("issue", 7, idempotency_key=k),
-    ),
 ]
 
 MUTATION_TOOL_NAMES = {case[0] for case in MUTATION_CASES}
@@ -496,7 +457,6 @@ OPTIONAL_IF_MATCH_TOOL_NAMES = {
     "update_issue",
     "set_issue_placement",
     "assign_issue",
-    "set_issue_sprint",
     "update_page",
     # Optional in the schema, as update_issue's: a page source takes none, and
     # an issue source without one is refused 428 by the server (F10).
@@ -561,7 +521,6 @@ MCP_MUTATION_CASES = [
         "delete_sprint",
         {"sprint_id": 7, "confirm_permanent": True},
     ),
-    ("set_issue_sprint", {"issue_id": 7}),
     ("create_label", {"name": "bug"}),
     ("attach_label", {"issue_id": 7, "label_id": 9}),
     ("detach_label", {"issue_id": 7, "label_id": 9}),
@@ -575,9 +534,6 @@ MCP_MUTATION_CASES = [
         {"issue_id": 5, "repo": "r", "base_commit": "c", "capability": "repo.edit"},
     ),
     ("record_run_learning", {"issue_id": 5, "summary": "learned"}),
-    ("worker_heartbeat", {"worker_key": "w-1"}),
-    ("request_worker_kill", {"worker_id": 3}),
-    ("cancel_worker_kill", {"worker_id": 3}),
     ("create_run_control", {"run_id": "goal-1", "kind": "steer", "payload": "x"}),
     ("acknowledge_run_control", {"control_id": 3}),
     ("decline_run_control", {"control_id": 3, "reason": "busy"}),
@@ -602,11 +558,6 @@ MCP_MUTATION_CASES = [
         {"rule_id": 7, "enabled": False},
     ),
     ("delete_automation_rule", {"rule_id": 7}),
-    (
-        "set_watch_preference",
-        {"target_kind": "issue", "target_id": 7, "priority": "urgent"},
-    ),
-    ("clear_watch_preference", {"target_kind": "issue", "target_id": 7}),
 ]
 MCP_IF_MATCH_CASES = [
     case for case in MCP_MUTATION_CASES if case[0] in IF_MATCH_TOOL_NAMES
@@ -619,12 +570,10 @@ MCP_SPRINT_RESOURCE_CASES = [
     ("start_sprint", "sprint_id", {}),
     ("complete_sprint", "sprint_id", {}),
     ("delete_sprint", "sprint_id", {"confirm_permanent": True}),
-    ("set_issue_sprint", "sprint_id", {"issue_id": 7}),
 ]
 
 
 _D2_LISTS = {
-    "list_issues": "issues",
     "search_work": "issues",
     "list_pages": "pages",
     "list_issue_comments": "comments",
@@ -865,34 +814,6 @@ def test_attention_ranking_client_forwards_filters_to_the_rest_projection():
     ]
 
 
-def test_list_issues_forwards_sprint_only_when_explicit():
-    transport = _RecordingClient()
-    client = AthenaClient(client=transport)
-
-    client.list_issues(sprint=7)
-    assert transport.calls.pop() == ("GET", "/issues", {"params": {"sprint": 7}})
-
-    client.list_issues(sprint=None)
-    assert transport.calls.pop() == ("GET", "/issues", {"params": {}})
-
-
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"limit": None},
-        {"limit": 50.0},
-        {"limit": True},
-        {"limit": "50"},
-    ],
-)
-def test_issue_list_invalid_sdk_types_cannot_disappear_as_defaults(params):
-    # H6: the list pages by cursor, so limit is the one number left to check.
-    transport = _RecordingClient()
-    with pytest.raises(ValueError, match="limit must be an integer"):
-        AthenaClient(client=transport).list_issues(**params)
-    assert transport.calls == []
-
-
 def test_sprint_lifecycle_client_matches_rest_contract():
     # WHY: MCP must express REST's omitted-vs-null date semantics without sending
     # an editable state field or accidental request bodies on transitions.
@@ -1010,7 +931,7 @@ def test_issue_lifecycle_through_the_client(tmp_path):
         assert moved["status"] == "in_progress"
 
         ath.comment_on_issue(issue["id"], "on it")
-        assert ath.list_issues(status="in_progress")["issues"][0]["id"] == issue["id"]
+        assert ath.search_work("status:in_progress")["issues"][0]["id"] == issue["id"]
 
         # Full-text search spans the issue we just made.
         hits = ath.search("ship")
@@ -1103,7 +1024,7 @@ def test_delegate_issue_through_the_client(tmp_path):
         assert contributors[0]["is_agent"] is True
         assert ath.get_issue(str(issue["id"]))["assignee_id"] == 1
         assert "delegated" in [
-            e["verb"] for e in ath.recent_events(kind="issue")["events"]
+            e["verb"] for e in ath.wait_for_events(wait=0, kind="issue")["events"]
         ]
     finally:
         tc.__exit__(None, None, None)
@@ -1158,19 +1079,19 @@ def test_find_pages_by_title_through_the_client(tmp_path):
         tc.__exit__(None, None, None)
 
 
-def test_recent_events_envelope(tmp_path):
+def test_event_feed_envelope_without_waiting(tmp_path):
     tc, ath = _client(tmp_path, "ev.db")
     try:
         # Client bootstrap mints a token, which is now itself an audited event, so
         # start the cursor past that setup noise to assert only this test's actions.
-        baseline = ath.recent_events()["next_after"]
+        baseline = ath.wait_for_events(wait=0)["next_after"]
         ath.create_issue(title="one")
         ath.create_issue(title="two")
-        feed = ath.recent_events(after=baseline)
+        feed = ath.wait_for_events(wait=0, after=baseline)
         assert set(feed) == {"events", "next_after", "has_more"}
         assert [e["verb"] for e in feed["events"]] == ["created", "created"]
         # Resume from the cursor: no new events yet.
-        assert ath.recent_events(after=feed["next_after"])["events"] == []
+        assert ath.wait_for_events(wait=0, after=feed["next_after"])["events"] == []
     finally:
         tc.__exit__(None, None, None)
 
@@ -1288,10 +1209,11 @@ def test_automation_rule_lifecycle_through_client(tmp_path):
         tc.__exit__(None, None, None)
 
 
-def test_run_lineage_and_issue_time_travel_through_the_client(tmp_path):
-    # WHY: the newest log-as-truth features must be reachable by agents over MCP,
-    # not only by browser/REST users: reconstruct runs, walk run lineage, and
-    # time-travel an issue's lifecycle state from the same activity log.
+def test_run_lineage_through_the_client(tmp_path):
+    # WHY: run lineage must be reachable by agents over MCP, not only by
+    # browser/REST users. (Reconstructed runs, the fork contract and an issue's
+    # state as of an event were tools too; O3.2 retired them, and their routes
+    # keep their own tests.)
     tc, ath = _client(tmp_path, "runs.db")
     try:
         tc.headers.update({"X-Athena-Run": "goal"})
@@ -1300,20 +1222,6 @@ def test_run_lineage_and_issue_time_travel_through_the_client(tmp_path):
         tc.headers.update({"X-Athena-Run": "child", "X-Athena-Parent-Run": "goal"})
         ath.update_issue(issue["id"], status="in_progress")
 
-        events = ath.recent_events(kind="issue")["events"]
-        created_id = min(e["id"] for e in events if e["verb"] == "created")
-
-        now = ath.get_issue_state(issue["id"])
-        assert now["state"]["status"] == "in_progress"
-        assert now["is_current"] is True
-
-        then = ath.get_issue_state(issue["id"], as_of_event_id=created_id)
-        assert then["state"]["status"] == "open"
-        assert then["is_current"] is False
-
-        runs = ath.list_activity_runs(actor_id=1)
-        assert {"goal", "child"} <= {r["run_id"] for r in runs}
-
         lineage = ath.get_run_lineage("goal")
         assert lineage["run"]["run_id"] == "goal"
         assert [d["run_id"] for d in lineage["descendants"]] == ["child"]
@@ -1321,20 +1229,6 @@ def test_run_lineage_and_issue_time_travel_through_the_client(tmp_path):
             "goal"
         ]
 
-        contract = ath.get_run_fork_contract(
-            "goal", fork_from_event_id=created_id, fork_run_id="goal:alt"
-        )
-        assert contract["parent_run_id"] == "goal"
-        assert contract["fork_run_id"] == "goal:alt"
-        assert contract["fork_from_event_id"] == created_id
-        assert contract["headers"] == {
-            "X-Athena-Run": "goal:alt",
-            "X-Athena-Parent-Run": "goal",
-            "X-Athena-Fork-From-Event": str(created_id),
-        }
-        assert [event["id"] for event in contract["shared_prefix_events"]] == [
-            created_id
-        ]
     finally:
         tc.__exit__(None, None, None)
 
@@ -1347,14 +1241,15 @@ def test_archive_unarchive_through_the_client(tmp_path):
         keep = ath.create_issue(title="keep")
         gone = ath.create_issue(title="gone")
         assert ath.archive_issue(gone["id"])["archived_at"] is not None
-        # Default listing hides it; include_archived reveals it.
-        assert [i["id"] for i in ath.list_issues()["issues"]] == [keep["id"]]
-        assert {i["id"] for i in ath.list_issues(include_archived=True)["issues"]} == {
-            keep["id"],
-            gone["id"],
-        }
+        # A work query hides it; is:archived finds it.
+        assert [i["id"] for i in ath.search_work("sort:id-asc")["issues"]] == [
+            keep["id"]
+        ]
+        assert [i["id"] for i in ath.search_work("is:archived")["issues"]] == [
+            gone["id"]
+        ]
         assert ath.unarchive_issue(gone["id"])["archived_at"] is None
-        assert {i["id"] for i in ath.list_issues()["issues"]} == {
+        assert {i["id"] for i in ath.search_work("sort:id-asc")["issues"]} == {
             keep["id"],
             gone["id"],
         }
@@ -1397,7 +1292,9 @@ def test_atomic_issue_placement_through_the_client(tmp_path, monkeypatch):
             f"/projects/{target['id']}/sprints", json={"name": "Target sprint"}
         ).json()
         issue = ath.create_issue(title="move once", project_id=source["id"])
-        ath.set_issue_sprint(issue["id"], source_sprint["id"])
+        ath.set_issue_placement(
+            issue["id"], project_id=source["id"], sprint_id=source_sprint["id"]
+        )
 
         patch_calls = []
         real_patch = tc.patch
@@ -1483,11 +1380,15 @@ def test_hierarchy_deps_sprints_labels_through_the_client(tmp_path):
 
         # Sprints: create one in the project, put the task in it, list it, clear it.
         sprint = tc.post(f"/projects/{proj['id']}/sprints", json={"name": "S1"}).json()
-        assert (
-            ath.set_issue_sprint(task["id"], sprint["id"])["sprint_id"] == sprint["id"]
+        placed = ath.set_issue_placement(
+            task["id"], project_id=proj["id"], sprint_id=sprint["id"]
         )
+        assert placed["sprint_id"] == sprint["id"]
         assert [s["id"] for s in ath.list_sprints(proj["id"])] == [sprint["id"]]
-        assert ath.set_issue_sprint(task["id"], None)["sprint_id"] is None
+        cleared = ath.set_issue_placement(
+            task["id"], project_id=proj["id"], sprint_id=None
+        )
+        assert cleared["sprint_id"] is None
     finally:
         tc.__exit__(None, None, None)
 
@@ -1658,7 +1559,9 @@ def test_mcp_sprint_conflicts_preserve_state_and_structured_errors(tmp_path):
         assert ath.get_sprint(waiting["id"])["state"] == "planned"
 
         issue = ath.create_issue(title="Still here", project_id=project["id"])
-        ath.set_issue_sprint(issue["id"], waiting["id"])
+        ath.set_issue_placement(
+            issue["id"], project_id=project["id"], sprint_id=waiting["id"]
+        )
         with pytest.raises(ToolError) as delete_conflict:
             asyncio.run(
                 server.call_tool(
@@ -1676,7 +1579,7 @@ def test_mcp_sprint_conflicts_preserve_state_and_structured_errors(tmp_path):
         assert ath.get_sprint(waiting["id"])["id"] == waiting["id"]
         assert ath.get_issue(str(issue["id"]))["sprint_id"] == waiting["id"]
 
-        ath.set_issue_sprint(issue["id"], None)
+        ath.set_issue_placement(issue["id"], project_id=project["id"], sprint_id=None)
         asyncio.run(
             server.call_tool(
                 "delete_sprint",
@@ -1692,9 +1595,9 @@ def test_mcp_sprint_conflicts_preserve_state_and_structured_errors(tmp_path):
         tc.__exit__(None, None, None)
 
 
-def test_list_issues_mcp_sprint_filter_returns_actor_kinds(tmp_path):
+def test_search_work_sprint_filter_returns_actor_kinds(tmp_path):
     # WHY: the fleet board's actor lanes also need an agent-facing query. Exercise
-    # FastMCP -> client -> REST and prove sprint filtering retains True/False/None.
+    # FastMCP -> client -> REST and prove the sprint: term keeps True/False/None.
     import asyncio
     import json
 
@@ -1721,13 +1624,15 @@ def test_list_issues_mcp_sprint_filter_returns_actor_kinds(tmp_path):
             issue = ath.create_issue(title=title, project_id=project["id"])
             if assignee_id is not None:
                 ath.assign_issue(issue["id"], assignee_id)
-            ath.set_issue_sprint(issue["id"], sprint["id"])
+            ath.set_issue_placement(
+                issue["id"], project_id=project["id"], sprint_id=sprint["id"]
+            )
             expected[title] = actor_kind
         ath.create_issue(title="outside sprint", project_id=project["id"])
 
         server = build_server(ath)
-        filters = {"sprint": sprint["id"]}
-        result = asyncio.run(server.call_tool("list_issues", filters))
+        filters = {"q": f"sprint:{sprint['id']}"}
+        result = asyncio.run(server.call_tool("search_work", filters))
         rows = json.loads(result[0][0].text)["items"]
         assert {
             issue["title"]: issue["assignee_is_agent"] for issue in rows
@@ -1736,7 +1641,7 @@ def test_list_issues_mcp_sprint_filter_returns_actor_kinds(tmp_path):
         pages, arguments = [], {**filters, "limit": 2}
         while True:
             page = json.loads(
-                asyncio.run(server.call_tool("list_issues", arguments))[0][0].text
+                asyncio.run(server.call_tool("search_work", arguments))[0][0].text
             )
             pages.extend(page["items"])
             if not page["truncated"]:
@@ -1755,9 +1660,12 @@ def test_client_replays_one_logical_mutation_and_surfaces_mismatch(tmp_path):
         replay = ath.create_issue(title="one logical write", idempotency_key=key)
 
         assert replayed_fields(replay) == first
-        assert [issue["id"] for issue in ath.list_issues()["issues"]] == [first["id"]]
+        assert [issue["id"] for issue in ath.search_work("sort:id-asc")["issues"]] == [
+            first["id"]
+        ]
         assert [
-            event["verb"] for event in ath.recent_events(kind="issue")["events"]
+            event["verb"]
+            for event in ath.wait_for_events(wait=0, kind="issue")["events"]
         ] == ["created"]
 
         with pytest.raises(AthenaError) as mismatch:
@@ -2070,58 +1978,6 @@ def test_attention_ranking_mcp_tool_forwards_signal_filters_and_window():
 
 
 @pytest.mark.parametrize(
-    "sprint",
-    [None, 0, 7, issues.MAX_SQLITE_INTEGER],
-)
-def test_list_issues_mcp_tool_forwards_strict_sprint_ids(sprint):
-    import asyncio
-
-    from athena.mcp.server import build_server
-
-    client = _MCPRecordingAthenaClient()
-    server = build_server(client)
-
-    asyncio.run(server.call_tool("list_issues", {"sprint": sprint}))
-
-    called_name, args, kwargs = client.calls.pop()
-    assert called_name == "list_issues"
-    assert args == ()
-    assert kwargs["sprint"] == sprint
-
-
-@pytest.mark.parametrize(
-    "invalid",
-    [
-        *[
-            {"sprint": value}
-            for value in (True, False, "7", 7.0, -1, issues.MAX_SQLITE_INTEGER + 1)
-        ],
-        *[{"limit": value} for value in (False, "5", 1.0, 0, 101)],
-        # H6: a cursor replaced the offset; it is the route's own, unchanged.
-        *[{"cursor": value} for value in ("", 7, "x" * (MAX_CURSOR_CHARS + 1))],
-    ],
-)
-def test_list_issues_mcp_rejects_invalid_filter_or_page_before_dispatch(invalid):
-    import asyncio
-
-    from mcp.server.fastmcp.exceptions import ToolError
-
-    from athena.mcp.server import build_server
-
-    client = _MCPRecordingAthenaClient()
-    server = build_server(client)
-
-    with pytest.raises(ToolError):
-        asyncio.run(
-            server.call_tool(
-                "list_issues",
-                invalid,
-            )
-        )
-    assert client.calls == []
-
-
-@pytest.mark.parametrize(
     ("tool_name", "id_field", "base_arguments"),
     MCP_SPRINT_RESOURCE_CASES,
     ids=[case[0] for case in MCP_SPRINT_RESOURCE_CASES],
@@ -2142,8 +1998,7 @@ def test_mcp_sprint_resource_ids_accept_only_positive_sqlite_boundaries(
 
     called_name, called_args, _ = client.calls.pop()
     assert called_name == tool_name
-    position = -1 if tool_name == "set_issue_sprint" else 0
-    assert called_args[position] == resource_id
+    assert called_args[0] == resource_id
 
 
 @pytest.mark.parametrize(
@@ -2264,13 +2119,11 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         # The agent-facing surface is present.
         assert {
             "search",
-            "list_issues",
             "get_issue",
             "get_issue_work_context",
             "create_issue",
             "update_issue",
             "set_issue_placement",
-            "get_issue_state",
             "assign_issue",
             "delegate_issue",
             "get_issue_lease",
@@ -2283,11 +2136,8 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
             "archive_issue",
             "unarchive_issue",
             "bulk_update_issues",
-            "recent_events",
             "heartbeat_agent_run",
-            "list_activity_runs",
             "get_run_lineage",
-            "get_run_fork_contract",
             "list_projects",
             "get_agent_run_health",
             "list_automation_rules",
@@ -2316,7 +2166,6 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
             "start_sprint",
             "complete_sprint",
             "delete_sprint",
-            "set_issue_sprint",
             "list_labels",
             "create_label",
             "attach_label",
@@ -2352,21 +2201,6 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
                 for option in _options(placement_schema["properties"][field_name])
             }
             assert types == {"integer", "null"}
-
-        list_schema = tools["list_issues"].inputSchema
-        assert "sprint" in list_schema["properties"]
-        assert "sprint" not in set(list_schema.get("required", []))
-        sprint_types = {
-            option["type"] for option in _options(list_schema["properties"]["sprint"])
-        }
-        assert sprint_types == {"integer", "null"}
-        sprint_integer = next(
-            option
-            for option in _options(list_schema["properties"]["sprint"])
-            if option["type"] == "integer"
-        )
-        assert sprint_integer["minimum"] == 0
-        assert sprint_integer["maximum"] == issues.MAX_SQLITE_INTEGER
 
         create_sprint_schema = tools["create_sprint"].inputSchema
         assert {"project_id", "name"} <= set(create_sprint_schema["required"])
@@ -2543,7 +2377,9 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
 
         # An omitted key remains backward-compatible and creates real data.
         asyncio.run(server.call_tool("create_issue", {"title": "via mcp"}))
-        assert any(i["title"] == "via mcp" for i in ath.list_issues()["issues"])
+        assert any(
+            i["title"] == "via mcp" for i in ath.search_work("sort:id-asc")["issues"]
+        )
 
         # A caller-supplied key survives separate MCP invocations and coalesces
         # them into one logical REST mutation.
@@ -2554,14 +2390,14 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         first = asyncio.run(server.call_tool("create_issue", keyed_args))
         replay = asyncio.run(server.call_tool("create_issue", keyed_args))
         assert replayed_fields(replay) == answer_fields(first)
-        assert [i["title"] for i in ath.list_issues()["issues"]].count(
+        assert [i["title"] for i in ath.search_work("sort:id-asc")["issues"]].count(
             "via mcp once"
         ) == 1
         import json
 
         from mcp.server.fastmcp.exceptions import ToolError
 
-        created_events = len(ath.recent_events(kind="issue")["events"])
+        created_events = len(ath.wait_for_events(wait=0, kind="issue")["events"])
         with pytest.raises(ToolError) as mismatch:
             asyncio.run(
                 server.call_tool(
@@ -2575,10 +2411,12 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         marker = "ATHENA_ERROR_JSON="
         payload = json.loads(str(mismatch.value).split(marker, 1)[1])
         assert payload["code"] == "idempotency_mismatch"
-        assert [i["title"] for i in ath.list_issues()["issues"]].count(
+        assert [i["title"] for i in ath.search_work("sort:id-asc")["issues"]].count(
             "via mcp once"
         ) == 1
-        assert len(ath.recent_events(kind="issue")["events"]) == created_events
+        assert (
+            len(ath.wait_for_events(wait=0, kind="issue")["events"]) == created_events
+        )
 
         # The real tool traverses FastMCP -> AthenaClient -> REST -> command -> DB.
         # Mint the agent's token through the trusted bootstrap header, then replace
@@ -2658,7 +2496,7 @@ def test_mcp_guarded_claim_and_yield_reach_shared_command(tmp_path):
         assert ath.get_issue_lease(issue["id"]) is None
         yielded = [
             event
-            for event in ath.recent_events(kind="issue")["events"]
+            for event in ath.wait_for_events(wait=0, kind="issue")["events"]
             if event["verb"] == "claim_yielded"
         ]
         assert len(yielded) == 1

@@ -7,12 +7,15 @@ failed.
 
 Every HTTP request now leaves one line on the ``athena.request`` logger::
 
-    request id=5f0c2a9be41d7c33 actor=7 method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
+    request id=5f0c2a9be41d7c33 actor=7 tool=claim_issue method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
 
 ``id`` is also the response's ``X-Request-Id`` header. A caller may send its
 own (1 to 64 of ``A-Z a-z 0-9 . _ -``) to follow one request across systems;
 anything else is replaced. ``actor`` is the account a token, the actor header
-or a browser session resolved to. ``route`` is the route's template, never
+or a browser session resolved to. ``tool`` is the MCP tool athena-mcp made
+the request for (its ``X-Athena-Tool`` header, operator specification O3.3),
+so the log reads which tools were called where routes cannot say; a request
+from anything else has none. ``route`` is the route's template, never
 the raw path, so no title, search term, token or probed URL reaches the log.
 ``code`` is the registered refusal code of a 4xx or 5xx JSON answer. A field
 with nothing to say is ``-``.
@@ -33,8 +36,11 @@ import traceback
 from athena.core import refusals
 
 HEADER = b"x-request-id"
+TOOL_HEADER = b"x-athena-tool"
 
 _WORD = re.compile(r"[A-Za-z0-9._-]{1,64}")
+# A tool name as athena-mcp declares one; anything else is not logged.
+_TOOL = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # A refusal body is small; one that is not is logged without its code.
 _MAX_REFUSAL_BYTES = 64 * 1024
 
@@ -50,6 +56,15 @@ def _request_id(scope) -> str:
                 return text
             break
     return secrets.token_hex(8)
+
+
+def _tool(scope) -> str | None:
+    """The MCP tool the request names, when it is a tool name."""
+    for name, value in scope.get("headers", ()):
+        if name == TOOL_HEADER:
+            text = value.decode("latin-1")
+            return text if _TOOL.fullmatch(text) else None
+    return None
 
 
 def _actor_id(scope) -> int | None:
@@ -149,9 +164,11 @@ class RequestLogMiddleware:
         finally:
             actor_id = _actor_id(scope)
             _logger.info(
-                "request id=%s actor=%s method=%s route=%s status=%s code=%s ms=%.1f",
+                "request id=%s actor=%s tool=%s method=%s route=%s status=%s "
+                "code=%s ms=%.1f",
                 request_id,
                 "-" if actor_id is None else actor_id,
+                _tool(scope) or "-",
                 method,
                 getattr(scope.get("route"), "path", None) or "-",
                 status or "-",

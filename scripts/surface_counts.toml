@@ -60,3 +60,8 @@ earns = "A conductor that is not an admin learns the seat slugs assign_issue_to_
 change = "Agent day, AD2: GET /agent/glossary"
 routes = 1
 earns = "An agent reads once, by schema and key path, the fixed explanations that lean desk and work-context answers no longer repeat on every call."
+
+[[change]]
+change = "Operator specification O3.2: retire 22 MCP tools that duplicated another or that no agent profile reached"
+tools = -22
+earns = "Every session's listing is shorter: full lists 108 tools on a default install, not 148. Seven retired names with one replacement are answered as it; the rest answer `retired` with what to use, and query and embed help are resources."

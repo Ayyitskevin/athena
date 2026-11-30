@@ -89,12 +89,10 @@ def test_a_read_token_sees_reads_and_no_mutations():
     surface = _build(frozenset({"read"}))
     assert {
         "my_desk",
-        "search_workspace",
+        "search",
         "get_issue",
-        "whoami",
-        "list_priority_notifications",
-        "notification_priority_summary",
-        "get_watch_preference",
+        "list_notifications",
+        "wait_for_events",
     } <= surface
     # Not one mutation — module writes, personal state, or admin.
     assert not surface & {
@@ -105,8 +103,7 @@ def test_a_read_token_sees_reads_and_no_mutations():
         "start_playbook",
         "onboard_agent",
         "undo_action",
-        "set_watch_preference",
-        "clear_watch_preference",
+        "unwatch",
     }
 
 
@@ -117,8 +114,7 @@ def test_an_issue_writer_gets_aegis_and_personal_but_not_mentor_or_admin():
         "claim_issue",
         "start_playbook",
         "watch",
-        "set_watch_preference",
-        "clear_watch_preference",
+        "unwatch",
     } <= surface
     assert not surface & {"create_page", "record_run_learning", "onboard_agent"}
 

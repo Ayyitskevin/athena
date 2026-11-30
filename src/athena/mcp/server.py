@@ -60,7 +60,6 @@ from athena.core import (
     event_wait,
     idempotency,
     list_cursor,
-    notifications,
     parked as parking,
     refusal_codes,
     run_context,
@@ -68,11 +67,10 @@ from athena.core import (
     run_controls,
     tokens,
 )
-from athena.mcp.client import AthenaClient, AthenaError
+from athena.mcp.client import CALLING_TOOL, AthenaClient, AthenaError
 from athena.mcp import checkins, config as mcp_config, hooks, resources, results
 from athena.mcp.results import ListResult, ListShape, ObjectShape
 from athena.mentor import pages
-from athena.workflows import workspace_search
 
 
 IdempotencyKey = Annotated[
@@ -166,10 +164,6 @@ EligibleAccountLimit = Annotated[
     Field(strict=True, ge=1, le=issue_commands.ELIGIBLE_ACCOUNTS_MAX_LIMIT),
 ]
 EligibleAccountCursor = Annotated[str, Field(min_length=1, max_length=32)]
-IssueFilterId = Annotated[
-    int,
-    Field(strict=True, ge=0, le=issues.MAX_SQLITE_INTEGER),
-]
 ProjectId = Annotated[int, Field(strict=True, ge=1, le=issues.MAX_SQLITE_INTEGER)]
 SprintId = Annotated[int, Field(strict=True, ge=1, le=issues.MAX_SQLITE_INTEGER)]
 PermanentDeleteConfirmation = Annotated[bool, Field(strict=True)]
@@ -231,33 +225,13 @@ RunControlListLimit = Annotated[
 # Literal must be static for the type checker. test_mcp_client asserts the two are
 # the same set, so adding a watchable kind without exposing it here fails CI — the
 # drift guard is a test, not a runtime import.
-WorkspaceSearchLimit = Annotated[
-    int,
-    Field(
-        strict=True,
-        ge=workspace_search.MIN_LIMIT_PER_KIND,
-        le=workspace_search.MAX_LIMIT_PER_KIND,
-    ),
-]
 WatchKind = Literal["issue", "page", "space"]
 WatchTargetId = Annotated[int, Field(strict=True, ge=1, le=issues.MAX_SQLITE_INTEGER)]
-NotificationPriority = Literal["low", "normal", "medium", "high", "urgent"]
-NotificationLimit = Annotated[int, Field(strict=True, ge=1, le=200)]
 EventLimit = Annotated[int, Field(strict=True, ge=1, le=200)]
 # The same bound the REST route validates: a request above it is refused, not clamped.
 WaitSeconds = Annotated[
     int, Field(strict=True, ge=0, le=event_wait.EVENT_WAIT_MAX_SECONDS)
 ]
-WatchPreferencePriority = Literal["low", "medium", "high", "urgent"]
-DigestWindowMinutes = Annotated[
-    int,
-    Field(
-        strict=True,
-        ge=notifications.MIN_DIGEST_MINUTES,
-        le=notifications.MAX_DIGEST_MINUTES,
-    ),
-]
-MuteUntil = Annotated[str, Field(max_length=notifications.MAX_MUTE_UNTIL_CHARS)]
 # Where a list starts: the offset a truncated list's `next` names.
 ListOffset = Annotated[int, Field(strict=True, ge=0)]
 # Where a D2 list resumes: the route's next_cursor, which a truncated list's
@@ -1137,10 +1111,12 @@ def build_server(
     _PARKED_OUT[mcp] = parked_out
 
     def preserve_athena_errors(function):
-        """Keep REST error metadata machine-readable across the MCP boundary."""
+        """Keep REST error metadata machine-readable across the MCP boundary,
+        and name the tool on every request it makes (O3.3)."""
 
         @wraps(function)
         def guarded(*args, **kwargs):
+            calling = CALLING_TOOL.set(function.__name__)
             try:
                 return function(*args, **kwargs)
             except AthenaError as exc:
@@ -1148,6 +1124,8 @@ def build_server(
                     exc.as_dict(), separators=(",", ":"), ensure_ascii=False
                 )
                 raise RuntimeError(f"{exc}\nATHENA_ERROR_JSON={error_json}") from exc
+            finally:
+                CALLING_TOOL.reset(calling)
 
         return guarded
 
@@ -1186,8 +1164,9 @@ def build_server(
     _name_an_issue_one_way(mcp, client)
     _answer_refusals_as_one_object(mcp)
     # The boot block, the loop guide and the glossary, in every profile: an
-    # agent that has only this server can read them (A14).
-    resources.register_resources(mcp)
+    # agent that has only this server can read them (A14). And the query and
+    # embed vocabularies, read from Athena when asked (O3.2).
+    resources.register_resources(mcp, client)
     _advertise_no_prompts(mcp)
     return mcp
 
@@ -1246,13 +1225,65 @@ def named_issue(tool: Any, arguments: Any, number_of: Callable[[str], int]) -> A
     return named
 
 
-#: Tool names agents guess that only ever mean one tool here (habit E12), each
-#: answered as that tool where the session carries it. Only names the runs
-#: logged: `list_comments` ten times over two runs, `add_comment` once.
+#: Tool names agents guess that only ever mean one tool here (habit E12), and
+#: retired tools that one tool replaced (operator specification O3.2, D71):
+#: each answered as that tool where the session carries it. The guesses are
+#: only names the runs logged: `list_comments` ten times over two runs,
+#: `add_comment` once.
 TOOL_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "list_comments": "list_issue_comments",
         "add_comment": "comment_on_issue",
+        "list_issues": "search_work",
+        "recent_events": "wait_for_events",
+        "whoami": "my_desk",
+        "my_office": "my_desk",
+        "search_workspace": "search",
+        "set_issue_sprint": "set_issue_placement",
+        "list_priority_notifications": "list_notifications",
+    }
+)
+#: What a name answered as another tool fixes about the call: `recent_events`
+#: answered at once, so it never waits.
+ALIAS_ARGUMENTS: Final[Mapping[str, Mapping[str, Any]]] = MappingProxyType(
+    {"recent_events": MappingProxyType({"wait": 0})}
+)
+#: Tools retired from every listing (O3.2) and what to use instead: a call of
+#: one that is not answered as its replacement answers ``retired`` with this.
+_WATCH_TUNING = (
+    "watch and unwatch; a person tunes a watch's priority, mute and digest "
+    "in the browser inbox"
+)
+_WORKERS = (
+    "athena-mcp checks a session in on its own; to stop a run, the operator "
+    "sends a run control (create_run_control)"
+)
+RETIRED_TOOLS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "list_issues": "search_work with a work query (`is:open project:ATH`)",
+        "recent_events": "wait_for_events with wait=0",
+        "whoami": "my_desk: its identity says who you are and what you may do",
+        "my_office": "my_desk",
+        "search_workspace": "search",
+        "set_issue_sprint": "set_issue_placement, with the issue's project",
+        "list_priority_notifications": "list_notifications",
+        "mark_notifications_read": (
+            "mark_notification_read, one at a time, as you handle each"
+        ),
+        "query_help": "the resource athena://help/query",
+        "embed_help": "the resource athena://help/embeds",
+        "resolve_embeds": "read_page_embeds on the saved page",
+        "get_watch_preference": _WATCH_TUNING,
+        "set_watch_preference": _WATCH_TUNING,
+        "clear_watch_preference": _WATCH_TUNING,
+        "notification_priority_summary": "list_notifications with unread=true",
+        "worker_heartbeat": _WORKERS,
+        "list_workers": _WORKERS,
+        "request_worker_kill": _WORKERS,
+        "cancel_worker_kill": _WORKERS,
+        "get_run_fork_contract": "begin_run with parent_run_id and fork_from_event_id",
+        "list_activity_runs": "list_run_events for one run",
+        "get_issue_state": "get_issue, and get_issue_history for how it got there",
     }
 )
 
@@ -1277,7 +1308,10 @@ def _name_an_issue_one_way(mcp: FastMCP, client: Any) -> None:
     call = mcp.call_tool
 
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
-        name = called_as(mcp, name)
+        runs = called_as(mcp, name)
+        if runs != name:
+            arguments = {**arguments, **ALIAS_ARGUMENTS.get(name, {})}
+        name = runs
         try:
             arguments = named_issue(
                 sdk_tool(mcp, name), arguments, lambda key: client.issue_number(key)
@@ -1333,6 +1367,15 @@ def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str,
     tool exists and this session does not carry it, or the closest that it
     does. In the habit study `list_comments` was tried four times and
     `get_page` by a seat, each answered "Unknown tool" and nothing else."""
+    if name in RETIRED_TOOLS:
+        instead = RETIRED_TOOLS[name]
+        return {
+            **failure,
+            "code": "retired",
+            "detail": f"{name} is retired from Athena's tools. Instead: {instead}.",
+            "retired": name,
+            "instead": instead,
+        }
     if name in _PARKED_OUT.get(mcp, frozenset()):
         subsystem = parking.tool_subsystem(name)
         assert subsystem is not None, name

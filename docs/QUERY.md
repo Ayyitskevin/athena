@@ -166,7 +166,8 @@ exclusive**, and combining them is a 422 rather than a merge. Silently AND-ing
 would make `?q=is:open&status=done` return nothing and look like missing data;
 silently preferring one would ignore what the caller asked for.
 
-Over MCP: `search_work(q)`, `count_work(q)`, `query_help()` — all through REST,
+Over MCP: `search_work(q)`, `count_work(q)`, and the vocabulary as the resource
+`athena://help/query` — all through REST,
 so there is no second implementation to drift.
 
 In the browser, `/find` takes the same atoms in its search box, through the same
@@ -186,9 +187,9 @@ parser and compiler, so the page and the API agree on what matches.
 GET /search/workspace?q=<query>&limit_per_kind=1..25   # issues + pages + comments
 ```
 
-Over MCP: `search_workspace(query, limit_per_kind)`. For an agent that does not
-yet know which module holds the answer, this is the first call — the Office
-search box, not a second search engine.
+Over REST only (its MCP tool is retired and answered as `search`). For a
+caller that does not yet know which module holds the answer, this is the first
+call — the Office search box, not a second search engine.
 
 It **composes the two searches that already exist and invents no third**:
 

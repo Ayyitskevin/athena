@@ -7,7 +7,7 @@ is done.
 
 ```text
 GET  /office          → the cubicle
-MCP  my_office()
+MCP  my_desk()        → the board, with `office` (my_office is retired)
 GET  /desk            → the board, which now includes `office`
 ```
 

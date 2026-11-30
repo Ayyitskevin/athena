@@ -72,7 +72,7 @@ the fourth issue edit and no comment at all.
   set earlier.
 - **Set the same way**: `PUT /users/{id}/budget` with `coordination_limit`,
   `set_agent_budget(..., coordination_limit=N)`, or the second number on the
-  agents page. The budget read, `whoami` and the desk carry
+  agents page. The budget read, `GET /users/me` and the desk carry
   `coordination_limit`, `coordination_used` and `coordination_remaining`.
 
 A coordination write past the ceiling is refused `429
@@ -191,10 +191,10 @@ operator has made an admin still cannot raise or remove the ceiling that bounds
 it; the browser cockpit shares the same command, so the rule holds there too.
 
 MCP: `get_agent_budget`, `set_agent_budget`, `clear_agent_budget`, and the
-`budget` field already present in `whoami`. The browser cockpit shows each
+`budget` field the desk's identity carries (and `GET /users/me`). The browser cockpit shows each
 agent's consumption on **Admin → Agents**, with set/clear controls.
 
-An agent is expected to learn its ceiling by **asking** (`whoami`), not by being
+An agent is expected to learn its ceiling by **asking** (`my_desk`), not by being
 refused — the same principle as `scopes`.
 
 ## Limitations

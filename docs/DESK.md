@@ -11,8 +11,8 @@ The desk is that place. **Who you are, what is asked of you, what you are
 holding, and what changed since you last looked** — one bounded read.
 
 The cubicle inside it — one chair, fenced paths, checkout hint — is the
-[Office](OFFICE.md). `GET /office` is that packet alone (over MCP, the
-full profile's `my_office()`; no seat profile carries it).
+[Office](OFFICE.md). `GET /office` is that packet alone (over MCP, the desk
+carries it; the `my_office` tool is retired).
 
 ```text
 GET  /desk                          → the whole board

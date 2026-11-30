@@ -5,7 +5,7 @@ Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
 Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
-(#517).**
+(#517); O3.2 and O3.3 (#518).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -231,6 +231,26 @@ tools of the parked subsystems. A retired name with a replacement answers as
 it, by the mechanism `list_comments` uses (D65); one without answers that it
 is retired and what to use.
 
+As built: 22 tools left the server (`set_issue_sprint` was parked and is
+retired; the parked subsystems' other 18 tools stay parked, so unparking
+brings them back). `mcp/server.py` holds the two tables:
+
+- `TOOL_ALIASES` answers seven retired names as their replacement where the
+  session carries it: `list_issues` as `search_work`, `recent_events` as
+  `wait_for_events` (with `wait=0` fixed, so it never long-polls), `whoami`
+  and `my_office` as `my_desk`, `search_workspace` as `search`,
+  `set_issue_sprint` as `set_issue_placement`, `list_priority_notifications`
+  as `list_notifications`. Arguments the replacement does not take are
+  refused as `invalid_arguments`, with the replacement's own `valid_arguments`
+  and `next`.
+- `RETIRED_TOOLS` names all 22 and what to use; any call of one that is not
+  answered as its replacement (the session lacks it, or it has none) answers
+  code `retired` with `retired` and `instead`.
+- `query_help` and `embed_help` are the resources `athena://help/query` and
+  `athena://help/embeds`, read from Athena when asked (D77).
+- The 18 client methods only these tools used left `mcp/client.py`; the REST
+  routes behind them stay.
+
 **O3.3 Count tools, not routes.** athena-mcp names the tool it is calling in
 a header and the request log records it, so the next review reads which tools
 were called. Routes cannot say: duplicate tools share them, and the startup
@@ -238,6 +258,13 @@ scope probe reads `/users/me` on every session.
 
 *Done when* `full` lists at most 110 tools and the tool log shows a session's
 calls by name.
+
+As built: 126 tools are declared and `full` lists 108 on a default install.
+athena-mcp sets a context variable around each tool call, and every request
+made meanwhile carries `X-Athena-Tool: <tool>`; the request log line gains
+`tool=<tool>` after `actor=` (`-` for a request from anything else). The tool
+named is the one that ran, so a retired name answered as its replacement
+logs the replacement. Only a tool name is logged (D78).
 
 ### O4. What needs the operator reaches them
 
@@ -315,6 +342,13 @@ commits. Today "done" is only what the agent reports.
 - **D76.** athena-mcp leaves out what the server says is parked, read with
   the scopes in one startup whoami, and fails open like the scopes: the 410 is
   the boundary, the listing is ergonomics.
+- **D77.** A vocabulary a session reads once is a resource, not a tool: it
+  costs no listing on every call. Read from the server when asked, so it is
+  the server's parser that answers.
+- **D78.** The tool header is a label, not a credential: the request's account
+  is decided as before, and the log keeps the header only when it is a tool
+  name (lowercase, digits and underscores, at most 64), so it cannot break or
+  carry text into the line.
 
 ## Delivery
 

@@ -687,23 +687,6 @@ def register_work_tools(tool, mutation_tool, client) -> None:
             raise ValueError("confirm_permanent must be true")
         return client.delete_sprint(sprint_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
-    def set_issue_sprint(
-        issue_id: int,
-        sprint_id: SprintId | None = None,
-        if_match: str | None = None,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Put an issue into a sprint (which must belong to the issue's own
-        project), or pass no sprint_id to move it back to the backlog. Returns the
-        updated issue."""
-        return client.set_issue_sprint(
-            issue_id,
-            sprint_id,
-            if_match=if_match,
-            idempotency_key=idempotency_key,
-        )
-
     # --- labels -------------------------------------------------------------
 
     @tool(scope=READ_ONLY, profiles=KNOWLEDGE)

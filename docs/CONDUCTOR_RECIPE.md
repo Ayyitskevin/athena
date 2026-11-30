@@ -230,7 +230,7 @@ say `clipped` because `visible_total` counts the whole project. After an
 interruption you can resume from the last cursor, then refresh from the top to
 catch new submissions. Each page rechecks current candidates and visibility.
 
-For a structured issue inventory through the SDK or full-profile `list_issues`,
+For a structured issue inventory through the SDK or `search_work`,
 keep the same filters and `limit` (default 50, maximum 100). Start without a
 `cursor`, pass each `next_cursor` back as `cursor` (the tool's `next` names it),
 and stop when `has_more` is false. Rows are in id order, so an issue created
@@ -323,7 +323,7 @@ status or assignment or claims the issue, or anyone claims it again, so decide
 what happens to the work and say so on the issue. Empty or clipped results do not prove fleet health,
 process liveness or complete history.
 
-Narrow profiles carry `wait_for_events`, not `recent_events`. To drain immediately,
+Every profile reads the feed with `wait_for_events`. To drain immediately,
 call `wait_for_events(after=processed_cursor, wait=0)` with **no event filters**.
 Process the visible events in order, follow `has_more`/`next_after` to drain further
 batches, and advance with `advance_desk_cursor(after_id=last_processed_id)` only

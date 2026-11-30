@@ -273,24 +273,6 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             return desk
         return results.section(desk, section, offset)
 
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def my_office() -> dict:
-        """Your cubicle: active leases, declared paths, and a checkout branch hint.
-        At most one active lease is workflow guidance, not a server quota. START HERE if you
-        already know who you are and only need the job.
-
-        `seated` is true only when you hold exactly one active lease. `chair`
-        names the issue, generation, declared_paths, and `checkout_hint`
-        (a branch name — Athena does not create git remotes). `next_to_sit`
-        is the first delegated issue when you are standing.
-
-        `fence.basis` says how declared paths are compared: "lexical, root
-        unknown" with no root catalog, "same root" with one.
-
-        RESERVES NOTHING. Claim through claim_issue. complete_claim stands
-        you up; it closes the issue only with close_status."""
-        return client.my_office()
-
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_project_floor(
         project_id: int, section: AnswerSection | None = None, offset: ListOffset = 0
@@ -377,76 +359,6 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         an expired control means the clock ran out, and only the operator can
         judge why. Narrow with agent_id."""
         return client.agent_answerability(agent_id=agent_id)
-
-    # Liveness: every call refreshes last-seen.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
-    def worker_heartbeat(
-        worker_key: str,
-        node_label: str | None = None,
-        capabilities: list[str] | None = None,
-        state: str = "running",
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Register or refresh YOUR worker process, and find out whether the
-        operator asked you to stop.
-
-        Call this on a timer with a stable worker_key (one per process). The reply
-        carries `kill_requested`: when it is true, the operator wants this worker
-        to shut down. Athena CANNOT signal your process — asking is the whole
-        mechanism, so honoring it is your job. Heartbeat with state='stopping' to
-        confirm you heard, then state='stopped' when you have finished.
-
-        node_label says where you run and capabilities what you can do; both are
-        yours to declare and Athena never routes or authorizes on either. A
-        heartbeat proves you REPORTED, never that you are alive: going quiet reads
-        as stale, not stopped."""
-        return client.worker_heartbeat(
-            worker_key=worker_key,
-            node_label=node_label,
-            capabilities=capabilities,
-            state=state,
-            idempotency_key=idempotency_key,
-        )
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def list_workers(
-        agent_id: int | None = None, limit: int = 100, offset: ListOffset = 0
-    ) -> ListResult:
-        """The worker registry — which agent processes are reporting, on what node,
-        with what capabilities, and which were asked to stop. Admins see the whole
-        fleet; anyone else sees only their own workers. `reporting_state` is
-        cooperative presence, not process liveness."""
-        return window(
-            lambda rows: client.list_workers(agent_id=agent_id, limit=rows),
-            limit=limit,
-            offset=offset,
-            cap=WORKER_LIST_CAP,
-        )
-
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
-    def request_worker_kill(
-        worker_id: int,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Admin: ask a worker to stop.
-
-        This RECORDS AN INSTRUCTION; it does not end a process. The worker learns
-        of it on its next heartbeat and is expected to honor it. `kill_state`
-        reports only what has actually been said: 'requested' until the worker
-        acknowledges, 'acknowledged_but_reporting' if it heard and kept running.
-        A worker that goes silent is stale, never 'terminated'. Requires an admin
-        token."""
-        return client.request_worker_kill(worker_id, idempotency_key=idempotency_key)
-
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
-    def cancel_worker_kill(
-        worker_id: int,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Admin: withdraw a kill request the worker has not acknowledged yet.
-        Refused once acknowledged — it may already be shutting down. Requires an
-        admin token."""
-        return client.cancel_worker_kill(worker_id, idempotency_key=idempotency_key)
 
     @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ADDS)
     def create_run_control(
@@ -566,7 +478,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         instead), a destroyed row is a trapdoor. Refused too when the event was
         already undone, was imported from another system, or when its effect is no
         longer in force (someone already changed it back). Find event ids with
-        `recent_events(...)`."""
+        `wait_for_events`."""
         return client.undo_action(event_id, idempotency_key=idempotency_key)
 
     @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)

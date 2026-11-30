@@ -9,8 +9,6 @@ list_run_events — through the real transport pieces: AthenaClient against the
 app, and the FastMCP tool for whoami.
 """
 
-import json
-
 from fastapi.testclient import TestClient
 
 from athena.main import create_app
@@ -51,23 +49,6 @@ def test_whoami_reports_identity_scopes_and_active_run(tmp_path):
         admin.__exit__(None, None, None)
 
 
-def test_whoami_tool_merges_identity_with_the_current_run(tmp_path):
-    import asyncio
-
-    from athena.mcp.server import build_server
-
-    admin, agent, user = _workspace(tmp_path, "whoami_tool.db")
-    try:
-        server = build_server(agent)
-        result = asyncio.run(server.call_tool("whoami", {}))
-        payload = json.loads(result[0][0].text)
-        assert payload["email"] == "sol@e.com"
-        assert payload["scopes"] == ["read", "issue:write"]
-        assert payload["run"]["run_id"] == "sol-session"
-    finally:
-        admin.__exit__(None, None, None)
-
-
 def test_list_issue_comments_reads_the_thread_oldest_first(tmp_path):
     admin, agent, _ = _workspace(tmp_path, "comments.db")
     try:
@@ -99,60 +80,10 @@ def test_notifications_inbox_roundtrip(tmp_path):
         assert unread[0]["target_kind"] == "issue"
         assert unread[0]["target_id"] == issue["id"]
 
-        cleared = agent.mark_all_notifications_read()
-        assert cleared == {"count": 1}
+        agent.mark_notification_read(unread[0]["id"])
         assert agent.list_notifications(unread=True) == []
         # The read history is still there — cleared, not deleted.
         assert len(agent.list_notifications()) == 1
-    finally:
-        admin.__exit__(None, None, None)
-
-
-def test_notification_preferences_roundtrip_over_agent_client(tmp_path):
-    admin, agent, _ = _workspace(tmp_path, "priority-inbox.db")
-    try:
-        issue = admin.post(
-            "/issues", json={"title": "priority work", "priority": "high"}, headers=H1
-        ).json()
-        agent.watch("issue", issue["id"])
-        admin.patch(
-            f"/issues/{issue['id']}",
-            json={"status": "in_progress"},
-            headers=H1,
-        )
-
-        projected = agent.list_priority_notifications(unread=True)
-        assert projected["items"][0]["priority"] == "high"
-        assert projected["items"][0]["event_id"] > 0
-        assert projected["items"][0]["delivery_state"] == "immediate"
-
-        saved = agent.set_watch_preference(
-            "issue",
-            issue["id"],
-            priority="urgent",
-            digest_window_minutes=60,
-            idempotency_key="priority-pref",
-        )
-        assert saved["priority"] == "urgent"
-        assert (
-            agent.get_watch_preference("issue", issue["id"])["digest_window_minutes"]
-            == 60
-        )
-        projected = agent.list_priority_notifications(unread=True, digest=True)
-        assert projected["items"][0]["priority"] == "urgent"
-        assert projected["items"][0]["delivery_state"] == "digest"
-        assert projected["items"][0]["digest_bucket"]
-        assert agent.notification_priority_summary(unread=True)["by_priority"] == {
-            "urgent": {"total": 1, "muted": 0}
-        }
-
-        agent.clear_watch_preference(
-            "issue", issue["id"], idempotency_key="clear-priority-pref"
-        )
-        assert (
-            agent.list_priority_notifications(unread=True)["items"][0]["priority"]
-            == "high"
-        )
     finally:
         admin.__exit__(None, None, None)
 

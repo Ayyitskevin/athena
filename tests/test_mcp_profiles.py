@@ -267,17 +267,6 @@ def test_a_profile_never_exposes_a_tool_the_scope_filter_hides():
     assert "claim_issue" in _names(ISSUE_ONLY, mcp_server.PROFILES["seat"])
 
 
-def test_bulk_acknowledgement_is_in_no_seat_profile():
-    # WHY: K2. A seat under a profile cannot see the bulk tool at all; the
-    # targeted one stays. Under `full` nothing changes, which is the control.
-    for profile_name in ("seat", "seat+knowledge", "conductor"):
-        profile = mcp_server.PROFILES[profile_name]
-        for scopes in (SEAT_SCOPES, ADMIN, None):
-            assert "mark_notifications_read" not in _names(scopes, profile)
-        assert "mark_notification_read" in _names(SEAT_SCOPES, profile)
-    assert "mark_notifications_read" in _names(SEAT_SCOPES, mcp_server.PROFILES["full"])
-
-
 def test_conductor_assignment_and_delegation_still_require_issue_write():
     profile = mcp_server.PROFILES["conductor"]
     writes = {
@@ -407,7 +396,7 @@ def test_an_unset_profile_is_what_the_token_earns_and_full_only_by_name():
 
 def test_the_operator_profile_is_the_conductor_and_the_operators_levers():
     """WHY (operator O1.1): an operator supervising a fleet from their own
-    session, or a scheduled agent doing it, had `full` (148 tools) or a profile
+    session, or a scheduled agent doing it, had `full` (every tool) or a profile
     without approvals, run controls, account levers or run history."""
     operator = mcp_server.PROFILES["operator"]
     assert operator == mcp_server.PROFILES["conductor"] | OPERATOR_ADDITIONS

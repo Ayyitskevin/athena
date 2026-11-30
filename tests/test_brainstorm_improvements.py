@@ -124,7 +124,8 @@ def test_bulk_help_and_scope_do_not_suggest_acknowledging_unseen_work(desk):
     reader_tools = asyncio.run(build_server(client, scopes={"read"}).list_tools())
     assert "mark_notification_read" not in {t.name for t in reader_tools}
     tools = {t.name: t for t in asyncio.run(build_server(client).list_tools())}
-    assert "including rows not shown" in tools["mark_notifications_read"].description
+    # No tool acknowledges in bulk (O3.2 retired mark_notifications_read).
+    assert "mark_notifications_read" not in tools
     assert "not completion" in tools["mark_notification_read"].description
 
 

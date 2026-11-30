@@ -605,6 +605,14 @@ _MCP_ENTRIES: tuple[McpRefusalCode, ...] = (
         meaning="No tool of that name is registered in this session's profile.",
     ),
     McpRefusalCode(
+        code="retired",
+        meaning=(
+            "That tool is retired (operator specification O3.2): `instead` names "
+            "what to call. A retired name with one replacement is answered as it "
+            "where your session carries it."
+        ),
+    ),
+    McpRefusalCode(
         code="coordination_root_unconfirmed",
         meaning=(
             "The claim's answer did not confirm the coordination root you sent; "

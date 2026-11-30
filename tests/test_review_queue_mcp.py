@@ -273,7 +273,7 @@ def test_queue_is_one_new_read_and_completion_keeps_its_authority():
     # F9: list_eligible_accounts; F10: get_issue_prior_text; A11: get_idempotency_key;
     # H6: get_issue_comment; decision 8: assign_issue_to_seat; AD11:
     # list_fleet_seats
-    assert len(tools) == 148
+    assert len(tools) == 126
     assert mcp_server.TOOL_SCOPES[name] == mcp_server.READ_ONLY
     assert mcp_server.TOOL_SCOPES["complete_claim"] == "issue:write"
     assert name in mcp_server.PROFILES["conductor"]

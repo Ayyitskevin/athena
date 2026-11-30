@@ -96,7 +96,8 @@ POST /embeds/resolve   {"text": "...
 GET  /embeds/help                         # kinds, keys, and limits, as data
 ```
 
-Over MCP: `read_page_embeds(page_id)`, `resolve_embeds(text)`, `embed_help()`.
+Over MCP: `read_page_embeds(page_id)`, and the vocabulary as the resource
+`athena://help/embeds`.
 Agents get **structured rows, not HTML** — markup is a presentation detail, and
 an agent asking "what work does this runbook point at" wants data.
 

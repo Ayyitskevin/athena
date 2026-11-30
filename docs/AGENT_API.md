@@ -74,7 +74,6 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `begin_run` | *(client-side)* | read-only | Tag later writes with run_id: continue my_desk's identity.last_run, … |
 | `count_work` | `GET /issues/query/count` | read-only | How many issues a work query matches, ignoring paging — so a bounded … |
 | `current_run` | *(client-side)* | read-only | The run identity this session stamps on writes. |
-| `embed_help` | `GET /embeds/help` | read-only | The embed vocabulary as data: every kind, its keys, and the limits. |
 | `find_pages_by_title` | `GET /pages/by-title` | read-only | Find Mentor pages by their TITLE instead of a numeric id — the address you can … |
 | `get_agent_budget` | `GET /users/{user_id}/budget` | read-only | Read a user's durable action budget — how many metered writes it may … |
 | `get_attention_ranking` | `GET /attention/ranking` | read-only | The bounded "Now" queue you may see: your claim and control rows, … |
@@ -86,7 +85,6 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `get_issue_lease` | `GET /issues/{issue_id}/lease` | read-only | Who holds this issue's lease (generation, expiry, … |
 | `get_issue_prior_text` | `GET /issues/{issue_id}/prior-texts/{event_id}` | read-only | The title and body one edit replaced, as they were. event_id is the … |
 | `get_issue_runbook` | `GET /issues/{issue_id}/runbook` | read-only | The issue's runbook page of earlier runs' learnings, or {found: |
-| `get_issue_state` | `GET /issues/{issue_id}/state` | read-only | Reconstruct an issue's lifecycle state from the activity log. Pass … |
 | `get_issue_work_context` | `GET /issues/{ref}/work-context` | read-only | A bounded, current packet: one visible issue (issue_id: its number … |
 | `get_page` | `GET /pages/{page_id}` | read-only | Get one page. Its `_etag` is the if_match a guarded update_page … |
 | `get_page_version` | `GET /pages/{page_id}/versions/{version}` | read-only | Fetch one historical page revision by its version number (title + body as of … |
@@ -94,49 +92,36 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `get_project_floor` | `GET /projects/{project_id}/floor` | read-only | A project's floor: each open issue a chair, occupied by an agent … |
 | `get_project_review_queue` | `GET /projects/{project_id}/review-queue` | read-only | A project's current candidates with their exact-version reports; … |
 | `get_run_control` | `GET /run-controls/{control_id}` | read-only | One run control, for an admin or the agent it is addressed to. |
-| `get_run_fork_contract` | `GET /activity/runs/{run_id}/fork` | read-only | Validate a fork point inside a parent run and return the child-run … |
 | `get_run_lineage` | `GET /activity/runs/{run_id}/lineage` | read-only | Read a tagged run's causal tree: ancestors, the focal run's replayable … |
 | `get_run_replay` | `GET /activity/runs/{run_id}/replay` | read-only | Export one run as its portable replay ARTIFACT: the events in replay … |
 | `get_sprint` | `GET /sprints/{sprint_id}` | read-only | Get one sprint's descriptive fields and lifecycle state. Hidden and … |
-| `get_watch_preference` | `GET /watches/{target_kind}/{target_id}/preference` | read-only | Read YOUR priority, mute, and digest preference for one active watch. |
 | `link_graph` | `GET /{base}/{node_id}/graph` | read-only | The link neighbourhood around an issue or page, as you can see it. |
-| `list_activity_runs` | `GET /activity/runs` | read-only | Reconstruct one actor's recent activity into runs. Explicit X-Athena-Run … |
 | `list_dispatches` | `GET /dispatches` | read-only | What Athena has handed to the executor, newest first. Filter by … |
 | `list_eligible_accounts` | `GET /issues/{issue_id}/eligible-accounts` | read-only | The accounts that can see and work this issue, by id: {accounts: |
 | `list_fleet_seats` | `GET /fleet/seats/directory` | read-only | The agent seats assign_issue_to_seat takes: slug, name and … |
 | `list_issue_comments` | `GET /issues/{issue_id}/comments` | read-only | One issue's comments, oldest first, each an excerpt; … |
 | `list_issue_links` | `GET /issues/{issue_id}/links` | read-only | Read an issue's dependency links — what it blocks, what blocks it, and … |
-| `list_issues` | `GET /issues` | read-only | List Aegis issues, optionally filtered by a project-configured status, … |
 | `list_labels` | `GET /labels` | read-only | List the shared label vocabulary (id, name, color). |
 | `list_my_delegated_work` | `GET /delegations/me` | read-only | Issues delegated to you, without archived or done work unless … |
 | `list_notifications` | `GET /notifications/grouped`<br>`GET /notifications` | read-only | Your notifications (mentions, watched changes, delegations, lapsed … |
 | `list_page_versions` | `GET /pages/{page_id}/versions` | read-only | The page's superseded revisions, newest first (the live page is NOT one of … |
 | `list_pages` | `GET /spaces/{space_id}/pages` | read-only | A space's pages by title, without bodies; archived ones only with … |
-| `list_priority_notifications` | `GET /notifications/priority` | read-only | Read YOUR inbox as a priority/mute/digest projection. Priority is an … |
 | `list_projects` | `GET /projects` | read-only | List Aegis projects (id, key, name). |
 | `list_run_controls` | `GET /run-controls` | read-only | Operator requests on runs addressed to you, and your answers. |
 | `list_run_events` | `GET /activity` | read-only | Replay one run: exactly the activity events tagged with this run id, … |
 | `list_spaces` | `GET /spaces` | read-only | List Mentor spaces (id, key, name). |
 | `list_sprints` | `GET /projects/{project_id}/sprints` | read-only | List a project's sprints, optionally filtered by state … |
 | `list_subtasks` | `GET /issues/{issue_id}/children` | read-only | List the direct child issues (sub-tasks) nested under this issue. |
-| `list_workers` | `GET /workers` | read-only | The worker registry — which agent processes are reporting, on what node, … |
 | `my_desk` | `GET /desk` | read-only | START HERE. Your desk in one bounded read: `identity` (role, … |
-| `my_office` | `GET /office` | read-only | Your cubicle: active leases, declared paths, and a checkout branch hint. |
-| `notification_priority_summary` | `GET /notifications/priority/summary` | read-only | Count YOUR visible notifications by resolved priority and mute state. |
 | `page_backlinks` | `GET /pages/{page_id}/backlinks` | read-only | What references this page — the INCOMING edges of the knowledge graph. Each … |
 | `page_outgoing_links` | `GET /pages/{page_id}/outgoing-links` | read-only | What this page references — the OUTGOING edges of the knowledge graph (the … |
 | `project_timeline` | `GET /projects/{project_id}/timeline` | read-only | A project's roadmap: sprint lanes, the issues in them, and the declared … |
-| `query_help` | `GET /issues/query/help` | read-only | The work-query vocabulary as data: every field, its accepted values, … |
 | `read_page_embeds` | `GET /pages/{page_id}` | read-only | Resolve a Mentor page's live embeds to DATA, as you. |
-| `recent_events` | `GET /events` | read-only | Read the audit/event feed in ascending event-id order, with REST filters. |
 | `related_items` | `GET /{base}/{node_id}/related` | read-only | What cites what this cites, but is NOT linked to it yet. |
-| `resolve_embeds` | `POST /embeds/resolve` | read-only | Resolve embed directives in arbitrary text, as you. |
 | `search` | `GET /search` | read-only | Full-text search of issues and pages (kind='issue' or 'page' narrows): |
 | `search_work` | `GET /issues` | read-only | Find issues with a work query: `field:value` atoms joined by AND, `-` … |
-| `search_workspace` | `GET /search/workspace` | read-only | One ask across issues, pages, AND comments — use this when you do not … |
 | `unlinked_mentions` | `GET /{base}/{node_id}/unlinked-mentions` | read-only | Documents whose text NAMES this issue/page without linking to it. |
 | `wait_for_events` | `GET /events` | read-only | Events you may read, ascending, in place of a sleep loop: it holds … |
-| `whoami` | `GET /users/me` | read-only | Who am I? Your identity (id, email, role, agent flag), the acting … |
 
 ## Aegis write tools — scope: `issue:write`
 
@@ -165,7 +150,6 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `resume_claim_handoff` | `POST /issues/{issue_id}/claim-handoffs/{handoff_token}/resume` | idempotent | Acknowledge an open claim handoff as its current leaseholder, after … |
 | `set_issue_parent` | `PUT /issues/{issue_id}/parent` | idempotent | Nest an issue under a parent (no cycles), or omit parent_id to move … |
 | `set_issue_placement` | `PATCH /issues/{issue_id}` | idempotent | Atomically set an issue's project and sprint. Always provide BOTH … |
-| `set_issue_sprint` | `PUT /issues/{issue_id}/sprint` | idempotent | Put an issue into a sprint (which must belong to the issue's own … |
 | `start_playbook` | `POST /pages/{page_id}/start-playbook` | additive | Turn a playbook page's checklist into REAL WORK: one parent issue … |
 | `start_sprint` | `POST /sprints/{sprint_id}/start` | idempotent | Move a planned sprint to active. A project may have only one active … |
 | `unarchive_issue` | `POST /issues/{issue_id}/unarchive` | idempotent | Restore a previously archived issue to the active lists. Returns the issue. |
@@ -194,18 +178,14 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 |---|---|---|---|
 | `acknowledge_run_control` | `POST /run-controls/{control_id}/acknowledge` | idempotent | Record that you read a control addressed to your run: a receipt … |
 | `advance_desk_cursor` | `POST /desk/cursor` | idempotent | Record that you have handled every visible event up to `after_id`: |
-| `clear_watch_preference` | `DELETE /watches/{target_kind}/{target_id}/preference` | destructive, idempotent | Delete YOUR preference for a watch, restoring target/default priority. |
 | `complete_run_control` | `POST /run-controls/{control_id}/complete` | idempotent | Complete a control addressed to your run: steer and … |
 | `decline_run_control` | `POST /run-controls/{control_id}/decline` | idempotent | Decline a control addressed to your run, with the reason the operator … |
 | `heartbeat_agent_run` | `PUT /agent-runs/heartbeat` | additive | Report usage for this session's run (omit run_id); athena-mcp … |
 | `link_mention` | `POST /{base}/{source_id}/link-mention` | additive | Rewrite the SOURCE document so its first unlinked mention of the target … |
 | `mark_notification_read` | `POST /notifications/read_all`<br>`POST /notifications/{notification_id}/read` | idempotent | Mark your notifications read, after handling them. Pass exactly one: |
-| `mark_notifications_read` | `POST /notifications/read_all` | additive | Mark ALL unread notifications in YOUR inbox as read, including rows not shown … |
-| `set_watch_preference` | `PUT /watches/{target_kind}/{target_id}/preference` | destructive, idempotent | Replace YOUR preference for an active watch. Omit or pass null for a … |
 | `undo_action` | `POST /activity/{event_id}/undo` | idempotent | Undo one activity event by applying its registered inverse. |
 | `unwatch` | `DELETE /watches/{target_kind}/{target_id}` | destructive, idempotent | Unsubscribe YOUR inbox from a target you are watching. Errors 404 if … |
 | `watch` | `POST /watches` | idempotent | Subscribe YOUR inbox to a target so you learn it changed without … |
-| `worker_heartbeat` | `PUT /workers/heartbeat` | additive | Register or refresh YOUR worker process, and find out whether the … |
 
 ## Operator tools — scope: `admin`
 
@@ -213,7 +193,6 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 |---|---|---|---|
 | `activity_chain_status` | `GET /activity/chain` | read-only | Where the audit trail's hash chain stands (admin only). |
 | `agent_answerability` | `GET /fleet/answerability` | read-only | The per-agent ask-and-answer ledger (admin only). |
-| `cancel_worker_kill` | `DELETE /workers/{worker_id}/kill` | idempotent | Admin: withdraw a kill request the worker has not acknowledged yet. |
 | `clear_agent_budget` | `DELETE /users/{user_id}/budget` | destructive, idempotent | Admin: remove a user's budget, returning it to unlimited. Idempotent. |
 | `create_automation_rule` | `POST /automation/rules` | additive | Create an admin-only automation rule. Event rules use trigger_type='event' … |
 | `create_run_control` | `POST /run-controls` | additive | Admin: record a control request against a live run. |
@@ -231,7 +210,6 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `offboard_agent` | `POST /users/{user_id}/offboard` | destructive, idempotent | Admin one-click offboard: demote user_id to viewer, revoke every session, … |
 | `onboard_agent` | `POST /users/onboard_agent` | idempotent | Admin: provision a NEW agent teammate in one audited move — create its … |
 | `pause_agent` | `PUT /users/{user_id}/paused` | idempotent | Admin: PAUSE user_id — every authenticated action it attempts is … |
-| `request_worker_kill` | `POST /workers/{worker_id}/kill` | idempotent | Admin: ask a worker to stop. |
 | `resolve_idempotency_key` | `POST /idempotency-keys/{key_id}/resolve` | destructive, idempotent | Admin: settle one key from list_indeterminate_keys after reading the … |
 | `resume_agent` | `PUT /users/{user_id}/paused` | idempotent | Admin: RESUME a paused user_id — restores the account exactly as it … |
 | `revoke_agent_tokens` | `DELETE /users/{user_id}/tokens` | destructive, idempotent | Admin kill switch: revoke EVERY live API token held by user_id — the … |
@@ -317,6 +295,7 @@ with `isError` true and `status_code` null.
 |---|---|---|---|
 | `invalid_arguments` | none | The tool's arguments failed its own checks, so no request was sent; the detail names each argument and the rule it broke, `violations` lists them by path, `examples` shows each one's shape and `valid_arguments` the names the tool takes when one is not among them. | `(the tool called)`: call it again with the arguments corrected: `violations` names each, `examples` shows its shape, `valid_arguments` the names |
 | `unknown_tool` | none | No tool of that name is registered in this session's profile. |  |
+| `retired` | none | That tool is retired (operator specification O3.2): `instead` names what to call. A retired name with one replacement is answered as it where your session carries it. |  |
 | `coordination_root_unconfirmed` | none | The claim's answer did not confirm the coordination root you sent; the claim may already exist. Read the lease before acting. | `get_issue_lease`: issue_id; do not retry the claim without its root |
 | `athena_unreachable` | none | Athena could not be reached: the connection was never made, so nothing was sent and nothing was applied. Make the same call again after `retry_after_seconds`; local work can go on meanwhile. |  |
 | `athena_no_response` | none | A request was sent and Athena did not answer (reset or timed out); whether a write applied is unknown. Read the target's state before retrying. |  |
@@ -324,4 +303,4 @@ with `isError` true and `status_code` null.
 
 ---
 
-*148 tools. Generated from `mcp/tools_*.py` (each tool's declared scope and hints, and its body) and `mcp/client.py` (verb + path literals); the registration path is fail-closed, so a tool missing here cannot exist in the server either.*
+*126 tools. Generated from `mcp/tools_*.py` (each tool's declared scope and hints, and its body) and `mcp/client.py` (verb + path literals); the registration path is fail-closed, so a tool missing here cannot exist in the server either.*

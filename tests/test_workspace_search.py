@@ -17,13 +17,10 @@ The contract these encode:
     past the limit, not guessed.
 """
 
-import asyncio
-
 from fastapi.testclient import TestClient
 import pytest
 
 from athena.main import create_app
-from athena.mcp import server as mcp_server
 from athena.workflows import workspace_search
 
 H1 = {"X-Athena-Actor": "1"}
@@ -231,48 +228,3 @@ def test_anonymous_is_refused(client, seeded):
 
 
 # --- MCP --------------------------------------------------------------------
-
-
-def test_mcp_tool_forwards_and_enforces_the_limit_bound():
-    from mcp.server.fastmcp.exceptions import ToolError
-
-    class RecordingAthenaClient:
-        def __init__(self):
-            self.calls: list[tuple] = []
-
-        def search_workspace(self, query, *, limit_per_kind=None):
-            self.calls.append((query, limit_per_kind))
-            return {"schema": workspace_search.SCHEMA}
-
-    recorder = RecordingAthenaClient()
-    server = mcp_server.build_server(recorder)
-    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    schema = tools["search_workspace"].inputSchema["properties"]["limit_per_kind"]
-    # A nullable integer: anyOf options, or type ["integer", "null"] (AD9).
-    options = schema.get("anyOf") or [schema]
-    bounds = {
-        (option.get("minimum"), option.get("maximum"))
-        for option in options
-        if option.get("type") == "integer"
-        or (isinstance(option.get("type"), list) and "integer" in option["type"])
-    }
-    assert bounds == {
-        (workspace_search.MIN_LIMIT_PER_KIND, workspace_search.MAX_LIMIT_PER_KIND)
-    }
-    # The description has to tell an agent the two things it cannot infer from a
-    # schema: the grammar works here, and the groups are not cross-ranked.
-    description = tools["search_workspace"].description.lower()
-    assert "is:open" in description and "grouped by kind" in description
-
-    asyncio.run(server.call_tool("search_workspace", {"query": "is:open zebra"}))
-    assert recorder.calls == [("is:open zebra", None)]
-    with pytest.raises(ToolError):
-        asyncio.run(
-            server.call_tool(
-                "search_workspace",
-                {
-                    "query": "zebra",
-                    "limit_per_kind": workspace_search.MAX_LIMIT_PER_KIND + 1,
-                },
-            )
-        )

@@ -15,13 +15,18 @@ asks for it, unlike a tool description. Every profile serves all of them.
 The answer glossary is generated (``aegis/answer_glossary.py``, written by
 ``scripts/generate_agent_api.py``): the fixed explanations a lean desk or
 work-context answer leaves out, read once instead of on every call (AD2).
+
+Two more are read from Athena when asked (operator specification O3.2): the
+work-query and embed vocabularies, as the server's parsers emit them. They
+were tools a session listed on every call and almost never made.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from mcp.server.fastmcp import FastMCP
 
@@ -89,6 +94,13 @@ def read_document(filename: str) -> str:
         ) from exc
 
 
+def _asker(client: Any, method: str) -> Callable[[], str]:
+    def read() -> str:
+        return json.dumps(getattr(client, method)(), ensure_ascii=False)
+
+    return read
+
+
 def _reader(filename: str) -> Callable[[], str]:
     # No parameters: FastMCP registers a function with any as a URI template.
     def read() -> str:
@@ -97,8 +109,39 @@ def _reader(filename: str) -> Callable[[], str]:
     return read
 
 
-def register_resources(mcp: FastMCP) -> None:
-    """Serve every document as a resource on ``mcp``."""
+class Help(NamedTuple):
+    uri: str
+    name: str
+    #: The AthenaClient method that reads it.
+    read: str
+    description: str
+
+
+HELP: tuple[Help, ...] = (
+    Help(
+        uri="athena://help/query",
+        name="query-help",
+        read="query_help",
+        description=(
+            "The work-query vocabulary search_work and count_work accept: every "
+            "field, its values and the limits, as the server's parser emits it."
+        ),
+    ),
+    Help(
+        uri="athena://help/embeds",
+        name="embed-help",
+        read="embed_help",
+        description=(
+            "The embed vocabulary a page's athena blocks use: every kind, its "
+            "keys and the limits, as the server's parser emits it."
+        ),
+    ),
+)
+
+
+def register_resources(mcp: FastMCP, client: Any = None) -> None:
+    """Serve every document as a resource on ``mcp``, and, given the session's
+    client, the vocabularies read from Athena (``HELP``)."""
     for document in DOCUMENTS:
         mcp.resource(
             document.uri,
@@ -106,3 +149,12 @@ def register_resources(mcp: FastMCP) -> None:
             description=document.description,
             mime_type=MIME_TYPE,
         )(_reader(document.filename))
+    if client is None:
+        return
+    for help_ in HELP:
+        mcp.resource(
+            help_.uri,
+            name=help_.name,
+            description=help_.description,
+            mime_type="application/json",
+        )(_asker(client, help_.read))
