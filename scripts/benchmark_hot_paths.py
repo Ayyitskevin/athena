@@ -195,7 +195,11 @@ class Server:
         assert self.watcher.stdin is not None
         self.watcher.stdin.write(f"{self.process.pid}\n".encode())
         self.watcher.stdin.flush()
-        (self.scratch / "server.pid").write_text(f"{self.process.pid}\n")
+        # Written whole, then renamed into place: a reader that sees the file
+        # never sees it empty (a killed run's test read it between the two).
+        written = self.scratch / "server.pid.tmp"
+        written.write_text(f"{self.process.pid}\n")
+        written.replace(self.scratch / "server.pid")
         deadline = time.monotonic() + STARTUP_SECONDS
         while time.monotonic() < deadline:
             if self.process.poll() is not None:

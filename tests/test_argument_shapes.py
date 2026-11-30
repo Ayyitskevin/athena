@@ -79,13 +79,18 @@ def test_the_report_lists_and_yield_evidence_publish_their_item_shape():
     # E7.2): the seat's listing carried it twice, 690 bytes of it for a yield.
     # yield_claim says an item is a string or an object, and where the shape is.
     evidence = listed["complete_claim"].inputSchema["properties"]["evidence"]
+    objects = [o for o in evidence["items"]["anyOf"] if o["type"] == "object"]
     kinds = {
         kind
-        for option in evidence["items"]["anyOf"]
+        for option in objects
         for kind in option["properties"]["kind"].get("enum", [])
         + [option["properties"]["kind"].get("const")]
     }
     assert "command" in kinds
+    # A string is taken too, as a yield takes it, and kept as a note (E13).
+    assert {"type": "string", "description": "kept as kind note"} in evidence["items"][
+        "anyOf"
+    ]
     yielded = listed["yield_claim"].inputSchema["properties"]["evidence"]
     assert yielded["items"] == {"type": ["string", "object"]}
     assert "objects as complete_claim's" in listed["yield_claim"].description

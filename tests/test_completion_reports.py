@@ -193,7 +193,8 @@ INVALID_REPORTS = [
     {"uncertainty": "unknown"},
     {"uncertainty": [" "]},
     {"uncertainty": ["\ud800"]},
-    {"evidence": ["untyped"]},
+    {"evidence": [7]},
+    {"evidence": ["  "]},
     {"evidence": [{"kind": "file", "ref": "x", "scope": "unrun"}]},
     {"evidence": [{"kind": "url", "source": "x", "ref": "x", "scope": "unrun"}]},
     {"evidence": [{"kind": "file", "source": "x", "ref": "x", "scope": "verified"}]},
@@ -644,5 +645,53 @@ def test_registered_tool_and_agent_docs_define_unperformed_and_inconclusive(tmp_
             assert (
                 "integration check ran but timed out before producing a result" in text
             )
+    finally:
+        client.__exit__(None, None, None)
+
+
+def test_an_evidence_string_is_kept_as_a_note(tmp_path):
+    """WHY (habit E13): yield_claim takes evidence strings and complete_claim
+    refused them. A builder who finished with ["commit c03a86a", "pytest: 68
+    passed"] was refused before the shape was clear. A string is kept as the
+    reporter's line, naming no scope, beside the objects that do."""
+    client = _client(tmp_path)
+    try:
+        client.headers.update(HEADERS)
+        issue, generation = _claimed(client)
+        command = {
+            "kind": "command",
+            "command": "pytest -q",
+            "outcome": "68 passed",
+            "scope": "actual-run",
+        }
+        mcp = build_server(AthenaClient(client=client))
+        result = asyncio.run(
+            mcp.call_tool(
+                "complete_claim",
+                {
+                    "issue_id": issue["id"],
+                    "generation": generation,
+                    "evidence": ["commit c03a86a on origin/master", command],
+                },
+            )
+        )
+        assert json.loads(result[0][0].text)["released"] is True
+        (event,) = _completion_events(client, issue["id"])
+        assert lease_commands.reported_completion(event) == {
+            "evidence": [
+                {"kind": "note", "note": "commit c03a86a on origin/master"},
+                command,
+            ]
+        }
+        page = client.get(f"/aegis/issues/{issue['id']}/history", headers=HEADERS)
+        assert page.status_code == 200, page.text
+        assert "note · commit c03a86a on origin/master · no reported scope" in page.text
+        # The stored shape is accepted as sent, and a yield writes it as its line.
+        assert lease_commands._normalize_completion_report(
+            evidence=[{"kind": "note", "note": "x"}]
+        ) == {"evidence": [{"kind": "note", "note": "x"}]}
+        assert lease_commands._handoff_evidence_texts(
+            [{"kind": "note", "note": "x"}]
+        ) == ["x"]
     finally:
         client.__exit__(None, None, None)

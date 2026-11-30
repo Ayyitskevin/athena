@@ -7,7 +7,8 @@ rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
 (#509); E4 and E5 (#510); E6.2, E7.1 and E8 (#511). E6.1 was revised: see
 D60. Accepted on 2026-11-30 by the same study run again (see Acceptance):
 eight measures met, one met for every issue that waited on a check, one not
-exercised, and E8 not shown.**
+exercised, and E8 not shown. The five follow-ups that run found, E9 to E13,
+are specified and built in one pull request (see Follow-ups).**
 Requirement IDs begin `E`. Decision IDs continue the recovery
 specification's, from D54.
 
@@ -396,3 +397,116 @@ the project block belongs near the top of the packet; `unlink_issues` belongs
 wherever `link_issues` is; a guessed tool name that only ever means one tool
 (`list_comments`) could answer as that tool; and `complete_claim` should take
 the evidence strings `yield_claim` takes.
+
+## Follow-ups (E9 to E13)
+
+What the acceptance run found that the requirements above did not cover.
+Each is small, and each answers a finding of
+[`reports/habit-acceptance-2026-11-30.md`](reports/habit-acceptance-2026-11-30.md).
+Decided by the advisor's default ("go with your recs"), each reversible.
+
+**E9. A peer's check leaves the work on the checker's desk.** E5.1 took a
+slice off the desk of whoever answers for it by the ready rule's definition
+of an answer, so any comment did it. A peer who passed two slices in a
+comment took both off the conductor's desk, and she found them by listing
+everything. Now only an act by an account that answers for the issue (its or
+its parent's creator or assignee, or whoever delegated it to the completer)
+takes it off `work.to_check`. A comment by anyone else still offers the issue
+back to its completer, unchanged, since Athena cannot tell a passing comment
+from one that says what is missing; the checker reads the comment and closes
+on it or not. *Done when* a slice passed by a peer's comment stays on the
+conductor's desk until she comments or closes it.
+
+**E10. The project's rules come right after the issue.** E8's block was
+serialized last, at character 5,103 of 6,746, and the seat it was for skipped
+it. It is now the third key of a work context, after `issue` and
+`issue_etag`, in the lean and the full packet. Nothing else moves. *Done
+when* a seat on an issue that links no page finds the repository from the
+project block.
+
+**E11. `unlink_issues` is wherever `link_issues` is**: seat+knowledge and
+the conductor set. A conductor blocked two checks on their slices, could not
+remove the links, and filed two new issues in their place. Its arguments are
+unchanged (`target_id` stays a number). *Done when* every profile that lists
+`link_issues` lists `unlink_issues` (a test).
+
+**E12. A guessed tool name that only ever means one tool answers as it.**
+`list_comments` was guessed four times in the study and six in the
+acceptance run; E1.3 named the right tool, and the call was made twice.
+`list_comments` now runs `list_issue_comments`, and `add_comment` (guessed
+once) runs `comment_on_issue`, where the session carries that tool, as
+`issue` and `key` are `issue_id`. A refusal names the tool that ran. Only
+names the runs logged are aliases; neither is listed. *Done when* both
+answer as their tools and a session without the tool answers the name as
+unknown.
+
+**E13. `complete_claim` takes the evidence strings `yield_claim` takes.** A
+builder finished with `["commit c03a86a on origin/master", "pytest: 68
+passed"]` and was refused. A string is now kept as a new evidence kind,
+`{kind: "note", note}`: the line in the reporter's words, naming no `scope`,
+so nothing says it was run. The issue page shows it as "note · ... · no
+reported scope". A `command` object is still what to send for a command
+that ran. *Done when* a completion with string evidence is kept as notes and
+read back the same.
+
+**Considered and not done:**
+
+- *Telling the pass from the fail.* A verdict on a comment would let a passing
+  check skip the builder. It is a new write for one finding; E9 keeps every
+  check visible to whoever closes instead.
+- *A count of comments since the completion on the to-check row.* The desk's
+  move opens the work context, which shows them.
+- *`link_issues` with `remove`.* Cheaper in the listing (about 60 bytes where
+  `unlink_issues` costs 792), and a second way to unlink in the full set.
+- *A key for `unlink_issues`' `target_id`.* Nobody was refused for it; E1
+  widened `issue_id` only.
+- *The steer noticed by refusal, and a desk move to wait on one blocker not
+  followed* (findings 6 and 7). Neither cost more than time; nothing changes.
+
+**Compatibility.** E9 keeps a row on `work.to_check` that a third account's
+act used to remove; the ready rule is unchanged. E10 reorders one optional
+key of the work context; JSON readers that look up keys are unaffected. E11
+adds a tool to two listings (seat+knowledge 43,018 to 43,866 bytes,
+conductor 46,960 to 47,808, with E13). E12 adds two names that were refused
+as unknown. E13 accepts what was refused (seat listing 33,758 to 33,814),
+adds an evidence kind every reader of reports handles, and changes no stored
+report. Not changed: routes, tables, visibility, what closes an issue,
+coverage floors.
+
+**Decisions.**
+
+- **D62.** Only an act by an account that answers for an issue answers a
+  completion for `work.to_check`. To reverse: drop `answerer_sql` from
+  `build_to_check`'s `answered_sql` call.
+- **D63.** The project block is second in the work context. To reverse: move
+  the field back to the end of `IssueWorkContextOut`.
+- **D64.** `unlink_issues` goes with `link_issues`. To reverse: `FULL_ONLY`.
+- **D65.** `list_comments` and `add_comment` answer as their tools. To
+  reverse: empty `TOOL_ALIASES`.
+- **D66.** An evidence string is a `note`. To reverse: refuse strings in
+  `_normalize_completion_report`; stored notes stay readable only while the
+  kind is known, so keep `note` in `COMPLETION_EVIDENCE_KINDS`.
+
+**Delivery.** One pull request, merged when hosted CI is green and the local
+product gate passes on its head, then a short targeted run with fresh agents
+for E9, E10 and E13 rather than the whole study again.
+
+**Checked** on 2026-11-30, before merge, on the acceptance run's instance
+running this code: two fresh sessions (the conductor on the mid-size model,
+a seat on the small one with the seat set) and, set up by the operator, a
+builder's completion and a peer's passing check.
+
+- *E9 met.* The builder completed a slice, left it open, and a peer passed it
+  in a comment. The conductor's first desk named it as her first move. She
+  checked it against the conventions page, found the README not updated
+  (which the builder's report and the peer's PASS had both missed), and kept
+  it open with a comment saying so. As E5.1 was first built, the peer's
+  comment would have taken it off her desk.
+- *E10 met.* The seat's issue linked no page, and its tool set opens none. It
+  read the clone path and test command from the project block, now at
+  character 1,394 of the packet, and fixed the bug without asking.
+- *E13 exercised by the setup only.* The builder's string evidence was kept
+  as a note. The seat read `complete_claim`'s schema and sent objects.
+- The two sessions made 20 calls, none refused. E11 and E12 were not called
+  for.
+

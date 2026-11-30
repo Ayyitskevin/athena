@@ -1204,8 +1204,30 @@ def named_issue(tool: Any, arguments: Any, number_of: Callable[[str], int]) -> A
     return named
 
 
+#: Tool names agents guess that only ever mean one tool here (habit E12), each
+#: answered as that tool where the session carries it. Only names the runs
+#: logged: `list_comments` ten times over two runs, `add_comment` once.
+TOOL_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "list_comments": "list_issue_comments",
+        "add_comment": "comment_on_issue",
+    }
+)
+
+
+def called_as(mcp: FastMCP, name: str) -> str:
+    """The tool a call of ``name`` runs: the tool its alias names, when this
+    session carries that tool and no tool of the name itself; otherwise
+    ``name``, which is answered as any name is."""
+    target = TOOL_ALIASES.get(name)
+    if target is None or sdk_tool(mcp, name) is not None:
+        return name
+    return target if sdk_tool(mcp, target) is not None else name
+
+
 def _name_an_issue_one_way(mcp: FastMCP, client: Any) -> None:
-    """Every call, in-process or over the wire, goes through ``named_issue``.
+    """Every call, in-process or over the wire, goes through ``named_issue``,
+    by the tool it runs (``called_as``).
 
     Both paths end in ``FastMCP.call_tool`` (the protocol handler below calls
     it too), so it is wrapped once, on this server only. A failure here is
@@ -1213,6 +1235,7 @@ def _name_an_issue_one_way(mcp: FastMCP, client: Any) -> None:
     call = mcp.call_tool
 
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
+        name = called_as(mcp, name)
         try:
             arguments = named_issue(
                 sdk_tool(mcp, name), arguments, lambda key: client.issue_number(key)
@@ -1643,6 +1666,7 @@ def tool_failure_for(mcp: FastMCP, name: str, exc: BaseException) -> dict[str, A
     """``tool_failure`` for a call of the tool ``name``: what the wire carries.
     An argument refusal also gets its examples and ``next`` (AD9); an unknown
     tool name gets what was probably meant (habit E1.3)."""
+    name = called_as(mcp, name)
     failure = tool_failure(exc)
     if failure.get("code") == "invalid_arguments":
         registered = sdk_tool(mcp, name)

@@ -295,6 +295,14 @@ def _plan(world: dict[str, Any], admin: TestClient) -> list[Step]:
                 "relation": "relates",
             },
         ),
+        (
+            "unlink_issues",
+            lambda s: {
+                "issue_id": big,
+                "relation": "relates",
+                "target_id": world["small"]["id"],
+            },
+        ),
         ("assign_issue", lambda s: {"issue_id": big, "assignee_id": world["sol"]}),
         (
             "set_issue_parent",
