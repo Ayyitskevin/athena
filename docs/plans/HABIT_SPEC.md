@@ -4,8 +4,10 @@ Date: 2026-11-29. Baseline: `fb010d0` (`main` after the recovery
 specification, #508).
 Status: **specified. Accepted by the owner on 2026-11-29 ("lets go with your
 rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
-(#509); E4 and E5 (#510); E6.2, E7.1 and E8 (group 3). E6.1 was revised:
-see D60.**
+(#509); E4 and E5 (#510); E6.2, E7.1 and E8 (#511). E6.1 was revised: see
+D60. Accepted on 2026-11-30 by the same study run again (see Acceptance):
+eight measures met, one met for every issue that waited on a check, one not
+exercised, and E8 not shown.**
 Requirement IDs begin `E`. Decision IDs continue the recovery
 specification's, from D54.
 
@@ -352,14 +354,45 @@ acceptance test.
 
 | measure | baseline | target | now |
 |---|---|---|---|
-| refusals for the way a call names an issue | 12 | 0 | |
-| an unknown tool name is answered with one that works | no | yes | |
-| waits that re-read events already given | 41 of 68 | 5 or fewer | |
-| refusals while asking a one-line question | 2 | 0 | |
-| the wrong ETag passed to a claim | 1 | 0 | |
-| issues left for a check, named on the checker's first desk | 0 of 3 | every one | |
-| a completion that leaves the issue open says who checks | no | yes | |
-| an issue delegated with no assignee has someone who answers for it | no | yes | |
-| a seat on an issue that links no page finds the repository | asked | without asking | |
-| the seat's tool listing | 33,992 bytes | lower | |
-| a lean desk with nothing on it | 2,356 bytes | lower | |
+| refusals for the way a call names an issue | 12 | 0 | 0 |
+| an unknown tool name is answered with one that works | no | yes | yes (3 of 3 kinds) |
+| waits that re-read events already given | 41 of 68 | 5 or fewer | 0 of 44 |
+| refusals while asking a one-line question | 2 | 0 | 0 |
+| the wrong ETag passed to a claim | 1 | 0 | 0 |
+| issues left for a check, named on the checker's first desk | 0 of 3 | every one | 5 of 5 that waited on a check; 2 closable after a passing check comment were not |
+| a completion that leaves the issue open says who checks | no | yes | yes |
+| an issue delegated with no assignee has someone who answers for it | no | yes | not exercised: nothing was delegated (D60, revised) |
+| a seat on an issue that links no page finds the repository | asked | without asking | did not ask, but read it on another issue's link; not shown |
+| the seat's tool listing | 33,992 bytes | lower | 33,758 bytes |
+| a lean desk with nothing on it | 2,356 bytes | lower | 1,111 bytes |
+
+## Acceptance
+
+The study run again on `dc78b63`, as
+[`reports/habit-acceptance-2026-11-30.md`](reports/habit-acceptance-2026-11-30.md)
+records: the same work, briefs, accounts, operator answers, steer and
+overnight issues; ten sessions, eight on the mid-size model and two on the
+small one. Tally 0.1 shipped with 100 tests passing.
+
+- 259 calls, 13 refused (5%), where 243 calls had 28 refused (11.5%). The
+  small model's refusals fell from 23% to 5%. None was for the way a call
+  named an issue, none came from asking a question, and every unknown tool
+  name was answered with the tool that works.
+- No wait re-read events the session had been given, though the conductor
+  sent a cursor she had already read past nine times. Waiting fell from 28% of calls to 17%.
+- The conductor assigned every slice and delegated none, where she did both
+  to four of five slices; she read the difference from the descriptions.
+- The conductor's desk named every slice that waited on her check, each as
+  her first move. It did not name two slices whose re-check had passed: a
+  passing check arrives as a comment, and a comment answers a completion, so
+  it sent each back to its builder instead (E5.1's rule, read too widely).
+- E8 is not shown. The small-model seat found the repository without asking,
+  but from a page another of its issues linked; it skipped the project
+  block, which the packet carried last.
+
+What the run found that this specification did not cover, for the next one:
+a passing check comment should leave a slice closable on the conductor's desk;
+the project block belongs near the top of the packet; `unlink_issues` belongs
+wherever `link_issues` is; a guessed tool name that only ever means one tool
+(`list_comments`) could answer as that tool; and `complete_claim` should take
+the evidence strings `yield_claim` takes.
