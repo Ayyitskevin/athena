@@ -210,6 +210,16 @@ def automation_loop_disabled(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def parked_subsystems_served(monkeypatch):
+    # Five subsystems are parked by default (operator specification O3.1): their
+    # routes answer 410 and their tools leave the listing. The code and tables
+    # stay for a review cycle, so the suite keeps testing them, served again as
+    # ATHENA_UNPARK=all serves them. tests/test_parked.py sets it back to the
+    # default to test what a fresh install does.
+    monkeypatch.setattr(config, "UNPARK", "all")
+
+
+@pytest.fixture(autouse=True)
 def isolated_attachment_dir(tmp_path, monkeypatch):
     # Attachments write blobs to config.ATTACH_DIR; point it at a per-test temp dir
     # so uploads never land in the repo and tests can't see each other's files.

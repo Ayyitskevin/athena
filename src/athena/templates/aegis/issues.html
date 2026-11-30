@@ -12,7 +12,7 @@
        (#issues-table gains .htmx-request → §8 fades it) during its swap. #}
     <div class="header-actions" hx-indicator="#issues-table">
         {% if can_write %}<a href="/aegis/issues/new" class="button">+ New Issue</a>{% endif %}
-        {% if request.state.user %}
+        {% if request.state.user and not parked("saved_filters") %}
         <a href="/aegis/filters" class="button secondary">Saved filters</a>
         <a href="{{ save_filter_url }}" class="button secondary">★ Save current view</a>
         {% endif %}

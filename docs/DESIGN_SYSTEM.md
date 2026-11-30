@@ -192,6 +192,12 @@ don't add routes without also placing them in one of these five groups.
 | Intervene | asking for a human now | `/admin/run-controls` `/inbox` + the fleet-attention links |
 | Trust | evidence you can hand over | `/admin/security` `/admin/users` |
 
+A parked subsystem's links leave the navigation and every page while it is
+parked (operator specification O3.1): templates ask `parked("<name>")`, and
+`ATHENA_UNPARK` brings the links back with the routes. Today that is
+`/aegis/filters`, `/admin/automation`, `/admin/webhooks`, a project's sprints
+and timeline, and an issue's or page's graph.
+
 Account settings (`/settings/password`, `/settings/identities`) live in the user
 menu — they are not steps in the loop. `/`, where the logo links, is the
 dashboard for a signed-in session and the landing page signed out.

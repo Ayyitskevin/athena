@@ -17,7 +17,7 @@ HTTP work lives in client.py (SDK-free, unit-tested).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 import difflib
 from functools import cache, wraps
 import inspect
@@ -29,6 +29,7 @@ import secrets
 import sys
 from types import MappingProxyType
 from typing import Annotated, Any, Final, Literal, NamedTuple, NoReturn
+from weakref import WeakKeyDictionary
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -60,6 +61,7 @@ from athena.core import (
     idempotency,
     list_cursor,
     notifications,
+    parked as parking,
     refusal_codes,
     run_context,
     run_control_commands,
@@ -1036,11 +1038,21 @@ class TokenRejected(RuntimeError):
 _REJECTED_TOKEN_STATUSES = frozenset({401, 403})
 
 
-def probe_scopes(client: AthenaClient) -> frozenset[str] | None:
-    """Ask Athena what the session's token may do, failing OPEN to the full
-    surface when Athena cannot answer. Filtering is ergonomics; the REST layer
-    is the boundary — so an unreachable or failing server at MCP startup must
-    not change which tools exist, only who answers 403 later.
+class Probe(NamedTuple):
+    """What the startup whoami decides about a session's tool surface."""
+
+    #: The token's scopes; None presents the full surface.
+    scopes: frozenset[str] | None
+    #: The subsystems this Athena parks (O3.1): their tools are left out.
+    parked: tuple[str, ...] = ()
+
+
+def probe(client: AthenaClient) -> Probe:
+    """Ask Athena what the session's token may do and what it parks, failing
+    OPEN to the full surface when Athena cannot answer. Filtering is
+    ergonomics; the REST layer is the boundary — so an unreachable or failing
+    server at MCP startup must not change which tools exist, only who answers
+    403 (or 410, for a parked subsystem's tool) later.
 
     A 401 or 403 is different: Athena answered and refused the token, so every
     tool would answer the same. That raises ``TokenRejected`` and ``main()``
@@ -1052,9 +1064,9 @@ def probe_scopes(client: AthenaClient) -> frozenset[str] | None:
     surprise whoami to every test harness and every embedding caller. The one
     place that wants the probe wires it."""
     if os.environ.get("ATHENA_MCP_ALL_TOOLS") == "1":
-        return None
+        return Probe(None)
     try:
-        scopes = client.whoami().get("scopes")
+        me = client.whoami()
     except AthenaError as exc:
         if exc.status_code in _REJECTED_TOKEN_STATUSES:
             raise TokenRejected(
@@ -1065,11 +1077,22 @@ def probe_scopes(client: AthenaClient) -> frozenset[str] | None:
                 "removed. Not starting."
             ) from exc
         _warn_full_surface()
-        return None
+        return Probe(None)
     except Exception:  # noqa: BLE001 — startup probe; the boundary is REST
         _warn_full_surface()
-        return None
-    return None if scopes is None else frozenset(scopes)
+        return Probe(None)
+    scopes = me.get("scopes")
+    # An Athena from before O3 says nothing of parking: nothing is left out.
+    named = me.get("parked")
+    return Probe(
+        None if scopes is None else frozenset(scopes),
+        tuple(str(name) for name in named) if isinstance(named, list) else (),
+    )
+
+
+def probe_scopes(client: AthenaClient) -> frozenset[str] | None:
+    """The token's scopes alone, as :func:`probe` reads them."""
+    return probe(client).scopes
 
 
 def _warn_full_surface() -> None:
@@ -1080,11 +1103,17 @@ def _warn_full_surface() -> None:
     )
 
 
+#: The tools each server leaves out because their subsystem is parked (O3.1),
+#: so an unknown-tool answer can say so. Weak, so a test's server is not kept.
+_PARKED_OUT: WeakKeyDictionary[FastMCP, frozenset[str]] = WeakKeyDictionary()
+
+
 def build_server(
     client: AthenaClient,
     *,
     scopes: frozenset[str] | None = None,
     profile: frozenset[str] | None = None,
+    parked: Iterable[str] = (),
 ) -> FastMCP:
     """Build the MCP server, binding every tool to a pre-built Athena client.
     Separated from main() so tests can inject a TestClient-backed AthenaClient.
@@ -1097,9 +1126,15 @@ def build_server(
 
     ``profile`` narrows further to a named tool set (``PROFILES``); None is
     ``full``. It intersects ``scopes``, so it can only hide. ``main()`` wires
-    ``profile_from_env``."""
+    ``profile_from_env``.
+
+    ``parked`` names the subsystems Athena parks (O3.1, what ``GET /me``
+    reports): their tools are left out of every profile. Empty, the default,
+    leaves nothing out; ``main()`` wires what :func:`probe` read."""
     token_scopes = scopes
+    parked_out = parking.tools_of(parked)
     mcp = FastMCP("athena", instructions=SERVER_INSTRUCTIONS)
+    _PARKED_OUT[mcp] = parked_out
 
     def preserve_athena_errors(function):
         """Keep REST error metadata machine-readable across the MCP boundary."""
@@ -1127,7 +1162,7 @@ def build_server(
         if name in registered:
             raise RuntimeError(f"MCP tool {name!r} is defined twice")
         registered.add(name)
-        if not (
+        if name in parked_out or not (
             _tool_visible(declaration.scope, token_scopes)
             and _in_profile(name, profile)
         ):
@@ -1298,6 +1333,10 @@ def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str,
     tool exists and this session does not carry it, or the closest that it
     does. In the habit study `list_comments` was tried four times and
     `get_page` by a seat, each answered "Unknown tool" and nothing else."""
+    if name in _PARKED_OUT.get(mcp, frozenset()):
+        subsystem = parking.tool_subsystem(name)
+        assert subsystem is not None, name
+        return {**failure, **parking.refusal(subsystem)}
     if name in declared() and sdk_tool(mcp, name) is None:
         return {
             **failure,
@@ -1820,18 +1859,19 @@ def main() -> None:
     # session carries. Fails open when Athena cannot answer, exits when it
     # rejects the token; ATHENA_MCP_ALL_TOOLS=1 skips entirely.
     try:
-        scopes = probe_scopes(client)
+        found = probe(client)
     except TokenRejected as exc:
         print(f"athena-mcp: {exc} (ATHENA_BASE_URL={base_url})", file=sys.stderr)
         raise SystemExit(1) from None
-    # The session reports its own liveness from here on (Q8.1): a daemon
-    # thread, so it ends with the process, which is the point.
+    scopes = found.scopes
     if not os.environ.get(PROFILE_ENV, "").strip():
         unset = unset_profile(scopes)
         profile = None if unset == FULL_ONLY else _profile(unset)
+    # The session reports its own liveness from here on (Q8.1): a daemon
+    # thread, so it ends with the process, which is the point.
     session = checkins.SessionCheckins(client, interval=checkin_seconds)
     session.start()
     try:
-        build_server(client, scopes=scopes, profile=profile).run()
+        build_server(client, scopes=scopes, profile=profile, parked=found.parked).run()
     finally:
         session.stop()

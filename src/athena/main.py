@@ -17,6 +17,7 @@ import secrets
 from pathlib import Path
 import sqlite3
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.openapi.docs import (
@@ -27,6 +28,7 @@ from fastapi.openapi.docs import (
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import escape
 from starlette._utils import get_route_path
 
 from athena import __version__ as athena_version
@@ -47,7 +49,7 @@ from athena.workflows import playbook_api as workflows_playbook_api
 from athena.workflows import workspace_search_api as workflows_workspace_search_api
 from athena.aegis import dispatch_api as aegis_dispatch_api
 from athena.aegis import forge_api as aegis_forge_api
-from athena.web import chips, render
+from athena.web import chips, form_errors as web_form_errors, render
 from athena.web.nav import NavCounts
 from athena.aegis import embeds_api as aegis_embeds_api
 from athena.aegis import filters_api as aegis_filters_api
@@ -77,6 +79,7 @@ from athena.core import (
     feed_observers,
     fleet_seats_api,
     notifications_api,
+    parked,
     provenance,
     rate_limits,
     refusals,
@@ -215,6 +218,29 @@ _SESSION_SENSITIVE_PATH_ROOTS = ("/auth", "/login", "/logout", "/settings")
 
 def _path_matches_root(path: str, root: str) -> bool:
     return path == root or path.startswith(root + "/")
+
+
+#: The roots of the pages a person's browser asks for. A parked route under
+#: one answers the refused page inside the shell; any other answers JSON.
+_PAGE_ROOTS = ("/aegis", "/admin", "/mentor")
+
+
+def _parked_response(request: Request, name: str) -> Response:
+    """What a parked subsystem's route answers (operator specification O3.1):
+    410, code ``parked``, saying why and what to use instead."""
+    body = parked.refusal(name)
+    path = get_route_path(request.scope)
+    if not any(_path_matches_root(path, root) for root in _PAGE_ROOTS):
+        return JSONResponse(status_code=410, content=body)
+    back = web_form_errors.back_link(request)
+    if parked.route_subsystem(urlsplit(back).path) is not None:
+        # The section's own index is parked too (/admin/automation): home.
+        back = "/"
+    return web_form_errors.BrowserRefusal(
+        f'<div class="error">{escape(body["detail"])}</div>',
+        status_code=410,
+        back=back,
+    )
 
 
 def _append_vary(response: Response, *dimensions: str) -> None:
@@ -403,6 +429,9 @@ def _site_templates() -> Jinja2Templates:
     # The navigation badge's refresh contract (U12), built per request by the
     # shell; see web/live.py.
     templates.env.globals["nav_live"] = web_live.nav
+    # Whether a subsystem is parked (O3.1), read at render time: the cockpit
+    # stops linking to a parked subsystem and links again once it is unparked.
+    templates.env.globals["parked"] = parked.is_parked
     return templates
 
 
@@ -615,16 +644,22 @@ def create_app(
         )
         # The two background loops: webhook delivery, and the automation rules
         # engine that drains new activity events and fires matching rules. Each
-        # setting can turn its loop off (tests do). They run in one process per
-        # deployment, the one holding the lock beside the database (H13).
+        # setting can turn its loop off (tests do), and a parked subsystem's
+        # loop does not run (O3.1). They run in one process per deployment, the
+        # one holding the lock beside the database (H13).
         loops = background.Loops(
             resolved_db,
             {
                 "webhook delivery": (
-                    webhooks.delivery_loop if config.WEBHOOK_DELIVERY_ENABLED else None
+                    webhooks.delivery_loop
+                    if config.WEBHOOK_DELIVERY_ENABLED
+                    and not parked.is_parked("webhooks")
+                    else None
                 ),
                 "automation": (
-                    aegis_automation.process_loop if config.AUTOMATION_ENABLED else None
+                    aegis_automation.process_loop
+                    if config.AUTOMATION_ENABLED and not parked.is_parked("automation")
+                    else None
                 ),
             },
         )
@@ -964,6 +999,17 @@ def create_app(
         max_response_bytes=idempotency_response_limit,
     )
     app.add_middleware(RunContextMiddleware)
+
+    # A parked subsystem (operator specification O3.1, core/parked.py) keeps its
+    # routes registered and answers each with 410 and what to use instead,
+    # before any run, idempotency or route work. Inside the session middleware,
+    # so a refused page renders inside the shell for whoever is signed in.
+    @app.middleware("http")
+    async def answer_parked(request: Request, call_next):
+        name = parked.route_subsystem(get_route_path(request.scope))
+        if name is None:
+            return await call_next(request)
+        return _parked_response(request, name)
 
     @app.middleware("http")
     async def attach_session_user(request: Request, call_next):

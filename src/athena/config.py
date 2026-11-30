@@ -333,6 +333,14 @@ _DECLARED: tuple[Setting, ...] = (
         "server",
     ),
     Setting(
+        "ATHENA_UNPARK",
+        "",
+        "Parked subsystems to serve again, comma-separated (automation, webhooks, "
+        "graph, saved_filters, sprints), or all. A parked subsystem's routes "
+        "answer 410, its MCP tools are hidden and its loop does not run.",
+        "server",
+    ),
+    Setting(
         "ATHENA_ATTACH_DIR",
         "attachments",
         "Directory for uploaded attachment blobs. Use an absolute path owned by "
@@ -1001,6 +1009,9 @@ WEBHOOK_TIMEOUT_SECONDS = _float_env(
 # Defaults ON; disable it (ATHENA_AUTOMATION=0) in extra worker processes (only one may
 # run, or rules fire twice) and in tests, which drive automation.run_pass directly.
 AUTOMATION_ENABLED = _bool_env("ATHENA_AUTOMATION")
+# The parked subsystems served again (operator specification O3.1); read at call
+# time by athena.core.parked, so a test may set it on this module.
+UNPARK = _str_env("ATHENA_UNPARK")
 AUTOMATION_INTERVAL_SECONDS = _float_env(
     "ATHENA_AUTOMATION_INTERVAL", minimum=0.0, inclusive=False
 )

@@ -1,5 +1,9 @@
 # The knowledge graph
 
+> **Parked by default** (operator specification O3.1): the graph view, related items and the unlinked-mention finder are parked; links, backlinks and outgoing links are not.
+> `ATHENA_UNPARK=graph` serves them again. See
+> [OPERATIONS.md](OPERATIONS.md#parked-subsystems).
+
 Athena has stored a link graph since migration 0012. Every `[[page:7]]`,
 `[[ATH-12]]`, and `[[Page Title]]` an author writes becomes a row in `links`,
 and backlinks have always answered "what points at this?".

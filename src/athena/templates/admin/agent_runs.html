@@ -11,13 +11,13 @@
     </div>
     <div class="page-header-actions">
         <a href="/aegis/fleet-metrics" class="button secondary">Fleet throughput</a>
-        <a href="/admin/automation" class="button secondary">Automation</a>
+        {% if not parked("automation") %}<a href="/admin/automation" class="button secondary">Automation</a>{% endif %}
         <a href="/aegis/activity?actor_type=agent" class="button secondary">Agent activity</a>
         <a href="/aegis/activity/runs" class="button secondary">Run explorer</a>
     </div>
 </div>
 
-{% if automation_failures %}
+{% if automation_failures and not parked("automation") %}
 <section class="panel">
     <div class="panel-head"><h2>Automation failures</h2></div>
     <div class="panel-body">

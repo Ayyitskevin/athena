@@ -4,7 +4,8 @@ Date: 2026-11-30. Baseline: `a798906` (`main` after the habit follow-ups, #513).
 Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
-Every decision below is reversible. Built: O1 (#515); O2 (#516).**
+Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
+(#517).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -177,6 +178,45 @@ stop hook reads it with a two-second deadline.
 | answerability | keep | the one record per agent of what was asked, answered and reversed |
 | fleet metrics | keep | the one throughput number, and undo reads its facts |
 
+What parking does, as built:
+
+- **One list.** `core/parked.py` names each parked subsystem, why, what to use
+  instead, its routes (57 of 424) and its MCP tools (19). The middleware, the
+  MCP server, the loops and the cockpit all ask it. A test holds that every
+  route whose path names a parked subsystem is parked, and no other.
+- **The answer.** A parked route answers 410, code `parked`:
+  `{detail, code, parked, instead}`, where `detail` says why, what instead,
+  and `ATHENA_UNPARK=<name>`. It answers before identity, the run, the
+  idempotency layer and the route, so it does no work and is the same for an
+  existing id, a missing one and nobody at all (D75). A path under `/aegis`,
+  `/admin` or `/mentor` answers the refused page inside the shell, headed
+  "Parked", with a way back that is never itself parked; htmx gets the
+  fragment.
+- **The listing.** `GET /users/me` carries `parked`. athena-mcp reads it in
+  the one startup whoami that reads the scopes and leaves those tools out of
+  every profile: none of the working profiles carried one, and `full` lists
+  129 of 148. A parked tool called by name answers the same `parked` object.
+  An Athena that says nothing of parking, or cannot be read, leaves nothing
+  out (D76).
+- **The loops.** Webhook delivery and the automation engine do not start
+  while parked, whatever their own settings say.
+- **The cockpit.** The Filters, Webhooks and Automation links leave the
+  navigation; the issue list loses Saved filters and Save current view, the
+  projects list Sprints and Timeline, the dashboard its In flight panel of
+  sprints, issue and page their Connections link, and Mission Control its
+  Automation button and failures panel. Fleet attention counts a parked
+  subsystem's failures as none, so one recorded before parking cannot keep
+  the badge lit with a link to a 410.
+- **Kept.** Issues keep `sprint_id`, the `sprint:` term, the issue page's
+  placement form and `set_issue_placement`; the `links` table, backlinks and
+  outgoing links; the webhook signing and pinned poster that Icarus and forge
+  sources use.
+- **Unparking.** `ATHENA_UNPARK` names the subsystems to serve again,
+  comma-separated, or `all`. Routes and pages read it per request; the loops
+  and an MCP session read it when they start. An unknown name is ignored, so
+  a typo parks and never serves more. The test suite serves everything, so
+  the parked code stays tested; `tests/test_parked.py` tests the default.
+
 **O3.2 Retire what duplicates or nobody can reach**, from `full`: `list_issues`
 (`search_work`), `recent_events` (`wait_for_events` with `wait=0`), `whoami`
 (the desk), `my_office` (the desk), `set_issue_sprint` (`set_issue_placement`),
@@ -269,6 +309,12 @@ commits. Today "done" is only what the agent reports.
   stop-hook continuations at eight).
 - **D74.** The hooks read the token from the MCP config already on disk, so
   the printed hooks block has no secret.
+- **D75.** A parked route answers 410 before identity, to anyone, so it says
+  nothing about the object a path names; hidden still reads as missing on
+  every served route.
+- **D76.** athena-mcp leaves out what the server says is parked, read with
+  the scopes in one startup whoami, and fails open like the scopes: the 410 is
+  the boundary, the listing is ergonomics.
 
 ## Delivery
 
