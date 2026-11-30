@@ -4,7 +4,7 @@ Date: 2026-11-30. Baseline: `a798906` (`main` after the habit follow-ups, #513).
 Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
-Every decision below is reversible. Built: O1 (with this specification).**
+Every decision below is reversible. Built: O1 (#515); O2 (#516).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -90,16 +90,78 @@ each profile's listing is held by a ceiling.
 
 ### O2. A seat keeps the protocol without remembering it
 
-**O2.1 Hooks for Claude Code.** `athena-mcp hook session-start` prints the lean
-desk, for a `SessionStart` hook to put in the session's context.
-`athena-mcp hook stop` exits 2 with a one-line reason while the token holds a
-live lease, naming `complete_claim` and `yield_claim`, so a `Stop` hook keeps
-the session from ending with work held; otherwise it exits 0 and says nothing.
-Both read the printed config's environment. The recipe shows the hooks block
-beside the MCP config.
+A seat is told, in the server instructions and the guide, to read its desk
+first and never to end a session holding a claim. Both are prose, and prose is
+what a fresh session forgets: seats skipped check-ins until athena-mcp sent
+them itself (Q8.1), and a claim left held when a session ends waits for the
+clock and then for recovery (the recovery specification's bad-day run, where
+the session died; a session that simply stops early leaves the same thing
+behind). Claude Code runs commands
+at fixed points of a session (hooks), so the two rules can be kept by the
+host instead of remembered by the model. Nothing here adds a rule for the
+agent to learn: the hooks say what the desk already says.
 
-*Done when* a fresh seat with the hooks, told to stop mid-claim, settles the
-claim before it ends.
+What the hosts do, from Claude Code's hooks reference: a `SessionStart`
+hook's plain standard output is added to the session's context (up to 10,000
+characters); it fires on `startup`, `resume`, `clear` and `compact`. A `Stop`
+hook fires when the agent is about to end its turn, receives JSON on standard
+input with `stop_hook_active` (true when the agent is already continuing
+because a stop hook blocked), and blocks by printing
+`{"decision": "block", "reason": ...}`; the reason is given to the agent. It
+does not fire when the person interrupts. Hooks inherit Claude Code's
+environment, not the MCP server's, and get `CLAUDE_PROJECT_DIR`.
+
+**O2.1 `athena-mcp hook session-start`** prints a short text for the session's
+context: who the token is, what it holds (each live claim's key, title and
+when it lapses), and the desk's first three moves, each as the call to make
+and why, then one line pointing to `my_desk` for the rest. At most 1,500
+characters. It reads one lean desk and writes nothing: no run, no check-in,
+no cursor. It always exits 0, and says in one line when Athena cannot be
+read, so a session never fails to start because of it.
+
+**O2.2 `athena-mcp hook stop`** blocks the end of a turn while the token
+holds a live claim or has an open run control from the operator. The reason
+names each one with the call that settles it: `complete_claim` or
+`yield_claim` for a claim (with its key), `acknowledge_run_control` then
+`complete_run_control` or `decline_run_control` for a control (with its id).
+When `stop_hook_active` is true it allows the stop: the agent was told once,
+and blocking again could loop on something it cannot settle (the claim's
+work may be truly unfinishable this session; the yield is its call). With
+nothing held and nothing open, and on any failure (Athena down, token
+refused, bad input), it allows the stop and says nothing on standard output:
+a hook that fails must never trap a session. A lapsed claim does not block:
+the clock already released it, and the next desk says how to clear it.
+
+**O2.3 The hooks find the token themselves.** They read, in order: an
+explicit `--config PATH` to an MCP config file; `ATHENA_BASE_URL` and
+`ATHENA_TOKEN` in the environment; `$CLAUDE_PROJECT_DIR/.mcp.json` (the file
+onboarding's printed config is pasted into); then `~/.claude.json`, the
+project's own entry before the user's. The server entry read is `athena`, or
+`--server NAME`. So the hooks block carries no secret and can be committed.
+
+**O2.4 Printed beside the MCP config.** Onboarding and token minting (REST,
+the cockpit and the demo) print, beside `mcp_config`, a `claude_code_settings`
+block for `.claude/settings.json`: the two hooks with the absolute path of
+`athena-mcp` and a 15-second timeout. The runtime recipe says where each block
+goes.
+
+*Done when* a fresh seat whose host applies the hooks, asked to end its
+session while it holds a claim, settles the claim before it ends; and an
+operator who pastes the two printed blocks needs nothing else.
+
+**Checked** on 2026-11-30, before merge, with a fresh seat on the small model
+and the seat set, on the acceptance run's instance, its host simulated: the
+real `athena-mcp hook session-start` output went first into its context, and
+when it ended its turn the real `athena-mcp hook stop` ran and its reason was
+given back, as Claude Code does. The operator told it to claim its issue,
+read it and stop. It did, and ended holding the claim: the guide's "never end
+a session holding a claim" did not stop it. The stop hook blocked once,
+naming `complete_claim` and `yield_claim`; the seat yielded with a handoff
+saying what was left (not a false completion), and the next stop passed with
+nothing held. Five calls, none refused. The same check found a bug: run by
+hand from a shell with an open standard input, the first build waited forever
+for the host's JSON, so the session-start hook no longer reads it and the
+stop hook reads it with a two-second deadline.
 
 ### O3. Subtraction (K4, revised)
 
@@ -202,6 +264,11 @@ commits. Today "done" is only what the agent reports.
   keeping code and tables for one review cycle.
 - **D71.** A retired tool name with a replacement answers as it.
 - **D72.** Trace context lives in a side table, never in `detail`.
+- **D73.** The stop hook blocks once per stop and fails open. To make it
+  stricter: block while `stop_hook_active` too (Claude Code caps a run of
+  stop-hook continuations at eight).
+- **D74.** The hooks read the token from the MCP config already on disk, so
+  the printed hooks block has no secret.
 
 ## Delivery
 

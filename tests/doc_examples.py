@@ -14,7 +14,8 @@ Recognised forms, taken from what the five entry documents actually contain:
   the test module's table of shell commands or the block fails;
 - a fenced ``json`` block: the response to the request just before it, a
   response to a request the prose describes (a table entry), the arguments of
-  a tool call (a table entry), or an ``mcpServers`` configuration;
+  a tool call (a table entry), an ``mcpServers`` configuration, or Claude
+  Code ``hooks`` settings (operator O2.4), each against what Athena emitted;
 - a fenced ``markdown`` block: text that names tool calls;
 - a bare fenced block (no language): one tool call per line, as a prompt
   shows the call to make;
@@ -656,6 +657,7 @@ def _remember(body: dict[str, Any], workspace: Workspace) -> None:
     if "mcp_config" in body:
         env = body["mcp_config"]["mcpServers"]["athena"]["env"]
         workspace.facts["mcp_config"] = body["mcp_config"]
+        workspace.facts["claude_code_settings"] = body.get("claude_code_settings")
         workspace.env["ATHENA_TOKEN"] = env["ATHENA_TOKEN"]
         workspace.session = session_for(
             workspace.app, env["ATHENA_TOKEN"], env["ATHENA_MCP_PROFILE"]
@@ -882,6 +884,13 @@ def _run_json(run: _Run, block: Block) -> None:
         report.failures += [f"{label}: {p}" for p in problems]
         report.validated.append(f"{label} (against the config Athena emitted)")
         return
+    if isinstance(parsed, dict) and set(parsed) == {"hooks"}:
+        problems = check_hooks_settings(
+            parsed, workspace.facts.get("claude_code_settings")
+        )
+        report.failures += [f"{label}: {p}" for p in problems]
+        report.validated.append(f"{label} (against the hooks Athena emitted)")
+        return
     report.failures.append(f"{label}: a json block that no rule classifies")
 
 
@@ -904,6 +913,42 @@ def check_mcp_config(
     command = Path(mine.get("command", ""))
     if not command.is_absolute() or command.name != Path(theirs["command"]).name:
         problems.append("its command is not an absolute path to the same script")
+    return problems
+
+
+def check_hooks_settings(
+    shown: dict[str, Any], emitted: dict[str, Any] | None
+) -> list[str]:
+    """Claude Code hooks the document shows against the block an earlier step
+    received: the same events, matchers and timeouts, and each command the
+    same hook of an absolute path to the same script."""
+    if emitted is None:
+        return ["no earlier step of the document received claude_code_settings"]
+
+    def handlers(settings: dict[str, Any]) -> dict[str, list[tuple]]:
+        return {
+            event: [
+                (
+                    group.get("matcher"),
+                    hook.get("type"),
+                    hook.get("timeout"),
+                    hook.get("command", "").rsplit(" hook ", 1)[-1],
+                )
+                for group in groups
+                for hook in group.get("hooks", [])
+            ]
+            for event, groups in settings["hooks"].items()
+        }
+
+    problems: list[str] = []
+    if handlers(shown) != handlers(emitted):
+        problems.append("its events, matchers, timeouts or hooks differ from Athena's")
+    for groups in shown["hooks"].values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                script = Path(hook.get("command", "").rsplit(" hook ", 1)[0])
+                if not script.is_absolute() or script.name != "athena-mcp":
+                    problems.append("a command is not an absolute path to athena-mcp")
     return problems
 
 

@@ -133,11 +133,41 @@ is a placeholder for yours. `ATHENA_MCP_PROFILE` is chosen from the token's
 scopes: `seat+knowledge` for a token with `docs:write`, as here (44 tools for
 this token class, including `record_run_learning`), and `seat` otherwise (29
 tools for issue work). Onboarding's optional `profile` prints another one. Profiles intersect scopes and never add permission. An
-unset profile still means `full`, and an unknown profile refuses startup. See
-[AGENT_BOOT.md](AGENT_BOOT.md) for the exact sets. Both issue reads accept
-`issue_id=...` or `ref="ATH-12"`; supply exactly one. After reading the full
+unset profile is the one the token earns (`operator` for an admin token), `full`
+only by name, and an unknown profile refuses startup. See
+[AGENT_BOOT.md](AGENT_BOOT.md) for the exact sets. Every tool that takes
+`issue_id` takes the number or the key (`ATH-12`). After reading the full
 work context, `brief=true` keeps the issue, issue ETag, dependencies,
 warnings and work-order report for a compact re-read.
+
+### Hooks, so the seat keeps the protocol without remembering it
+
+Onboarding also prints `claude_code_settings`: two hooks for the project's
+`.claude/settings.json` (not the MCP config above).
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{"matcher": "startup|resume|clear|compact",
+      "hooks": [{"type": "command", "command": "/home/you/athena/.venv/bin/athena-mcp hook session-start", "timeout": 15}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "/home/you/athena/.venv/bin/athena-mcp hook stop", "timeout": 15}]}]
+  }
+}
+```
+
+At session start (and after a resume, `/clear` or compaction) the desk's gist
+goes into the session's context: who the token is, what it holds, and the
+desk's first three moves. When the agent is about to end its turn while it
+holds a claim, or the operator's run control is open, the stop hook tells it,
+once, the call that settles each (`complete_claim` or `yield_claim`;
+`acknowledge_run_control`, then `complete_run_control` or
+`decline_run_control`). Interrupting the session yourself is never blocked.
+
+The hooks hold no secret: they read the token from the `athena` entry of the
+project's `.mcp.json`, or of `~/.claude.json`, or from `ATHENA_TOKEN` in the
+environment; `--config PATH` and `--server NAME` name another. They read one
+desk and write nothing, and if Athena cannot be read they let the session start
+and end as if they were not there.
 
 Each `athena-mcp` process tags its writes with a new run unless the env sets
 `ATHENA_RUN_ID`. To keep one slice on one run when the client restarts the

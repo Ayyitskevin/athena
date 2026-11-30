@@ -119,7 +119,10 @@ def test_the_cockpit_onboarding_page_prints_the_seat_profile_and_a_real_command(
         blocks = re.findall(
             r'<pre class="token-secret">(.*?)</pre>', response.text, re.S
         )
-        config = json.loads(html.unescape(blocks[-1]))
+        printed = [json.loads(html.unescape(block)) for block in blocks[1:]]
+        # The MCP config, then the Claude Code hooks beside it (operator O2.4).
+        config, settings = printed
+        assert set(settings) == {"hooks"}
         _assert_printed(config, profile)
         tc.cookies.clear()
         _assert_launches(tc, config, profile, count)
@@ -144,7 +147,11 @@ def test_the_demo_prints_the_profile_its_token_earns_and_a_real_command(
     db_path = tmp_path / "demo.db"
     assert demo.main(["--db", str(db_path), "--seed-only", "--port", "8986"]) == 0
     printed = capsys.readouterr().out
-    config = json.loads(printed[printed.index("{") :])
+    decoder = json.JSONDecoder()
+    config, end = decoder.raw_decode(printed, printed.index("{"))
+    # The Claude Code hooks follow the MCP config (operator O2.4).
+    settings, _ = decoder.raw_decode(printed, printed.index("{", end))
+    assert set(settings) == {"hooks"}
     assert config["mcpServers"]["athena"]["env"]["ATHENA_BASE_URL"] == (
         "http://127.0.0.1:8986"
     )

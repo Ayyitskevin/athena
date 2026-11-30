@@ -47,6 +47,15 @@
         <h3>MCP configuration</h3>
         <pre class="token-secret">{{ onboarded.config_json }}</pre>
         <p><button type="button" class="copy-command-button" data-copy-command="{{ onboarded.config_json }}">Copy configuration</button></p>
+        <h3>Claude Code hooks (optional)</h3>
+        <p class="subtitle">
+            In the project's <code>.claude/settings.json</code>: the desk goes into
+            the session's context at start, and the session does not end while it
+            holds a claim. No secret: the hooks read the token from the
+            configuration above.
+        </p>
+        <pre class="token-secret">{{ onboarded.hooks_json }}</pre>
+        <p><button type="button" class="copy-command-button" data-copy-command="{{ onboarded.hooks_json }}">Copy hooks</button></p>
         <p class="subtitle">
             Next: <a href="/aegis">create an issue</a> and assign it to
             {{ onboarded.user.name }}. It appears on the agent's desk, and anything
@@ -395,6 +404,8 @@
             </p>
             <pre class="token-secret">{{ minted.token.token }}</pre>
             <pre class="token-secret">{{ minted.config_json }}</pre>
+            <p class="muted">Claude Code hooks (optional), for <code>.claude/settings.json</code>:</p>
+            <pre class="token-secret">{{ minted.hooks_json }}</pre>
             {% endif %}
             {% endif %}
             <p class="muted">

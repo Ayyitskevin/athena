@@ -49,6 +49,7 @@ from athena.core.ids import MAX_SQLITE_INTEGER
 from athena.mcp.config import (
     athena_mcp_command,
     PRINTABLE_PROFILES,
+    claude_code_hooks,
     claude_mcp_config,
 )
 from athena.web import live
@@ -665,6 +666,9 @@ def onboard_agent(
             ),
             indent=2,
         ),
+        "hooks_json": json.dumps(
+            claude_code_hooks(command=athena_mcp_command()), indent=2
+        ),
     }
     return templates.TemplateResponse(
         request=request,
@@ -1055,6 +1059,9 @@ def mint_agent_token(
                 command=athena_mcp_command(),
             ),
             indent=2,
+        ),
+        "hooks_json": json.dumps(
+            claude_code_hooks(command=athena_mcp_command()), indent=2
         ),
     }
     return page(201, minted=minted)
