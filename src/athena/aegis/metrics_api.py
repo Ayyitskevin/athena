@@ -65,16 +65,23 @@ def render(conn: sqlite3.Connection) -> str:
     return "\n".join(lines) + "\n"
 
 
-@router.get("/metrics", include_in_schema=False)
-def metrics(
+def _metrics_reader(
     request: Request,
     authorization: str | None = Header(default=None),
     x_athena_actor: str | None = Header(default=None, alias=identity.ACTOR_HEADER),
     conn: sqlite3.Connection = Depends(get_conn),
-) -> Response:
-    """The counts, for the metrics token or an administrator."""
+) -> None:
+    """The route's identity boundary: the metrics token, which names no
+    account, or an administrator resolved as every other route resolves one."""
     if not scraper(authorization):
         identity.require_admin(
             identity.current_actor(request, authorization, x_athena_actor, conn)
         )
+
+
+@router.get(
+    "/metrics", include_in_schema=False, dependencies=[Depends(_metrics_reader)]
+)
+def metrics(conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """The counts, for the metrics token or an administrator."""
     return Response(render(conn), media_type=CONTENT_TYPE)

@@ -119,6 +119,8 @@ def test_every_route_has_an_explicit_auth_or_non_actor_boundary(tmp_path, closed
     direct_identity_adapters = {
         ("athena.aegis.fleet_metrics_api", "_fleet_metrics_actor"),
         ("athena.aegis.fleet_work_api", "_active_work_admin"),
+        # The metrics token names no account; anything else is an admin (O4.2).
+        ("athena.aegis.metrics_api", "_metrics_reader"),
     }
 
     def dependency_calls(dependant):
