@@ -491,3 +491,22 @@ coverage floors.
 product gate passes on its head, then a short targeted run with fresh agents
 for E9, E10 and E13 rather than the whole study again.
 
+**Checked** on 2026-11-30, before merge, on the acceptance run's instance
+running this code: two fresh sessions (the conductor on the mid-size model,
+a seat on the small one with the seat set) and, set up by the operator, a
+builder's completion and a peer's passing check.
+
+- *E9 met.* The builder completed a slice, left it open, and a peer passed it
+  in a comment. The conductor's first desk named it as her first move. She
+  checked it against the conventions page, found the README not updated
+  (which the builder's report and the peer's PASS had both missed), and kept
+  it open with a comment saying so. As E5.1 was first built, the peer's
+  comment would have taken it off her desk.
+- *E10 met.* The seat's issue linked no page, and its tool set opens none. It
+  read the clone path and test command from the project block, now at
+  character 1,394 of the packet, and fixed the bug without asking.
+- *E13 exercised by the setup only.* The builder's string evidence was kept
+  as a note. The seat read `complete_claim`'s schema and sent objects.
+- The two sessions made 20 calls, none refused. E11 and E12 were not called
+  for.
+

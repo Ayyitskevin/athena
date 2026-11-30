@@ -76,6 +76,8 @@ KNOWLEDGE = frozenset(
         "attach_label",
         "list_labels",
         "link_issues",
+        # Habit E11: whoever can link issues can unlink them.
+        "unlink_issues",
         # G8: the desk tells a seat how to open its notebook, so the profile
         # that edits pages carries the tool that makes one.
         "open_my_notebook",
@@ -96,6 +98,8 @@ CONDUCTOR_ADDITIONS = frozenset(
         "set_issue_parent",
         "list_subtasks",
         "link_issues",
+        # Habit E11: whoever can link issues can unlink them.
+        "unlink_issues",
         # F9: the accounts assignment and delegation take on one issue.
         "list_eligible_accounts",
         # F10: the text one edit replaced, which the history points at.
@@ -164,18 +168,19 @@ def test_the_four_profiles_are_the_whole_vocabulary():
         # H6 added get_issue_comment, a read in `seat`: every count rose by one.
         # AD10 added begin_run to `seat`, and AD11 list_spaces to
         # `seat+knowledge` and list_projects and list_fleet_seats to
-        # `conductor`, all three reads.
+        # `conductor`, all three reads. Habit E11 added unlink_issues, an
+        # issue:write tool, to `seat+knowledge` and `conductor`.
         ("seat", SEAT_SCOPES, 29),
-        ("seat+knowledge", SEAT_SCOPES, 42),
+        ("seat+knowledge", SEAT_SCOPES, 43),
         ("seat", ADMIN, 29),
-        ("seat+knowledge", ADMIN, 42),
+        ("seat+knowledge", ADMIN, 43),
         ("seat", ISSUE_ONLY, 29),
-        # the thirteen minus the four docs:write tools
-        ("seat+knowledge", ISSUE_ONLY, 38),
+        # the fourteen minus the four docs:write tools
+        ("seat+knowledge", ISSUE_ONLY, 39),
         # Decision 8 added assign_issue_to_seat, an issue:write conductor tool.
-        ("conductor", SEAT_SCOPES, 45),
-        ("conductor", ISSUE_ONLY, 45),
-        ("conductor", ADMIN, 45),
+        ("conductor", SEAT_SCOPES, 46),
+        ("conductor", ISSUE_ONLY, 46),
+        ("conductor", ADMIN, 46),
         ("conductor", READ_TOKEN, 24),
         # docs:write permits six inherited any-write tools (cursor, heartbeat,
         # targeted notification ack and own controls), but no issue writes.

@@ -180,11 +180,12 @@ def test_the_derived_tables_are_read_only_views():
 def test_the_surface_sizes_are_unchanged():
     # H6 added get_issue_comment to seat; H14 two admin tools to the full profile;
     # decision 8 assign_issue_to_seat to conductor; AD10 begin_run to seat;
-    # AD11 list_fleet_seats (new) to conductor
+    # AD11 list_fleet_seats (new) to conductor; habit E11 unlink_issues to
+    # seat+knowledge and conductor, wherever link_issues is
     assert len(mcp_server.declared()) == 148
     assert len(mcp_server.PROFILES["seat"]) == 29
-    assert len(mcp_server.PROFILES["seat+knowledge"]) == 42
-    assert len(mcp_server.PROFILES["conductor"]) == 45
+    assert len(mcp_server.PROFILES["seat+knowledge"]) == 43
+    assert len(mcp_server.PROFILES["conductor"]) == 46
     assert mcp_server.RESPONSE_BUDGET_EXCEPTIONS == {"get_issue_work_context": 32_000}
 
 
@@ -309,13 +310,14 @@ def test_every_profile_is_built_on_seat_and_full_carries_everything():
     assert profiles["seat"] < profiles["seat+knowledge"]
     assert profiles["seat"] < profiles["conductor"]
     assert set(_listed(profile=None)) == set(mcp_server.declared())
-    # link_issues and list_projects (AD11) are declared for two narrower profiles.
+    # link_issues, list_projects (AD11) and unlink_issues (habit E11) are
+    # declared for two narrower profiles.
     both = {
         n
         for n, d in mcp_server.declared().items()
         if d.profiles == (mcp_server.KNOWLEDGE, mcp_server.CONDUCTOR)
     }
-    assert both == {"link_issues", "list_projects"}
+    assert both == {"link_issues", "list_projects", "unlink_issues"}
     assert "link_issues" not in profiles["seat"]
 
 

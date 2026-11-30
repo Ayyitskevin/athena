@@ -41,7 +41,7 @@ WITH_DOCS = ["read", "issue:write", "docs:write"]
 # get_issue_comment to seat)
 CASES = [
     pytest.param(ISSUE_ONLY, "seat", 29, id="issue-token"),
-    pytest.param(WITH_DOCS, "seat+knowledge", 42, id="docs-token"),
+    pytest.param(WITH_DOCS, "seat+knowledge", 43, id="docs-token"),
 ]
 
 
