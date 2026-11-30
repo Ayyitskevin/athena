@@ -744,10 +744,13 @@ def test_whoami_no_longer_tells_every_agent_to_call_it_first():
 
 
 def test_complete_claim_leads_with_what_it_does_not_do():
+    """It leads with its two endings (habit E7.1): four agents read twice that
+    a completion does not close. The first paragraph says both, and who the
+    open issue goes to."""
     description = _tools(None)["complete_claim"].description or ""
-    first_line = description.strip().splitlines()[0]
-    assert "NOT" in first_line
-    assert "update_issue" in first_line
+    lead = description.strip().split("\n\n")[0]
+    for said in ("close_status", "update_issue", "NOT closed", "to_check_by"):
+        assert said in lead, said
     # The report-format prose lives in the doc now. The description no longer
     # names it: an agent's only way in is the MCP server, which does not serve
     # that file (docs/plans/RECOVERY_SPEC.md, R5).

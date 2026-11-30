@@ -142,20 +142,20 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | MCP tool | REST call(s) | Hints | Summary |
 |---|---|---|---|
 | `archive_issue` | `POST /issues/{issue_id}/archive` | idempotent | Archive (soft-delete) an issue: it's hidden from the default lists but the … |
-| `assign_issue` | `PUT /issues/{issue_id}/assignee` | idempotent | Assign an issue to a user id, or pass no assignee_id to unassign it. |
+| `assign_issue` | `PUT /issues/{issue_id}/assignee` | idempotent | Give an issue to the account that answers for it (assignee_id), or … |
 | `assign_issue_to_seat` | `POST /issues/{issue_id}/assign-seat` | additive | Hand an issue to a fleet seat by slug: its agent is delegated the … |
 | `attach_label` | `POST /issues/{issue_id}/labels` | idempotent | Attach a label (id from list_labels) to an issue. Returns the issue. |
 | `bulk_update_issues` | `POST /issues/bulk` | idempotent | Apply the same change to MANY issues at once (one call instead of N). |
 | `claim_issue` | `POST /issues/{issue_id}/claim` | additive | Claim or renew an issue's lease (30 minutes unless lease_seconds). |
 | `claim_next_ready` | `POST /issues/claim-next` | additive | Atomically claim the next ready issue: delegated first, then … |
 | `comment_on_issue` | `POST /issues/{issue_id}/comments` | additive | Add a comment to an issue, authored by the token's user. |
-| `complete_claim` | `POST /issues/{issue_id}/complete` | idempotent | Release your lease; NOT a close unless close_status (update_issue's … |
+| `complete_claim` | `POST /issues/{issue_id}/complete` | idempotent | Finish your claim. With close_status the issue is set to it too … |
 | `complete_sprint` | `POST /sprints/{sprint_id}/complete` | idempotent | Move an active sprint to completed. Athena supplies today's date when … |
 | `create_issue` | `POST /issues` | additive | Create an issue. status defaults to the project's own; priority is … |
 | `create_label` | `POST /labels` | idempotent | Create a label in the shared vocabulary. color is a #RRGGBB hex string. |
 | `create_sprint` | `POST /projects/{project_id}/sprints` | additive | Create a planned sprint in a project you created. Optional dates are … |
 | `decline_delegation` | `POST /issues/{issue_id}/decline` | idempotent | Decline an issue delegated to you: leave its contributors, visibly, … |
-| `delegate_issue` | `POST /issues/{issue_id}/delegate` | idempotent | Delegate an issue to an agent, added as a contributor; the assignee … |
+| `delegate_issue` | `POST /issues/{issue_id}/delegate` | idempotent | Add an agent to work an issue (a contributor): it is then on that … |
 | `delete_sprint` | `DELETE /sprints/{sprint_id}` | destructive, idempotent | Permanently delete an empty sprint. Set confirm_permanent=true after … |
 | `detach_label` | `DELETE /issues/{issue_id}/labels/{label_id}` | idempotent | Remove a label from an issue. Returns the updated issue. |
 | `dispatch_to_icarus` | `POST /issues/{issue_id}/dispatch` | additive | Hand an issue to the external execution fleet. |

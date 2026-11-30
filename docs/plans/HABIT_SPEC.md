@@ -4,7 +4,8 @@ Date: 2026-11-29. Baseline: `fb010d0` (`main` after the recovery
 specification, #508).
 Status: **specified. Accepted by the owner on 2026-11-29 ("lets go with your
 rec"). Every decision below is reversible. Built: E1, E2, E3 and E7.2
-(#509); E4 and E5 (group 2).**
+(#509); E4 and E5 (#510); E6.2, E7.1 and E8 (group 3). E6.1 was revised:
+see D60.**
 Requirement IDs begin `E`. Decision IDs continue the recovery
 specification's, from D54.
 
@@ -208,14 +209,21 @@ its checker's first desk.
 contributor who does the work. I wasn't sure assigning alone would put an
 issue on a builder's desk, so I did both."
 
-**E6.1 Delegating an issue nobody is assigned also assigns it** to the
-delegate. An issue with an assignee is unchanged: its assignee stays
-accountable, as today. So either verb, alone, puts the issue on the desk of
-someone who answers for it.
+**E6.1 Either verb, alone, puts the issue with someone who answers for
+it.** Delegating already put the issue on the delegate's desk (its
+delegations and ready lanes), and with E5.1 what the delegate finishes goes
+to the delegator's desk to check. So delegation does not also assign.
+
+As first written, E6.1 had delegating an unassigned issue make the delegate
+its assignee. Built, it broke four tests that each said something true: a
+delegate that declines, or that the operator removes, would have stayed the
+assignee, so the issue would keep landing on its desk and re-routing it
+would need a second act. See D60.
 
 **E6.2 The two descriptions say when each is for.** Assign gives an issue to
-someone. Delegate adds a second pair of hands to an issue someone else
-answers for.
+the account that answers for it. Delegate adds an agent to work an issue: it
+is then on that agent's desk, no assign needed, and what it finishes comes
+back to the delegator to check.
 
 ### E7. One finish
 
@@ -241,7 +249,11 @@ repository, and asked.
 
 **E8.1 A work context carries its project's description, and the pages that
 description links arrive inline**, as the issue's own links do. An operator
-writes "how we work here" once, on the project.
+writes "how we work here" once, on the project. The full packet carries it as
+`project` (an excerpt of up to 4,000 characters, and up to three pages the
+reader may see, by `[[page:N]]` or `[[Title]]`, that the issue does not already
+link); a project with no description adds nothing, and the brief packet does
+not carry it.
 
 *Done when* a seat in the acceptance run, on an issue that links no page,
 finds the repository without asking.
@@ -267,8 +279,8 @@ finds the repository without asking.
   (403). Who may close what is the owner's to decide.
 - **Making an unread steer louder.** The marker went unread; the refusal of
   the completion was read, and the steer was done in 40 seconds.
-- **A search for "delegated to me".** E6.1 leaves that gap only where
-  someone else is the assignee.
+- **A search for "delegated to me".** The desk's delegations lane and each
+  ready row's `why.delegated_to_you` already say it.
 
 ## Compatibility
 
@@ -288,10 +300,11 @@ finds the repository without asking.
   and a key and words to a completion's answer. They remove empty lanes from
   the lean desk: a script that indexes a lane of the lean desk must read an
   absent lane as empty. The full desk carries every lane, as before.
-- E6.1 changes what delegation does to an issue with no assignee.
+- E6.2 and E7.1 change three descriptions. E6.1, as revised, changes
+  nothing that delegation does.
 - E7.2 changes how one schema is listed, not what is accepted.
 - E8.1 adds the project's description, and pages it links, to a work
-  context.
+  context whose project has a description.
 
 Not changed: routes, tools, tables, visibility (hidden reads as missing),
 what a lease is, what closes an issue, coverage floors.
@@ -313,7 +326,13 @@ Accepted with the specification, each reversible:
 - **D59.** Work completed and left open is on the desk of whoever answers
   for it: its assignee, its creator, its delegator, and its parent's
   assignee and creator.
-- **D60.** Delegating an issue nobody is assigned assigns it.
+- **D60.** Revised while building: delegating does not assign. Either verb
+  alone puts the issue on a desk, and the delegator checks what comes back
+  (E5.1). The first version, which made the delegate the assignee of an
+  unassigned issue, left a declined or removed delegate assigned. To take
+  the first version instead: assign in `issue_commands._add_contributor`
+  when the issue has no assignee, and unassign on decline or removal when
+  that assignment came from the delegation.
 - **D61.** A project's description, and the pages it links, are part of the
   work context of each of its issues.
 
