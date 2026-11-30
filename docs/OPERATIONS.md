@@ -123,6 +123,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_WEBHOOK_TIMEOUT` | `5` | no | Cap in seconds on each outbound webhook POST, so one slow receiver cannot stall the loop. |
 | `ATHENA_AUTOMATION` | `true` | no | Run the in-process automation rules loop. Same single-runner rule as webhook delivery. |
 | `ATHENA_AUTOMATION_INTERVAL` | `5` | no | Seconds between automation passes. |
+| `ATHENA_UNPARK` | *(empty)* | no | Parked subsystems to serve again, comma-separated (automation, webhooks, graph, saved_filters, sprints), or all. A parked subsystem's routes answer 410, its MCP tools are hidden and its loop does not run. |
 | `ATHENA_ATTACH_DIR` | `attachments` | no | Directory for uploaded attachment blobs. Use an absolute path owned by the service user; keep it outside any web-served directory (files are reachable only through the target-visibility-gated download route). |
 | `ATHENA_ATTACH_MAX_BYTES` | `10485760` | no | Per-attachment size cap (bounded by `ATHENA_MAX_REQUEST_BODY_BYTES`). |
 <!-- END GENERATED settings:server -->
@@ -330,12 +331,30 @@ error=http 503`. The webhook's URL is not logged; its row keeps the same error.
 `ATHENA_LOG_LEVEL=WARNING` drops the request lines and keeps refusals to start,
 slow requests, failed deliveries and errors.
 
+## Parked subsystems
+
+Five subsystems are parked by default (operator specification O3.1):
+`automation` (rules), `webhooks` (outbound subscriptions), `graph` (the graph
+view, related items and the unlinked-mention finder), `saved_filters` and
+`sprints` (the sprint lifecycle and the timeline). A parked subsystem's routes
+answer 410 with code `parked`, why, and what to use instead, before any other
+work and the same for every caller; a page answers inside the shell. Its MCP
+tools leave every listing (`GET /users/me` lists what is parked, and
+`athena-mcp` reads it at startup), its background loop does not run, and the
+cockpit stops linking to it. Code and tables stay.
+
+`ATHENA_UNPARK` serves them again: a comma-separated list of those names, or
+`all`. Routes and pages read it per request; the loops and each MCP session
+read it when they start, so restart the server for a loop and start a new
+agent session for its tools. An unknown name is ignored, so a typo parks.
+
 ## Background Loops (Webhooks and Automation)
 
 Athena runs two in-process background loops: webhook delivery (pushes new
 events to registered webhooks) and the automation rules engine (drains new
 activity events, claims bounded UTC schedule slots, and fires matching rules'
-actions). Both default on. Scheduled-rule configuration and recovery semantics are
+actions). Both default on, and neither runs while its subsystem is parked
+(see [Parked subsystems](#parked-subsystems)). Scheduled-rule configuration and recovery semantics are
 documented in [AUTOMATION_SCHEDULES.md](AUTOMATION_SCHEDULES.md).
 
 Each loop runs in exactly one process per deployment, and Athena holds itself
@@ -352,8 +371,8 @@ background loops: not started, another process holds /var/lib/athena/athena.db.l
 
 `GET /readyz` reports which a process is, as `background_loops`: `running` (it
 holds the lock and runs each enabled loop), `standby` (it does not run them) or
-`disabled` (`ATHENA_WEBHOOK_DELIVERY=0` and `ATHENA_AUTOMATION=0` turn both off,
-and no lock is taken). The lock is taken once, at start. A standby process does
+`disabled` (no loop is enabled, so no lock is taken: both subsystems parked,
+the default, or `ATHENA_WEBHOOK_DELIVERY=0` and `ATHENA_AUTOMATION=0`). The lock is taken once, at start. A standby process does
 not take over when the holder exits: restart it to make it the one that runs
 the loops. The lock is advisory and local, so it does not hold across hosts or
 on a network filesystem that does not support `flock`; Athena's supported shape

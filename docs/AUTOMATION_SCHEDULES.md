@@ -1,5 +1,9 @@
 # Scheduled automation
 
+> **Parked by default** (operator specification O3.1): automation rules are parked: their routes answer 410 and their loop does not run.
+> `ATHENA_UNPARK=automation` serves them again. See
+> [OPERATIONS.md](OPERATIONS.md#parked-subsystems).
+
 Athena automation rules have two trigger types:
 
 - `event` keeps the existing activity-cursor behavior: an issue activity verb matches

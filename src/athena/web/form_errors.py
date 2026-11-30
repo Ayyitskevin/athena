@@ -71,6 +71,7 @@ _HEADINGS = {
     403: "Not allowed",
     404: "Not found",
     409: "Not done",
+    410: "Parked",
     412: "Not done",
     413: "Too large",
     429: "Too many attempts",

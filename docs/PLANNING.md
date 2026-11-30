@@ -1,5 +1,9 @@
 # Planning — the timeline and live rollups
 
+> **Parked by default** (operator specification O3.1): the sprint lifecycle and the timeline are parked; issues keep their sprint and the `sprint:` query term.
+> `ATHENA_UNPARK=sprints` serves them again. See
+> [OPERATIONS.md](OPERATIONS.md#parked-subsystems).
+
 Athena has had sprints since migration 0033 and typed dependencies since 0016,
 but nothing ever drew them together: the sprint page is a table, and a
 dependency was a list item on one issue. This is what Stage Q added — the two

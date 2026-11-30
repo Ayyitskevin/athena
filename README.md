@@ -111,6 +111,16 @@ delegation, replay artifacts, webhooks, an audited kill switch, and bounded
 cooperative reports, plus [fleet throughput metrics](docs/FLEET_METRICS.md) whose
 aggregates obey the same event visibility rules as the activity trail.
 
+### Parked by default
+
+Five subsystems no agent reaches for are parked: automation rules, outbound
+webhook subscriptions, the graph view and mention finder, saved filters, and
+the sprint lifecycle. Their routes answer 410 with what to use instead, their
+MCP tools leave the listing, and the cockpit stops linking to them; code and
+tables stay. `ATHENA_UNPARK=automation,sprints` (or `all`) serves them again.
+Why each one is parked is in
+[the operator specification](docs/plans/OPERATOR_SPEC.md#o3-subtraction-k4-revised).
+
 ## Architecture reviewers can challenge
 
 ```mermaid

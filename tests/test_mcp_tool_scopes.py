@@ -176,7 +176,9 @@ def test_the_entry_point_wires_the_probe():
     import inspect
 
     source = inspect.getsource(mcp_server.main)
-    assert "probe_scopes(client)" in source
+    assert "probe(client)" in source
+    # ... and hands what it read about parking to the builder (O3.1).
+    assert "parked=found.parked" in source
 
 
 def test_probe_reads_real_scopes_over_real_http(tmp_path):
@@ -306,7 +308,7 @@ def _run_entry_point(monkeypatch, tmp_path, *, valid: bool):
         def run(self) -> None:
             pass
 
-    def record_build(client, *, scopes=None, profile=None):
+    def record_build(client, *, scopes=None, profile=None, parked=()):
         built.append(scopes)
         return _Recorder()
 

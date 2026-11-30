@@ -41,6 +41,7 @@ from athena.core import (
     activity,
     approvals,
     budgets,
+    parked,
     run_controls,
     security_events,
     users,
@@ -161,10 +162,19 @@ def needs_you(
     attention_work = fleet_work.build_active_work(
         conn, attention_state=fleet_work.NEEDS_ATTENTION, now=current
     )
-    failing_rules = automation.list_rules(conn, failing_only=True)
-    failing_webhooks = [
-        hook for hook in webhooks.list_webhooks(conn) if hook["failure_count"]
-    ]
+    # A parked subsystem (O3.1) runs nothing and its page answers 410, so a
+    # failure it recorded before it was parked is nothing an operator can act
+    # on: it counts none, and the badge does not stay lit for it.
+    failing_rules = (
+        []
+        if parked.is_parked("automation")
+        else automation.list_rules(conn, failing_only=True)
+    )
+    failing_webhooks = (
+        []
+        if parked.is_parked("webhooks")
+        else [hook for hook in webhooks.list_webhooks(conn) if hook["failure_count"]]
+    )
     pending_approvals = approvals.list_requests(
         conn, state="pending", limit=PENDING_APPROVALS_READ
     )
@@ -815,7 +825,7 @@ def _collect_unread_run_controls(
 def _collect_failing_automation_rules(
     conn: sqlite3.Connection, *, actor: dict
 ) -> tuple[list[AttentionRankItem], int, int]:
-    if not _has_admin_visibility(actor):
+    if not _has_admin_visibility(actor) or parked.is_parked("automation"):
         return [], 0, 0
     rows = automation.list_rules(conn, failing_only=True)
     items: list[AttentionRankItem] = []
@@ -843,7 +853,7 @@ def _collect_failing_automation_rules(
 def _collect_failing_webhooks(
     conn: sqlite3.Connection, *, actor: dict
 ) -> tuple[list[AttentionRankItem], int, int]:
-    if not _has_admin_visibility(actor):
+    if not _has_admin_visibility(actor) or parked.is_parked("webhooks"):
         return [], 0, 0
     rows = [hook for hook in webhooks.list_webhooks(conn) if hook["failure_count"]]
     items: list[AttentionRankItem] = []

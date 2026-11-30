@@ -452,25 +452,25 @@ def main() -> int:  # noqa: PLR0915 - a transcript reads top to bottom on purpos
             assert learning is not None
             step("agent promoted a learning into the issue's runbook")
 
-            # --- the operator reads the plan ---------------------------------
-            # Q added a roadmap step to the loop: after work is placed, the
-            # operator should be able to SEE where it sits and how far along a
-            # parent is, without opening a tracker. Exercised over real HTTP
-            # because a view that only works in a unit test is not a view.
-            _, plan, _ = _request(
+            # --- what is parked says so -------------------------------------
+            # O3.1 parked the sprint lifecycle and its timeline: on a default
+            # install the route answers 410 with what to use instead, before
+            # any other work. The operator reads progress from the parent's
+            # rollup below. Exercised over real HTTP because a refusal that
+            # only holds in a unit test is not a refusal.
+            _, gone, _ = _request(
                 "GET",
                 f"{athena}/projects/{project['id']}/timeline",
                 headers=admin_h,
+                expect=(410,),
             )
-            assert plan is not None
-            if issue["id"] not in [card["id"] for card in plan["cards"]]:
-                raise Failure(f"the delegated issue is missing from the plan: {plan}")
-            if plan["shown"] > plan["total"]:
-                raise Failure(f"timeline reported more drawn than exist: {plan}")
-            step(
-                "operator read the project timeline",
-                f"{plan['shown']} of {plan['total']} across {len(plan['lanes'])} lanes",
-            )
+            if not isinstance(gone, dict) or gone.get("code") != "parked":
+                raise Failure(f"the parked timeline did not say it is parked: {gone}")
+            if not gone.get("instead"):
+                raise Failure(
+                    f"the parked timeline named nothing to use instead: {gone}"
+                )
+            step("a parked route said what to use instead", gone["parked"])
 
             _, child, _ = _request(
                 "POST",
@@ -590,10 +590,11 @@ def main() -> int:  # noqa: PLR0915 - a transcript reads top to bottom on purpos
                 f"= {embed['item']['status']}",
             )
 
-            # --- the graph grows: an unlinked mention becomes an edge --------
-            # A page names the issue by key in prose. Athena must SUGGEST that
-            # edge and never take it on its own; the operator's click is an
-            # ordinary audited edit of the mentioning page.
+            # --- a link in prose is an edge both sides read -----------------
+            # A page links the issue by key. The link index makes it a
+            # backlink of the issue, which a work context serves. (The mention
+            # finder that proposed such links is parked, O3.1: a link is
+            # written, not suggested.)
             _, note_space, _ = _request(
                 "POST",
                 f"{athena}/spaces",
@@ -603,64 +604,26 @@ def main() -> int:  # noqa: PLR0915 - a transcript reads top to bottom on purpos
             )
             assert note_space is not None
             issue_key = issue.get("key") or f"FX-{issue['id']}"
-            _, mentioning, _ = _request(
+            _, linking, _ = _request(
                 "POST",
                 f"{athena}/spaces/{note_space['id']}/pages",
                 headers=admin_h,
                 body={
                     "title": "Shift handover",
-                    "body": (
-                        f"Watch {issue_key} through the night. "
-                        f"Do not touch `{issue_key}` in the deploy script."
-                    ),
+                    "body": f"Watch [[{issue_key}]] through the night.",
                 },
                 expect=(200, 201),
             )
-            assert mentioning is not None
-            _, found, _ = _request(
-                "GET",
-                f"{athena}/issues/{issue['id']}/unlinked-mentions",
-                headers=admin_h,
-            )
-            assert found is not None
-            if found["needle"] != issue_key:
-                raise Failure(f"mentions searched for the wrong name: {found}")
-            if [i["id"] for i in found["items"]] != [mentioning["id"]]:
-                raise Failure(f"the prose mention was not suggested: {found}")
-            # The SAME page also names the issue inside an inline code span. If the
-            # code rule were broken, that occurrence would be linkified and the
-            # deploy script line would be corrupted.
-            _request(
-                "POST",
-                f"{athena}/pages/{mentioning['id']}/link-mention",
-                headers=admin_h,
-                body={"target_kind": "issue", "target_id": issue["id"]},
-            )
-            _, linked_page, _ = _request(
-                "GET", f"{athena}/pages/{mentioning['id']}", headers=admin_h
-            )
-            assert linked_page is not None
-            if f"[[{issue_key}]]" not in linked_page["body"]:
-                raise Failure(f"the mention was not linked: {linked_page['body']}")
-            if f"`{issue_key}`" not in linked_page["body"]:
-                raise Failure(f"the code span was rewritten: {linked_page['body']}")
+            assert linking is not None
             _, issue_backlinks, _ = _request(
                 "GET", f"{athena}/issues/{issue['id']}/backlinks", headers=admin_h
             )
             assert issue_backlinks is not None
-            if mentioning["id"] not in [b["id"] for b in issue_backlinks]:
-                raise Failure(f"the new edge is not a backlink: {issue_backlinks}")
-            _, ego, _ = _request(
-                "GET", f"{athena}/issues/{issue['id']}/graph", headers=admin_h
-            )
-            assert ego is not None
-            if mentioning["id"] not in [
-                n["id"] for n in ego["nodes"] if n["kind"] == "page"
-            ]:
-                raise Failure(f"the new edge is not in the graph: {ego}")
+            if linking["id"] not in [b["id"] for b in issue_backlinks]:
+                raise Failure(f"the link is not a backlink: {issue_backlinks}")
             step(
-                "an unlinked mention became a real edge, and code was left alone",
-                f"{issue_key} \u2190 page {mentioning['id']}",
+                "a link written in a page became a backlink of the issue",
+                f"{issue_key} \u2190 page {linking['id']}",
             )
 
             # --- the operator's daily note ----------------------------------

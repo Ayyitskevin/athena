@@ -416,7 +416,8 @@ def mcp_server_for(
     profile: str | None = None,
 ) -> FastMCP:
     """The server ``athena-mcp`` builds from the config Athena emitted for an
-    onboarded agent: its token, its profile, its probed scopes, a fixed run id.
+    onboarded agent: its token, its profile, its probed scopes and parked
+    subsystems, a fixed run id.
 
     ``profile`` replaces the emitted ``ATHENA_MCP_PROFILE``, as an operator who
     edits a printed config does; onboarding with ``profile`` prints it instead."""
@@ -429,10 +430,12 @@ def mcp_server_for(
     client = AthenaClient(
         client=TestClient(app, headers=bearer(env["ATHENA_TOKEN"])), run_id=run_id
     )
+    found = mcp_server.probe(client)
     return mcp_server.build_server(
         client,
-        scopes=mcp_server.probe_scopes(client),
+        scopes=found.scopes,
         profile=mcp_server.profile_from_env(env),
+        parked=found.parked,
     )
 
 

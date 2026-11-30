@@ -263,6 +263,7 @@ back with `isError` false, `applied: false` and `next`.
 | `not_found` | 404 | The target does not exist or is not visible to you; the two are deliberately indistinguishable. |  |
 | `method_not_allowed` | 405 | The path exists but does not accept this HTTP method. |  |
 | `conflict` | 409 | The target's current state does not allow this action; read it again before deciding what to do. |  |
+| `parked` | 410 | This subsystem is parked on this Athena (operator specification O3): the answer says what to use instead. ATHENA_UNPARK serves it again. |  |
 | `payload_too_large` | 413 | The request body or upload exceeds the server's size limit; `limit_bytes` names it. |  |
 | `validation_error` | 422 | The input failed validation; the detail says which part. Resending it unchanged fails the same way. |  |
 | `rate_limited` | 429 | Too many requests from this token or address; `rate_limit` carries the limit, what remains and retry_after_seconds to wait. |  |
