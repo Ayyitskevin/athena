@@ -34,7 +34,11 @@ first), then id. One definition serves three surfaces: the ``is:ready`` query
 atom, the desk's bounded ``work.ready`` lane (and ``GET /desk/ready``), and the
 MCP ``claim_next_ready`` tool, which claims through the existing claim command.
 The issues rule 6 alone keeps out are listed by :func:`build_not_offered`, so
-the desk can say what is waiting and why.
+the desk can say what is waiting and why. Two more lanes say what else waits
+(habit E4.3, E5.1): :func:`build_blocked` lists the actor's own issues that rule
+4 alone keeps out, with the blockers it may see, and :func:`build_to_check` is
+rule 6 from the other side, the work another account completed and left open
+for this actor to check.
 
 Ready is a read at one instant, not a reservation: two actors can see the same
 item, and the claim command's own interlock decides who gets it.
@@ -77,6 +81,26 @@ NOT_OFFERED_MEANING = (
     "account (not Automation) comments, changes its status or assignment, "
     "or claims it; completed_by_you also when another account requests "
     "your review on it. claim_issue still works directly."
+)
+
+#: How many rows each of the two waiting lanes names; its total says the rest.
+BLOCKED_LIMIT = 5
+TO_CHECK_LIMIT = 5
+BLOCKED_MEANING = (
+    "open issues you are assigned or delegated that claim_next_ready does not "
+    "offer because a blocker is not done. blocked_by lists the open blockers "
+    "you may see; hidden_blockers counts the rest, which block all the same. "
+    "Nothing is asked of you: wait for the blocker (wait_for_events with kind "
+    "issue and target), or do other work."
+)
+TO_CHECK_MEANING = (
+    "open issues you answer for (you created or are assigned the issue or its "
+    "parent, or delegated it) on which another account completed its claim "
+    "and left the issue open, with nothing done to it since by anyone else. "
+    "Nothing closes an "
+    "issue for you: check each against what it asked for, then close it or "
+    "comment what is missing. Either takes it off, and a comment offers it "
+    "back to whoever completed it."
 )
 
 _READY_CATEGORIES = ("todo", "doing")
@@ -531,6 +555,7 @@ def _ready_lane(
     ids = [int(row["id"]) for row in rows]
     lapsed = _lapsed_leases(conn, ids)
     handoffs = claim_handoffs.open_handoffs_for_issues(conn, ids)
+    back = _back_to_completer(conn, ids, actor=actor)
     items = []
     for row in rows:
         issue_id = int(row["id"])
@@ -558,6 +583,9 @@ def _ready_lane(
                 "open_handoff": None
                 if handoff is None
                 else _offered_handoff(handoff, issue_id),
+                # You completed this and another account answered (E5.3): who,
+                # when and how, so "ready" reads as "came back", not as new.
+                "back_to_you": back.get(issue_id),
             }
         )
     return {
@@ -694,6 +722,203 @@ def _latest_settlements(
             "created_at": row["created_at"],
         }
         for row in rows
+    }
+
+
+def _back_to_completer(
+    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict
+) -> dict[int, dict]:
+    """For each issue whose newest native settlement is ``actor``'s own
+    completion: the first answer after it (rule 6's own definition), as who,
+    when and how. That answer is what made the issue ready for its completer
+    again; an issue with no entry is ready for another reason (never completed
+    by this actor, or a review request named it). An answer the actor may not
+    read as an event gives no entry."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    gate, gate_params = access.event_visibility_clause(conn, actor, alias="ba")
+    rows = conn.execute(
+        "SELECT bs.target_id, ba.verb, ba.created_at, ba.actor_id, bu.name "
+        "FROM activity bs JOIN activity ba ON ba.id = ("
+        "SELECT MIN(bx.id) FROM activity bx WHERE bx.target_kind = 'issue' "
+        "AND bx.target_id = bs.target_id AND bx.id > bs.id "
+        f"AND bx.imported_at IS NULL AND bx.verb IN ({_ANSWER_LIST}) "
+        "AND bx.actor_id != bs.actor_id AND bx.actor_id NOT IN ("
+        "SELECT bz.id FROM users bz WHERE bz.email = ? AND bz.is_agent = 1)) "
+        "JOIN users bu ON bu.id = ba.actor_id "
+        "WHERE bs.id IN (SELECT MAX(bm.id) FROM activity bm "
+        f"WHERE bm.target_kind = 'issue' AND bm.target_id IN ({placeholders}) "
+        f"AND bm.verb IN ({_SETTLEMENT_LIST}) AND bm.imported_at IS NULL "
+        "GROUP BY bm.target_id) AND bs.imported_at IS NULL "
+        "AND bs.verb = 'claim_completed' AND bs.actor_id = ?"
+        f"{f' AND ({gate})' if gate else ''}",
+        [AUTOMATION_ACTOR_EMAIL, *issue_ids, int(actor["id"]), *gate_params],
+    ).fetchall()
+    return {
+        int(row["target_id"]): {
+            "by": {"id": int(row["actor_id"]), "name": row["name"]},
+            "at": row["created_at"],
+            "how": row["verb"],
+        }
+        for row in rows
+    }
+
+
+def _key(row: sqlite3.Row) -> str | None:
+    if row["project_key"] is None or row["project_seq"] is None:
+        return None
+    return f"{row['project_key']}-{row['project_seq']}"
+
+
+def build_blocked(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    now: datetime | None = None,
+    limit: int = BLOCKED_LIMIT,
+) -> dict:
+    """The actor's own issues that rule 4 alone keeps out of its ready lane
+    (habit E4.3): assigned or delegated to it, visible, to-do or doing, no live
+    lease, and a blocker that is not done. In claim order, with the open
+    blockers the actor may see and a count of those it may not.
+
+    Before this an assigned issue that waited on another was on no lane at
+    all: its seat read "nothing is asked of you and nothing is ready", polled
+    the whole feed and read verbs to learn when to start. An admin's lane is
+    its own issues too, never every blocked issue it could claim. Read-only;
+    the caller owns the snapshot."""
+    _require_limit(limit)
+    me = int(actor["id"])
+    category = statuses.category_sql(
+        status_column="i.status", category_column="rps.category"
+    )
+    categories = ", ".join(f"'{c}'" for c in _READY_CATEGORIES)
+    vis_sql, vis_params = _visibility(conn, actor)
+    candidates, candidate_params = _open_candidates_sql(conn)
+    rows = conn.execute(
+        f"WITH candidate(id) AS ({candidates}) "
+        "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
+        "COUNT(*) OVER () AS lane_total "
+        "FROM candidate CROSS JOIN issues i ON i.id = candidate.id "
+        "LEFT JOIN projects p ON p.id = i.project_id "
+        "LEFT JOIN project_statuses rps "
+        "ON rps.project_id = i.project_id AND rps.name = i.status "
+        f"WHERE i.archived_at IS NULL AND {category} IN ({categories}) "
+        f"AND NOT {leases.live_lease_sql('i.id')} "
+        f"AND {dependencies.open_blocker_exists_sql('i.id')} "
+        "AND (i.assignee_id = ? OR EXISTS (SELECT 1 FROM issue_contributors qrc "
+        f"WHERE qrc.issue_id = i.id AND qrc.user_id = ?)){vis_sql} "
+        f"ORDER BY {issues.PRIORITY_RANK_SQL} DESC, i.created_at ASC, i.id ASC "
+        "LIMIT ?",
+        [
+            *candidate_params,
+            leases.clock_stamp(_now(now)),
+            me,
+            me,
+            *vis_params,
+            limit,
+        ],
+    ).fetchall()
+    ids = [int(row["id"]) for row in rows]
+    seen = dependencies.open_blockers_by_issue(conn, ids, actor=actor)
+    every = dependencies.open_blockers_by_issue(conn, ids)
+    items = [
+        {
+            "issue": {"id": int(row["id"]), "key": _key(row), "title": row["title"]},
+            "blocked_by": seen[int(row["id"])],
+            "hidden_blockers": len(every[int(row["id"])]) - len(seen[int(row["id"])]),
+        }
+        for row in rows
+    ]
+    total = int(rows[0]["lane_total"]) if rows else 0
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "clipped": total > len(items),
+        "meaning": BLOCKED_MEANING,
+    }
+
+
+def build_to_check(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    now: datetime | None = None,
+    limit: int = TO_CHECK_LIMIT,
+) -> dict:
+    """Work another account completed and left open, on the desk of whoever
+    answers for it (habit E5.1): rule 6 read from the other side.
+
+    An open issue the actor answers for (``accountable.checkers``: it created
+    or is assigned the issue or its parent, or delegated the issue to whoever
+    completed it), whose newest native settlement is another account's
+    ``claim_completed`` that nothing has answered (:func:`answered_sql`, the
+    ready rule's own definition), and that nobody holds. So the row leaves
+    this lane by exactly the acts that offer the issue back to its completer
+    (a comment, a status or assignment change, a claim by another account),
+    and by the issue closing. Oldest completion first.
+
+    In the habit study three slices were finished and left open for the
+    conductor, whose desk said nothing was asked of it. Visibility is the
+    actor's, for the issue and for the completion event. Read-only; the
+    caller owns the snapshot."""
+    _require_limit(limit)
+    me = int(actor["id"])
+    vis_sql, vis_params = _visibility(conn, actor)
+    gate, gate_params = access.event_visibility_clause(conn, actor, alias="tc")
+    answered, answered_params = answered_sql(
+        issue_ref="i.id", after_ref="tc.id", settler_ref="tc.actor_id"
+    )
+    rows = conn.execute(
+        "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
+        "tc.actor_id AS completer_id, tu.name AS completer_name, "
+        "tc.created_at AS completed_at, COUNT(*) OVER () AS lane_total "
+        "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
+        "LEFT JOIN issues tp ON tp.id = i.parent_id "
+        "JOIN activity tc ON tc.id = (SELECT ts.id FROM activity ts "
+        "WHERE ts.target_kind = 'issue' AND ts.target_id = i.id "
+        f"AND ts.verb IN ({_SETTLEMENT_LIST}) AND ts.imported_at IS NULL "
+        "ORDER BY ts.id DESC LIMIT 1) "
+        "JOIN users tu ON tu.id = tc.actor_id "
+        "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
+        "AND tc.verb = 'claim_completed' AND tc.actor_id != ? "
+        "AND (i.created_by = ? OR i.assignee_id = ? "
+        "OR tp.created_by = ? OR tp.assignee_id = ? "
+        "OR EXISTS (SELECT 1 FROM issue_contributors td "
+        "WHERE td.issue_id = i.id AND td.user_id = tc.actor_id "
+        "AND td.added_by = ?)) "
+        f"AND NOT {answered} AND NOT {leases.live_lease_sql('i.id')}"
+        f"{vis_sql}{f' AND ({gate})' if gate else ''} "
+        "ORDER BY tc.id ASC LIMIT ?",
+        [
+            *[me] * 6,
+            *answered_params,
+            leases.clock_stamp(_now(now)),
+            *vis_params,
+            *gate_params,
+            limit,
+        ],
+    ).fetchall()
+    items = [
+        {
+            "issue": {"id": int(row["id"]), "key": _key(row), "title": row["title"]},
+            "completed_by": {
+                "id": int(row["completer_id"]),
+                "name": row["completer_name"],
+            },
+            "completed_at": row["completed_at"],
+        }
+        for row in rows
+    ]
+    total = int(rows[0]["lane_total"]) if rows else 0
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "clipped": total > len(items),
+        "meaning": TO_CHECK_MEANING,
     }
 
 

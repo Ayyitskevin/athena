@@ -11,6 +11,11 @@ without any null-valued key, under its own schema name. The texts move here,
 listed by schema and path, and are served once: as the MCP resource
 ``athena://answers/glossary`` and at ``GET /agent/glossary``.
 
+A lean desk also leaves out a lane with nothing in it (habit E5.4): a new
+seat's idle desk was 1,558 bytes, 915 of them twelve lanes that each said
+"none", and is 643. A lane absent from a lean desk is empty, as a key absent
+from it is null.
+
 **One place strips.** :func:`lean` is a function over the built answer, never
 a second builder: the lean shape is the full one minus what the glossary
 lists, so the two cannot disagree on anything else. MCP serves it by default
@@ -45,12 +50,17 @@ ROUTE = "/agent/glossary"
 #: What ``?lean=true`` does, on ``GET /desk`` and the work-context route.
 LEAN_QUERY = (
     f"true answers the lean shape: without the fixed explanations GET {ROUTE} "
-    "lists and without null-valued keys, under the lean schema name. The "
-    "default is the full answer."
+    "lists, without null-valued keys and (on the desk) without a lane that has "
+    "nothing in it, under the lean schema name. The default is the full answer."
 )
 
 #: The path step that stands for every item of a list.
 EACH = "[]"
+
+#: Where a desk keeps its lanes. A lane holds rows under ``items``.
+LANE_GROUPS = ("asks", "work")
+#: A lane's counts of what it holds beyond the rows it shows.
+_LANE_COUNTS = ("total", "visible_total", "lapsed_total")
 
 #: The keys that hold fixed explanation. A lean answer carries none of them,
 #: anywhere (``tests/test_answer_glossary.py`` holds it).
@@ -81,7 +91,8 @@ DESK = Shape(
     note=(
         "Nested blocks keep their own schema names (`work.ready` is "
         "athena.ready_queue.v1, `office` is athena.office.v1); their texts are "
-        "listed here by their path in the desk."
+        "listed here by their path in the desk. Each path under `asks` and "
+        "`work` below is a lane the full desk always carries."
     ),
     explained=(
         Explained(("identity", "notebook", "meaning"), agent_notebook.NOTEBOOK_MEANING),
@@ -100,10 +111,12 @@ DESK = Shape(
             ("work", "waiting_on_operator", "not_offered", "meaning"),
             ready_queue.NOT_OFFERED_MEANING,
         ),
+        Explained(("work", "to_check", "meaning"), ready_queue.TO_CHECK_MEANING),
         Explained(
             ("work", "sub_issues_done", "meaning"),
             work_progress.SUB_ISSUES_DONE_MEANING,
         ),
+        Explained(("work", "blocked", "meaning"), ready_queue.BLOCKED_MEANING),
         Explained(("work", "waiting_on", "meaning"), desk.WAITING_ON_MEANING),
         Explained(("work", "leases", "meaning"), desk.LEASES_MEANING),
         Explained(
@@ -191,16 +204,48 @@ def _without_nulls(value: Any) -> Any:
     return value
 
 
+def empty_lane(value: Any) -> bool:
+    """Whether ``value`` is a lane with nothing in it: no rows, no lapsed rows,
+    none counted beyond what it shows, and no lane inside it that holds any."""
+    if not isinstance(value, dict) or not isinstance(value.get("items"), list):
+        return False
+    if value["items"] or value.get("lapsed") or value.get("has_more"):
+        return False
+    if value.get("clipped") or any(value.get(count) for count in _LANE_COUNTS):
+        return False
+    return all(
+        empty_lane(inner)
+        for inner in value.values()
+        if isinstance(inner, dict) and "items" in inner
+    )
+
+
+def _without_empty_lanes(desk: dict) -> None:
+    """Drop each empty lane of ``desk``, and each empty lane inside a lane
+    that stays (``work.waiting_on_operator.not_offered``)."""
+    for group in LANE_GROUPS:
+        lanes = desk[group]
+        for name in [name for name, lane in lanes.items() if empty_lane(lane)]:
+            del lanes[name]
+        for lane in lanes.values():
+            if isinstance(lane, dict):
+                for name in [n for n, inner in lane.items() if empty_lane(inner)]:
+                    del lane[name]
+
+
 def lean(answer: dict) -> dict:
     """The lean shape of a full desk or work-context answer: without the texts
-    its schema's glossary entry lists, without null-valued keys, and under its
-    lean schema name. ``answer`` is not changed."""
+    its schema's glossary entry lists, without null-valued keys, without a
+    desk's empty lanes, and under its lean schema name. ``answer`` is not
+    changed."""
     shape = SHAPES[answer["schema"]]
     shaped = copy.deepcopy(answer)
     for entry in shape.explained:
         for container, key in list(_found(shaped, entry.path)):
             del container[key]
     shaped = _without_nulls(shaped)
+    if shape is DESK:
+        _without_empty_lanes(shaped)
     shaped["schema"] = shape.lean_schema
     return shaped
 
@@ -238,7 +283,8 @@ def render() -> str:
         "- On REST, `GET /desk` and `GET /issues/{ref}/work-context` answer in "
         "full by default; `?lean=true` returns the lean shape.",
         "- A lean answer's `schema` names its shape. A key absent from a lean "
-        "answer is null. Nothing else differs from the full answer.",
+        "answer is null, and a lane absent from a lean desk (under `asks` or "
+        "`work`) has nothing in it. Nothing else differs from the full answer.",
         f"- Paths are dotted from the answer's root; `{EACH}` stands for each "
         "item of a list.",
     ]

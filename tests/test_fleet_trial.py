@@ -872,10 +872,12 @@ def test_f2_after_a_hold_and_a_second_request_desk_and_pickup_agree(fleet):
                 for row in (desk["asks"].get("review_requests") or {}).get("items", [])
                 if row["status"] == "requested"
             ]
-            ready = desk["work"]["ready"]
+            # A lean desk leaves out a lane with nothing in it (habit E5.4).
+            work = desk["work"]
+            ready = work.get("ready", {"items": [], "total": 0})
+            held_back = work.get("waiting_on_operator", {}).get("not_offered", {})
             not_offered = {
-                row["issue"]["id"]: row["reason"]
-                for row in desk["work"]["waiting_on_operator"]["not_offered"]["items"]
+                row["issue"]["id"]: row["reason"] for row in held_back.get("items", [])
             }
             return (
                 asked,

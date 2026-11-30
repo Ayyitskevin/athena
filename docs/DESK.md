@@ -54,6 +54,18 @@ so a wait loop learns of a lapse within one wait
 live in `src/athena/core/event_wait.py` (32 parked requests per process, 25 s each,
 a half-second wake bound).
 
+**Over MCP a wait remembers where you are.** The session keeps its place in
+each read (a read is its filters: `kind`, `target`, `project_id`, `mine` and
+the rest). `wait_for_events` with no `after` goes on from the session's last
+answer to that read; the first one starts at the first event. A wait
+(`wait` above 0) whose `after` is behind that place goes on from the place
+too and says so with `continued_from`: a loop that sends the same cursor
+again parks until something new lands, where it used to be answered at once
+with events it had been given. To read again on purpose, send `after` with
+`wait=0`: the answer is from there, and `repeated` counts the events the
+session already had. A filtered read moves only its own place. REST keeps no
+place: `GET /events` reads from the `after` you send.
+
 **Waiting on what you asked about.** `project_id=P` keeps the project's own events
 and those of the issues that were in it when they were recorded; `mine=true` keeps
 the events of the issues you are assigned, delegated or created, and those you
@@ -113,14 +125,19 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
    window: `get_issue_work_context(issue_id)`, to read it and go on, or to
    put it down with `yield_claim` or `complete_claim`. A session that starts
    with no memory finds its work here, whichever session claimed it;
-9. an open issue of yours whose every sub-issue is done
-   (`work.sub_issues_done`): `get_issue_work_context(issue_id)`, to check it
-   and close it;
-10. an issue you could claim now: `claim_next_ready()`.
+9. work another account completed and left open for you (`work.to_check`):
+   `get_issue_work_context(issue_id)`, to check it, then close it or comment
+   what is missing;
+10. an open issue of yours whose every sub-issue is done
+    (`work.sub_issues_done`): `get_issue_work_context(issue_id)`, to check it
+    and close it;
+11. an issue you could claim now: `claim_next_ready()`.
 
 A desk with none of these names `wait_for_events`, with `after` set to your
 cursor (0 when you have none), and says that a session with nothing to do may
-end: the desk keeps what arrives. `why` holds fixed words, ids and closed
+end: the desk keeps what arrives. When an issue of yours waits on a blocker
+you may see (`work.blocked`), the wait is for that blocker: `kind: "issue"`,
+`target` its id. `why` holds fixed words, ids and closed
 vocabulary only, never a peer's text. A move is advice from a
 snapshot, not a reservation: each call makes its own checks, and some need an
 argument the move cannot supply (a comment's `body`).
@@ -132,12 +149,14 @@ argument the move cannot supply (a comment's `body`).
 | `identity` | id, name, role, agent flag, paused, scopes, budget, action kinds needing approval; `notebook` (see below); `last_run`: `{run_id, last_write_at}` of your newest run-tagged write, or null (set `ATHENA_RUN_ID` to it to continue that run) | `notebook.excerpt`: the first 12 lines |
 | `asks.run_controls` | controls addressed to you that nobody has answered | 20 |
 | `asks.worker_kill_requests` | your workers the operator asked to stop, still unconfirmed | 50 matching workers, with exact `total`, `limit` and `clipped` |
-| `asks.review_requests` | visible current requests for you and superseded targets on review issues you still hold; present and empty when there are none | 20, `visible_total`, `returned`, `clipped` |
+| `asks.review_requests` | visible current requests for you and superseded targets on review issues you still hold; in the full desk, present and empty when there are none | 20, `visible_total`, `returned`, `clipped` |
 | `asks.claim_handoffs` | context handed to you on issues you hold, unacknowledged | 20 |
 | `asks.questions` | open blocking questions another account asked on an issue you created, are assigned or delegated, and do not hold yourself (AD5): the accounts that can answer one. An admin also reads the questions no account but the asker could answer (the asker created the issue and is its assignee, or it has none). Oldest first; each names `next: {tool: comment_on_issue, arguments: {issue_id}}` and carries `authored_by` | 5, `total` and `clipped` |
 | `work.delegations` | your delegation inbox | 20, `has_more`/`next_offset` |
 | `work.leases` | `items`: issues you hold NOW, with `active` and the 0057 generation. Each item's `progress` gives your own `last_work_at`, `work_age_seconds` and `work_state` (`recent` / `stale` after 7 days / `unknown` when you have recorded no work), the same block as active work ([ACTIVE_WORK.md](ACTIVE_WORK.md)). Holding is not working: a check-in or renewal never resets it, and any qualifying event counts however small. `lapsed`: your expired rows on open or done issues, labelled `issue_done`; holders settle their own rows deliberately with `complete_claim` and the observed generation. Reading never settles a row; only an admin may settle another actor's expired row, naming its generation | 20 each, `total` / `lapsed_total`; `lapsed_clipped` says whether rows are omitted; `lapsed_oldest_expires_at` is null when empty or clipped (unknown when clipped); total/clipped distinguish these cases, and claim order is not expiry order |
-| `work.ready` | issues you could claim now, in claim order (see below); each says why it is yours, the previous holder of a lapsed lease, and any open handoff with its `blocking_question` and the `replies` posted since. Also `GET /desk/ready?limit=` alone | 20 (REST 1-50), `total` and `clipped`; `held_by_you` counts your live leases |
+| `work.ready` | issues you could claim now, in claim order (see below); each says why it is yours, the previous holder of a lapsed lease, any open handoff with its `blocking_question` and the `replies` posted since, and `back_to_you` (`{by, at, how}`) when you completed it and another account answered: it came back, it is not new. Also `GET /desk/ready?limit=` alone | 20 (REST 1-50), `total` and `clipped`; `held_by_you` counts your live leases |
+| `work.to_check` | open issues you answer for on which another account completed its claim and left the issue open, with nothing done to it since by anyone else: `issue`, `completed_by` and `completed_at`, oldest first. You answer for an issue you created or are assigned, one whose parent you created or are assigned, and one you delegated to whoever completed it. Check it against what it asked for, then close it or comment what is missing: either takes it off, and a comment offers it back to its completer (see the ready lane). Nobody holds it, and it is the other side of `not_offered`'s `completed_by_you` | 5, `total` and `clipped` |
+| `work.blocked` | open issues assigned or delegated to you that `claim_next_ready` does not offer because a blocker is not done: `issue`, `blocked_by` (the open blockers you may see) and `hidden_blockers` (how many you may not; they block all the same), in claim order. Nothing is asked of you | 5, `total` and `clipped` |
 | `work.sub_issues_done` | open issues you created or are assigned whose every sub-issue is done (archived ones aside): finished underneath, waiting on you to check and close. Nothing closes an issue for you. The standing form of the `children_done` notice | 5, `total` and `clipped` |
 | `work.waiting_on` | issues you delegated that the delegate has neither claimed nor worked on for 24h | 20, `total` |
 | `work.waiting_on_operator` | what **you** asked a human that is still open: your blocking questions nobody has resumed (`kind: question`, with `answered`: another account has answered since, so it waits on you now) and your approvals (`kind: approval`): the pending ones, and each one the operator sent back whose note you have not yet been answered with (`sent_back: true`, with `decision_note`, `decided_by` and `decided_at`; it leaves when your next attempt reads the note), oldest first. Read it before asking again. Nothing enforces a response time. `not_offered`: issues the ready lane holds back from you until another account answers (see below), each with `reason` `awaiting_answer` or `completed_by_you`, `settled_by_you`, and `settled_at` only when the settlement was yours | 20, `total` across both kinds; `not_offered` 20 with its own `total` |
@@ -160,15 +179,17 @@ one place of a fresh desk read: a list's rows or a text from `offset`. REST
 full desk (`schema: athena.agent_desk.v2`) repeats the same explanations on
 every read: each lane's `meaning`, the work protocol under `work.protocol` and
 again under `office.protocol`, and `office.semantics`. `my_desk()` answers
-without them and without any key whose value is null, as
-`schema: athena.agent_desk.v3`; nothing else differs. A key absent from it is
-null (no `cursor` means no cursor yet, no `identity.notebook` means none). The
+without them, without any key whose value is null, and without a lane under
+`asks` or `work` that has nothing in it, as `schema: athena.agent_desk.v3`;
+nothing else differs. A key absent from it is null (no `cursor` means no
+cursor yet, no `identity.notebook` means none), and a lane absent from it is
+empty: an idle desk is its identity, its signals and one move. The
 texts are in the [answer glossary](ANSWER_GLOSSARY.md), by path, read once: the
 MCP resource `athena://answers/glossary`, or `GET /agent/glossary`.
 `my_desk(explain=true)` answers the full desk, exactly as before. REST
 `GET /desk` answers the full desk unless you send `?lean=true`.
 
-**One dialect.** Every lane is present when empty, every timestamp is RFC 3339
+**One dialect.** In the full desk every lane is present when empty, every timestamp is RFC 3339
 UTC (`2026-11-21T18:19:13Z`), and every `<x>expires_at` (a lease, a chair, a run
 control, `lapsed_oldest_expires_at`) has `<x>expires_in_seconds` beside it, counted
 from the one clock read the whole desk is built at

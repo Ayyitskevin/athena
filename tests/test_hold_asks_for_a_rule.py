@@ -96,11 +96,15 @@ def test_a_report_that_holds_nothing_is_answered_as_before(tmp_path, report):
         world = _world(client)
         answer = _complete(client, world, **report)
 
+    # The pickup, with no ask for a rule. The issue is left open, so the hint
+    # also says whose desk it is on now (habit E5.2).
     assert answer["next"] == {
         "tool": "claim_next_ready",
         "arguments": {},
-        "hint": lease_commands.COMPLETION_NEXT,
+        "hint": f"{lease_commands.COMPLETION_NEXT}. {lease_commands.LEFT_FOR_CHECK}",
     }
+    assert answer["to_check_by"]
+    assert "You reported" not in answer["next"]["hint"]
     assert lease_commands.COMPLETION_NEXT == (
         "complete_claim released the lease only; issue status is unchanged"
     )

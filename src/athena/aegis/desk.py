@@ -390,10 +390,14 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             "waiting_on_operator": run_state.waiting_on_operator(
                 conn, actor=actor, now=lease_now, not_offered=not_offered
             ),
+            # Finished by another account and left open for you (E5.1).
+            "to_check": ready_queue.build_to_check(conn, actor=actor, now=lease_now),
             # Finished underneath, waiting on you to close (Q4.1).
             "sub_issues_done": work_progress.sub_issues_done(
                 conn, actor=actor, owner_id=user_id
             ),
+            # Yours, and waiting on another issue (E4.3).
+            "blocked": ready_queue.build_blocked(conn, actor=actor, now=lease_now),
             "waiting_on": {
                 "items": waiting_on["items"],
                 "total": waiting_on["visible_total"],
@@ -486,9 +490,11 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
     ordered by the fixed rule docs/DESK.md states (AD4): a kill request, an
     unanswered run control, a handoff to resume, your own question that has an
     answer (Q5.2), an own lease expiring within ten minutes or already lapsed,
-    a question asked of you, a review request, a claim you hold (R1.1), an
-    issue of yours whose every sub-issue is done (Q4.1), then the first ready
-    issue. An empty desk names wait_for_events from the reader's cursor.
+    a question asked of you, a review request, a claim you hold (R1.1), work
+    another account completed and left open for you (E5.1), an issue of yours
+    whose every sub-issue is done (Q4.1), then the first ready issue. An empty
+    desk names wait_for_events from the reader's cursor: on the first blocker
+    of an issue of yours that waits on one (E4.3), or on everything.
 
     Advice from a snapshot, never a reservation: each call makes its own
     checks. ``why`` holds fixed words, ids and closed vocabulary only, never a
@@ -618,6 +624,15 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 "get_issue_work_context",
                 {"issue_id": lease["issue_id"]},
             )
+    for item in work["to_check"]["items"]:
+        # Finished and left open is asked of whoever answers for it (E5.1):
+        # three slices waited on a conductor whose desk said nothing did.
+        add(
+            f"another account completed issue #{item['issue']['id']} and left it "
+            "open for you: check it, then close it or comment what is missing",
+            "get_issue_work_context",
+            {"issue_id": item["issue"]["id"]},
+        )
     for item in work["sub_issues_done"]["items"]:
         add(
             f"every sub-issue of issue #{item['issue']['id']} is done; check it "
@@ -632,12 +647,29 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         # sessions guessed `after: 0`, and two waited minutes after finishing
         # because nothing said they could stop.
         cursor = desk.get("cursor")
-        add(
-            "nothing is asked of you and nothing is ready: wait here, or end "
-            "the session (the desk keeps what arrives)",
-            "wait_for_events",
-            {"after": 0 if cursor is None else int(cursor["after_id"])},
-        )
+        after = 0 if cursor is None else int(cursor["after_id"])
+        waits = [
+            (item["issue"]["id"], item["blocked_by"][0]["id"])
+            for item in work["blocked"]["items"]
+            if item["blocked_by"]
+        ]
+        if waits:
+            # Wait on the blocker itself (E4.3): two seats polled the whole
+            # feed and read verbs to learn when the issue before theirs closed.
+            mine, blocker = waits[0]
+            add(
+                f"issue #{mine} of yours waits on issue #{blocker}: wait for it "
+                "here, or end the session (the desk keeps what arrives)",
+                "wait_for_events",
+                {"kind": "issue", "target": blocker, "after": after},
+            )
+        else:
+            add(
+                "nothing is asked of you and nothing is ready: wait here, or end "
+                "the session (the desk keeps what arrives)",
+                "wait_for_events",
+                {"after": after},
+            )
     return moves[:NEXT_LIMIT]
 
 
@@ -659,6 +691,10 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     issue_refs.extend(item["issue"] for item in waiting["not_offered"]["items"])
     issue_refs.extend(item["issue"] for item in work["waiting_on"]["items"])
     issue_refs.extend(item["issue"] for item in work["sub_issues_done"]["items"])
+    issue_refs.extend(item["issue"] for item in work["to_check"]["items"])
+    for item in work["blocked"]["items"]:
+        issue_refs.append(item["issue"])
+        issue_refs.extend(item["blocked_by"])
     asked_of_me = desk["asks"]["questions"]["items"]
     issue_refs.extend(item["issue"] for item in asked_of_me)
     for overlap in office_lane["fence_overlaps"]:

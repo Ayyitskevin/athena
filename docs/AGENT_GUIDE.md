@@ -411,6 +411,13 @@ that, too: every answer to your run carries `_asked` (the header
 in a loop, a wait whose outcome is `asked` has something for you to read. See
 [RUN_CONTROLS.md](RUN_CONTROLS.md).
 
+A completion of your own that leaves the issue open answers with
+`to_check_by`: the accounts whose desk names it now under `work.to_check`
+(its assignee, its creator, whoever delegated it to you, and its parent's
+assignee and creator, each only if it may see the issue). An empty list means
+nobody else answers for it: close it with `close_status`, or it stays open on
+no desk.
+
 Each result has `state` of `met`, `not_met`, `not_assessed` or `inconclusive`. The
 report records what you say; it is not an independent assessment. Do not put
 credentials or tokens in it. The write is refused, and the refusal names only the field.
@@ -564,9 +571,11 @@ does not carry it.
   when its seconds are above 0. Count down from your own clock; do not subtract
   wall-clock instants. A refusal that carries a timestamp or an expiry (`claim_held`'s
   `expires_at`) keeps both rules.
-- **Every lane, even empty.** The desk shows every lane [DESK.md](DESK.md#the-lanes)
-  documents, empty rather than absent; `asks.review_requests` is
-  `{"items":[],"visible_total":0,…}` when nothing is asked of you.
+- **Every lane, even empty, in the full desk.** The full desk shows every lane
+  [DESK.md](DESK.md#the-lanes) documents, empty rather than absent;
+  `asks.review_requests` is `{"items":[],"visible_total":0,…}` when nothing is
+  asked of you. The lean desk (what `my_desk` answers by default) leaves out a
+  lane with nothing in it: there, a lane that is absent is empty.
 - **One paging vocabulary for new endpoints.** A new list pages with an opaque
   `cursor` in and `next_cursor` and `has_more` out (decision D2);
   `GET /issues/{id}/eligible-accounts` was the first. The issue list

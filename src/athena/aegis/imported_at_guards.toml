@@ -261,6 +261,25 @@ why = """\
     the not-offered lane reads back the same native settlement the ready \
     rule chose; foreign history must not supply its reason"""
 
+[[guarded]]
+module = "ready_queue.py"
+function = "_back_to_completer"
+pattern = '(?s)bx\.imported_at IS NULL.*bm\.imported_at IS NULL.*bs\.imported_at IS NULL'
+why = """\
+    the mark on a ready row that came back reads the reader's own native \
+    completion and the first native answer to it, the ready rule's own pair: \
+    an imported comment must not read as someone having answered"""
+
+[[guarded]]
+module = "ready_queue.py"
+function = "build_to_check"
+pattern = '(?s)answered_sql\(.*ts\.imported_at IS NULL'
+why = """\
+    work left for a check is the ready rule read from the other side: the \
+    newest native settlement and no native answer to it (answered_sql's, \
+    guarded above). An imported claim_completed must not put an issue on a \
+    desk, and an imported comment must not take one off"""
+
 # --- related_learnings.py ----------------------------------------------------
 
 [[guarded]]

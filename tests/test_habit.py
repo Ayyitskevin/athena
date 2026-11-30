@@ -24,7 +24,7 @@ from support import (
     run_agents,
 )
 
-from athena.aegis import run_state
+from athena.aegis import answer_glossary, lease_commands, run_state
 from athena.core import db
 from athena.mcp import server as mcp_server
 from athena.mcp.client import AthenaClient
@@ -64,7 +64,8 @@ def _server(app, onboarded, *, profile: str | None = None):
     if profile is not None:
         env[mcp_server.PROFILE_ENV] = profile
     api = AthenaClient(
-        client=TestClient(app, headers=bearer(env["ATHENA_TOKEN"])), run_id="sol-run"
+        client=TestClient(app, headers=bearer(env["ATHENA_TOKEN"])),
+        run_id=f"{onboarded['user']['name'].lower()}-run",
     )
     server = mcp_server.build_server(
         api,
@@ -395,3 +396,401 @@ def test_beside_an_issue_the_only_etag_is_the_issues(tmp_path):
         claimed = _ok(server, "claim_issue", issue_id=1, if_match=packet["issue_etag"])
         assert claimed["active"] is True
     assert "two names" not in mcp_server.SERVER_INSTRUCTIONS
+
+
+# ── E4 and E5: waiting, and the desk ────────────────────────────────────────
+
+
+def _team(client) -> dict:
+    """Ann the operator, Cora the conductor, Sol the seat, and project TALLY."""
+    bootstrap(client)
+    project = client.post(
+        "/projects", json={"name": "Tally", "key": "TALLY"}, headers=ADMIN
+    )
+    assert project.status_code == 201, project.text
+    cora = onboard_agent(client, email="cora@e.com", name="Cora")
+    return {"project": project.json(), "cora": cora, "sol": onboard_agent(client)}
+
+
+def _issue(client, headers, **fields) -> dict:
+    made = client.post("/issues", json=fields, headers=dict(headers))
+    assert made.status_code == 201, made.text
+    return made.json()
+
+
+def _lanes(desk: dict, group: str = "work") -> set[str]:
+    return set(desk[group])
+
+
+def test_a_wait_goes_on_from_where_the_session_is(tmp_path):
+    """WHY: three of four agents that waited sent their first cursor again and
+    again. 41 of 68 waits answered at once with events the agent had already
+    been given, so a wait was a poll."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        server, _ = _server(app, made["sol"])
+
+        first = _ok(server, "wait_for_events", wait=0)
+        assert first["events"] and "continued_from" not in first
+        place = first["next_after"]
+        assert place == first["events"][-1]["id"]
+
+        # The same cursor again, waiting: nothing is repeated, and the answer
+        # says where it went on from.
+        again = _ok(server, "wait_for_events", after=0, wait=1)
+        assert again["events"] == [] and again["wait"]["outcome"] == "timeout"
+        assert again["continued_from"] == place and again["next_after"] == place
+
+        # No cursor at all goes on too, and is given only what is new.
+        said = client.post(
+            "/issues/1/comments", json={"body": "Use SQLite."}, headers=ADMIN
+        )
+        assert said.status_code == 201, said.text
+        news = _ok(server, "wait_for_events", wait=1)
+        assert [event["verb"] for event in news["events"]] == ["commented"]
+        assert news["continued_from"] == place and news["next_after"] > place
+
+        # Asked for again on purpose (wait=0 with a cursor) it is all there, and
+        # the answer counts what the session already had.
+        reread = _ok(server, "wait_for_events", after=0, wait=0)
+        assert len(reread["events"]) == len(first["events"]) + 1
+        assert reread["repeated"] == len(reread["events"])
+        assert "continued_from" not in reread
+
+
+def test_each_read_keeps_its_own_place(tmp_path):
+    """A filtered read can omit events, so it moves no other read's place: the
+    unfiltered read still starts where it was."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        server, _ = _server(app, made["sol"])
+
+        mine = _ok(server, "wait_for_events", wait=0, kind="issue", target=1)
+        assert mine["events"] and "continued_from" not in mine
+        everything = _ok(server, "wait_for_events", wait=0)
+        assert "continued_from" not in everything
+        assert len(everything["events"]) > len(mine["events"])
+        # A cursor ahead of the session's place is where to start elsewhere.
+        ahead = _ok(server, "wait_for_events", after=mine["next_after"], wait=0)
+        assert "continued_from" not in ahead and "repeated" not in ahead
+        # A second session starts from the first event, not from this one's place.
+        other, _ = _server(app, made["sol"])
+        assert _ok(other, "wait_for_events", wait=0)["events"] == everything["events"]
+
+
+def test_an_issue_that_waits_on_another_is_on_the_desk_with_the_wait(tmp_path):
+    """WHY: an assigned issue with an open blocker was on no lane. Its seat
+    read "nothing is asked of you and nothing is ready", polled the whole feed
+    and read verbs to learn when the issue before its own had closed."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        project = team["project"]["id"]
+        sol = team["sol"]
+        storage = _issue(client, ADMIN, title="Storage", project_id=project)
+        cli = _issue(
+            client,
+            ADMIN,
+            title="CLI",
+            project_id=project,
+            assignee_id=sol["user"]["id"],
+        )
+        linked = client.post(
+            f"/issues/{cli['id']}/links",
+            json={"relation": "blocked_by", "target_ref": str(storage["id"])},
+            headers=ADMIN,
+        )
+        assert linked.status_code == 201, linked.text
+        server, _ = _server(app, sol)
+
+        desk = _ok(server, "my_desk")
+        (row,) = desk["work"]["blocked"]["items"]
+        assert row["issue"]["key"] == "TALLY-2" and row["hidden_blockers"] == 0
+        assert [b["key"] for b in row["blocked_by"]] == ["TALLY-1"]
+        assert "ready" not in desk["work"]
+        (move,) = desk["next"]
+        assert move["tool"] == "wait_for_events"
+        assert move["arguments"] == {
+            "kind": "issue",
+            "target": storage["id"],
+            "after": 0,
+        }
+        assert (
+            f"issue #{cli['id']} of yours waits on issue #{storage['id']}"
+            in (move["why"])
+        )
+        # The move, as given, reads the blocker's own events and nothing else.
+        waited = _ok(server, move["tool"], wait=0, **move["arguments"])
+        assert {event["target_id"] for event in waited["events"]} == {storage["id"]}
+
+        # Once the blocker is done the issue is ready, and the lane is gone.
+        tag = client.get(f"/issues/{storage['id']}", headers=ADMIN).headers["ETag"]
+        closed = client.patch(
+            f"/issues/{storage['id']}",
+            json={"status": "done"},
+            headers={**ADMIN, "If-Match": tag},
+        )
+        assert closed.status_code == 200, closed.text
+        desk = _ok(server, "my_desk")
+        assert "blocked" not in desk["work"]
+        assert [r["issue"]["key"] for r in desk["work"]["ready"]["items"]] == [
+            "TALLY-2"
+        ]
+
+
+def test_a_blocker_the_seat_cannot_see_is_counted_and_not_named(tmp_path):
+    """Hidden reads as missing: the lane says something blocks, never what."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        sol = team["sol"]
+        secret = client.post(
+            "/projects", json={"name": "Secret", "key": "SEC"}, headers=ADMIN
+        ).json()
+        hidden = _issue(client, ADMIN, title="Rotate keys", project_id=secret["id"])
+        mine = _issue(
+            client,
+            ADMIN,
+            title="CLI",
+            project_id=team["project"]["id"],
+            assignee_id=sol["user"]["id"],
+        )
+        linked = client.post(
+            f"/issues/{mine['id']}/links",
+            json={"relation": "blocked_by", "target_ref": str(hidden["id"])},
+            headers=ADMIN,
+        )
+        assert linked.status_code == 201, linked.text
+        private = client.put(
+            f"/projects/{secret['id']}/visibility",
+            json={"visibility": "private"},
+            headers=ADMIN,
+        )
+        assert private.status_code == 200, private.text
+        server, _ = _server(app, sol)
+
+        desk = _ok(server, "my_desk")
+        (row,) = desk["work"]["blocked"]["items"]
+        assert row["blocked_by"] == [] and row["hidden_blockers"] == 1
+        assert "Rotate" not in json.dumps(desk) and "SEC-" not in json.dumps(desk)
+        (move,) = desk["next"]
+        assert move["arguments"] == {"after": 0}
+
+
+def test_work_left_open_is_on_the_desk_of_whoever_answers_for_it(tmp_path):
+    """WHY: three slices were finished and left open for the conductor, whose
+    desk said nothing was asked of it. It found them because it distrusted the
+    desk. And no completion of ten said who would look at the work next."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora, sol = team["cora"], team["sol"]
+        project = team["project"]["id"]
+        outcome = _issue(client, bearer(cora), title="Tally v1", project_id=project)
+        piece = _issue(
+            client,
+            bearer(cora),
+            title="Storage layer",
+            project_id=project,
+            parent_id=outcome["id"],
+            assignee_id=sol["user"]["id"],
+        )
+        seat, _ = _server(app, sol)
+        conductor, _ = _server(app, cora)
+        assert "to_check" not in _ok(conductor, "my_desk")["work"]
+
+        assert _ok(seat, "claim_next_ready")["issue"]["id"] == piece["id"]
+        done = _ok(seat, "complete_claim", issue_id=piece["key"])
+        assert done["issue_still_open"] is True
+        assert done["to_check_by"] == [{"id": cora["user"]["id"], "name": "Cora"}]
+        assert lease_commands.LEFT_FOR_CHECK in done["next"]["hint"]
+
+        desk = _ok(conductor, "my_desk")
+        (row,) = desk["work"]["to_check"]["items"]
+        assert row["issue"]["key"] == piece["key"]
+        assert row["completed_by"] == {"id": sol["user"]["id"], "name": "Sol"}
+        assert row["completed_at"].endswith("Z")
+        move = desk["next"][0]
+        assert (move["tool"], move["arguments"]) == (
+            "get_issue_work_context",
+            {"issue_id": piece["id"]},
+        )
+        assert "left it open for you" in move["why"]
+        # Whoever finished it is not asked to check it.
+        assert "to_check" not in _ok(seat, "my_desk")["work"]
+
+        # Saying what is missing takes it off, and offers it back marked.
+        _ok(conductor, "comment_on_issue", issue_id=piece["key"], body="No tests.")
+        assert "to_check" not in _ok(conductor, "my_desk")["work"]
+        (again,) = _ok(seat, "my_desk")["work"]["ready"]["items"]
+        back = again["back_to_you"]
+        assert back["by"] == {"id": cora["user"]["id"], "name": "Cora"}
+        assert back["how"] == "commented" and back["at"].endswith("Z")
+
+        # Finished again and closed: nothing is left to check.
+        _ok(seat, "claim_next_ready")
+        closed = _ok(seat, "complete_claim", issue_id=piece["key"], close_status="done")
+        assert closed["issue_still_open"] is False and "to_check_by" not in closed
+        assert "to_check" not in _ok(conductor, "my_desk")["work"]
+
+
+def test_a_new_ready_issue_is_not_marked_as_back(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        server, _ = _server(app, made["sol"])
+        (row,) = _ok(server, "my_desk")["work"]["ready"]["items"]
+        assert "back_to_you" not in row
+        full = _ok(server, "my_desk", explain=True)["work"]["ready"]["items"][0]
+        assert full["back_to_you"] is None
+
+
+def test_the_delegator_and_the_creator_both_answer_for_it(tmp_path):
+    """The operator files an issue, the conductor hands it to a seat: either
+    may check what comes back, and the completion names both."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora, sol = team["cora"], team["sol"]
+        bug = _issue(
+            client,
+            ADMIN,
+            title="Bug",
+            project_id=team["project"]["id"],
+            assignee_id=cora["user"]["id"],
+        )
+        handed = client.post(
+            f"/issues/{bug['id']}/contributors",
+            json={"user_id": sol["user"]["id"]},
+            headers=bearer(cora),
+        )
+        assert handed.status_code == 201, handed.text
+        seat, _ = _server(app, sol)
+        conductor, _ = _server(app, cora)
+
+        _ok(seat, "claim_next_ready")
+        done = _ok(seat, "complete_claim", issue_id=bug["id"])
+        assert [who["name"] for who in done["to_check_by"]] == ["Cora", "Ann"]
+        (row,) = _ok(conductor, "my_desk")["work"]["to_check"]["items"]
+        assert row["issue"]["id"] == bug["id"]
+        operator = client.get("/desk", headers=ADMIN).json()
+        assert [r["issue"]["id"] for r in operator["work"]["to_check"]["items"]] == [
+            bug["id"]
+        ]
+        # The operator closes it: it leaves both desks.
+        tag = client.get(f"/issues/{bug['id']}", headers=ADMIN).headers["ETag"]
+        closed = client.patch(
+            f"/issues/{bug['id']}",
+            json={"status": "done"},
+            headers={**ADMIN, "If-Match": tag},
+        )
+        assert closed.status_code == 200, closed.text
+        assert "to_check" not in _ok(conductor, "my_desk")["work"]
+        assert (
+            client.get("/desk", headers=ADMIN).json()["work"]["to_check"]["items"] == []
+        )
+
+
+def test_a_completion_nobody_else_answers_for_says_so(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        sol = team["sol"]
+        own = _issue(
+            client, bearer(sol), title="Tidy up", assignee_id=sol["user"]["id"]
+        )
+        seat, _ = _server(app, sol)
+        _ok(seat, "claim_next_ready")
+        done = _ok(seat, "complete_claim", issue_id=own["id"])
+        assert done["to_check_by"] == []
+        assert lease_commands.LEFT_FOR_NOBODY in done["next"]["hint"]
+
+
+def test_an_account_that_cannot_see_the_issue_is_not_asked_to_check_it(tmp_path):
+    """Visibility is frozen: a creator shut out of a project that went private
+    is not named by the completion, and its desk says nothing of the issue."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        cora, sol = team["cora"], team["sol"]
+        project = team["project"]["id"]
+        piece = _issue(
+            client,
+            bearer(cora),
+            title="Storage layer",
+            project_id=project,
+            assignee_id=sol["user"]["id"],
+        )
+        private = client.put(
+            f"/projects/{project}/visibility",
+            json={"visibility": "private"},
+            headers=ADMIN,
+        )
+        assert private.status_code == 200, private.text
+        member = client.post(
+            f"/projects/{project}/members",
+            json={"user_id": sol["user"]["id"]},
+            headers=ADMIN,
+        )
+        assert member.status_code == 201, member.text
+        seat, _ = _server(app, sol)
+        conductor, _ = _server(app, cora)
+
+        _ok(seat, "claim_next_ready")
+        done = _ok(seat, "complete_claim", issue_id=piece["id"])
+        assert done["to_check_by"] == []
+        desk = _ok(conductor, "my_desk")
+        assert "to_check" not in desk["work"]
+        assert "Storage layer" not in json.dumps(desk)
+
+
+def test_a_lean_desk_leaves_out_a_lane_with_nothing_in_it(tmp_path):
+    """WHY: an idle desk spent most of its bytes on lanes that each said
+    "none", on every read. A lane absent from a lean desk is empty; the
+    explained desk carries every lane, empty or not."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        team = _team(client)
+        server, _ = _server(app, team["sol"])
+
+        idle = _ok(server, "my_desk")
+        assert idle["asks"] == {} and idle["work"] == {}
+        assert [move["tool"] for move in idle["next"]] == ["wait_for_events"]
+        size = len(json.dumps(idle, separators=(",", ":")).encode())
+        assert size < 900, size
+
+        full = _ok(server, "my_desk", explain=True)
+        assert _lanes(full, "asks") == {
+            "review_requests",
+            "run_controls",
+            "worker_kill_requests",
+            "claim_handoffs",
+            "questions",
+        }
+        assert _lanes(full) >= {
+            "delegations",
+            "ready",
+            "waiting_on_operator",
+            "to_check",
+            "sub_issues_done",
+            "blocked",
+            "waiting_on",
+            "leases",
+        }
+        assert all(
+            answer_glossary.empty_lane(full["asks"][name]) for name in full["asks"]
+        )
+
+        # A lane with a row stays, whole; the empty ones beside it go.
+        _issue(
+            client,
+            ADMIN,
+            title="Storage layer",
+            project_id=team["project"]["id"],
+            assignee_id=team["sol"]["user"]["id"],
+        )
+        busy = _ok(server, "my_desk")
+        assert _lanes(busy) == {"ready"}
+        assert busy["work"]["ready"]["total"] == 1
