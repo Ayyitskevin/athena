@@ -145,7 +145,8 @@ def supervision_context(
     user = getattr(request.state, "user", None)
     return {
         "issue": issue,
-        "activity": trail,
+        # Each traced event with its trace_id, for the row's link (O5).
+        "activity": activity.with_traces(conn, trail),
         "users": users.list_users(conn),
         "open_claim_handoff": claim_handoffs.get_open_handoff(conn, issue["id"]),
         # The Claim card reads the lease, never the assignee: the same row

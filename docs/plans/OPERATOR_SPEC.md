@@ -5,7 +5,7 @@ Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
 Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
-(#517); O3.2 and O3.3 (#518); O4 (#519).**
+(#517); O3.2 and O3.3 (#518); O4 (#519); O5 (#520).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -339,6 +339,33 @@ nothing, and changes where the trace lives and who can use it:
 - athena-mcp takes `TRACEPARENT` and `TRACESTATE` from its environment as the
   session's default, which also covers its background check-ins.
 
+As built:
+
+- **Validation** is #442's `core/trace_context.py`, unchanged in what it
+  accepts and drops; its detail-suffix half (`attach`, `split_detail` and the
+  two template filters) is gone, so no reader of `detail` sees through
+  anything. The request edge (`RunContextMiddleware`) sets the trace for the
+  request, beside the run headers, and resets it after.
+- **Storage** is `activity_event_traces` (migration 0099): one row per native
+  event recorded under a valid trace (event id, trace id, `traceparent`,
+  `tracestate`), written by the single event writer in the event's
+  transaction after every gate. Triggers refuse a row for imported history and
+  any update or delete, as 0086's facts table does. Not attested by the chain,
+  as the facts are not.
+- **The feed.** `EventOut.trace_id` is present only on a traced event, so an
+  untraced one reads exactly as before and a seat pays for it only when it
+  traces. `GET /events?trace_id=` narrows to one trace (32 lowercase hex,
+  anything else 422), within the caller's own visibility. The filter is a REST
+  parameter, not a new `wait_for_events` argument (D81).
+- **The pages.** With the template set, the issue page's history, the run
+  explorer and the lineage page link each traced event ("trace") into the
+  tracing UI; the rows elsewhere are unchanged. The template must be an
+  http(s) URL containing `{trace_id}`, or Athena does not start.
+- **athena-mcp.** `TRACEPARENT` and `TRACESTATE` in its environment become
+  headers on every request the session sends, check-ins included; a malformed
+  one is said on standard error by name and not sent. #442's per-call `_meta`
+  forwarding is not carried over (D82).
+
 ### O6. CI results on the claim
 
 Forge sources accept check-suite and workflow-run events, and the work
@@ -403,6 +430,12 @@ commits. Today "done" is only what the agent reports.
 - **D80.** `/metrics` takes a scrape secret that authorizes that route alone,
   so a monitoring system never holds an administrator's token; an
   administrator's own token also reads it.
+- **D81.** Coming back from a trace is the operator's move, so the
+  `trace_id` filter is on `/events` (and a tracing UI's link to it), not a new
+  argument on the seat's `wait_for_events`: the seat's listing does not grow.
+- **D82.** athena-mcp traces the session, from its environment, not each
+  call: a client that sets trace metadata per call is rare, and the session
+  default also covers the check-ins it sends on its own.
 
 ## Delivery
 

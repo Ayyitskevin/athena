@@ -187,6 +187,22 @@ def test_malformed_metrics_token_is_rejected_without_echoing_it(value):
     assert _import_config({"ATHENA_METRICS_TOKEN": "x" * 32}).returncode == 0
 
 
+@pytest.mark.parametrize(
+    "value", ["https://grafana.example/explore", "ftp://t.example/{trace_id}"]
+)
+def test_a_trace_url_template_must_be_http_and_name_the_trace(value):
+    # O5: a template that cannot make a link stops the start, not a page.
+    result = _import_config({"ATHENA_TRACE_URL_TEMPLATE": value})
+    assert result.returncode != 0
+    assert "ATHENA_TRACE_URL_TEMPLATE must be an http(s) URL containing" in (
+        result.stderr
+    )
+    accepted = _import_config(
+        {"ATHENA_TRACE_URL_TEMPLATE": "https://t.example/trace/{trace_id}"}
+    )
+    assert accepted.returncode == 0, accepted.stderr
+
+
 def test_an_unknown_notify_format_is_rejected():
     # O4.1: a typo must not post a body the topic cannot read.
     result = _import_config({"ATHENA_NOTIFY_FORMAT": "teams"})

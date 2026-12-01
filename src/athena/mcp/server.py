@@ -66,6 +66,7 @@ from athena.core import (
     run_control_commands,
     run_controls,
     tokens,
+    trace_context,
 )
 from athena.mcp.client import CALLING_TOOL, AthenaClient, AthenaError
 from athena.mcp import checkins, config as mcp_config, hooks, resources, results
@@ -1839,6 +1840,29 @@ def _advertise_no_prompts(mcp: FastMCP) -> None:
     handlers.pop(GetPromptRequest, None)
 
 
+def session_trace(environ: Mapping[str, str]) -> dict[str, str] | None:
+    """The session's W3C trace, from ``TRACEPARENT`` and ``TRACESTATE`` in the
+    environment (operator specification O5), as a CI job or a tracing wrapper
+    sets them. A malformed value is dropped, never fatal, and said on standard
+    error by the header's name, never its value."""
+    parent = environ.get("TRACEPARENT")
+    state = environ.get("TRACESTATE")
+    trace = trace_context.validate(parent, state)
+    if parent and trace is None:
+        print(
+            "athena-mcp: TRACEPARENT is not a valid W3C traceparent; this "
+            "session records no trace",
+            file=sys.stderr,
+        )
+    elif state and trace is not None and trace_context.TRACESTATE_HEADER not in trace:
+        print(
+            "athena-mcp: TRACESTATE is not a valid W3C tracestate; the "
+            "traceparent is kept alone",
+            file=sys.stderr,
+        )
+    return trace
+
+
 def unset_profile(scopes: frozenset[str] | None) -> str:
     """The profile a session gets when ATHENA_MCP_PROFILE is unset (operator
     specification O1.3): what onboarding would print for the token, so ``full``
@@ -1896,7 +1920,11 @@ def main() -> None:
     run_id = os.environ.get("ATHENA_RUN_ID") or f"mcp-{secrets.token_hex(6)}"
     parent_run_id = os.environ.get("ATHENA_PARENT_RUN_ID") or None
     client = AthenaClient(
-        base_url=base_url, token=token, run_id=run_id, parent_run_id=parent_run_id
+        base_url=base_url,
+        token=token,
+        run_id=run_id,
+        parent_run_id=parent_run_id,
+        trace=session_trace(os.environ),
     )
     # The session-defining call: one whoami decides which tools this token's
     # session carries. Fails open when Athena cannot answer, exits when it

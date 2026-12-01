@@ -107,6 +107,10 @@
         <span class="muted">(undoes #{{ e.reverses_event_id }})</span>
         {% endif %}
         <span class="muted activity-time">{{ e.created_at }}</span>
+        {# O5: the W3C trace the event was recorded under, as a link into the
+           operator's tracing UI when ATHENA_TRACE_URL_TEMPLATE is set. Only the
+           pages that read traces give rows a trace_id. #}
+        {% if e.trace_id and trace_url(e.trace_id) %}<a href="{{ trace_url(e.trace_id) }}" class="muted" rel="noopener noreferrer" title="trace {{ e.trace_id }}">trace</a>{% endif %}
         {% if reversed_ids is defined and e.id in reversed_ids %}
         <span class="muted">undone</span>
         {% elif undoable_ids is defined and e.id in undoable_ids %}

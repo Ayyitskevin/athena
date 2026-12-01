@@ -28,6 +28,11 @@ An event that recorded a lease generation, a claim handoff token or a reported
 verdict carries each as a field (``generation``, ``handoff_token``,
 ``verdict``), read from the facts its recorder wrote beside the prose (0086).
 An event with none carries none of the keys, so it reads exactly as before.
+
+An event recorded under a W3C trace carries its ``trace_id`` (0099, operator
+specification O5), and ``trace_id`` filters the feed to one trace's events:
+the way back from a trace to what the agent did in Athena. A trace is a hint,
+never authorization; the filter narrows what the caller may already read.
 """
 
 from __future__ import annotations
@@ -80,6 +85,9 @@ class EventOut(BaseModel):
     generation: str | None = None
     handoff_token: str | None = None
     verdict: str | None = None
+    # The W3C trace id the event was recorded under (O5), present only on an
+    # event that was: a hint for finding the trace, never authorization.
+    trace_id: str | None = None
 
 
 class WaitOut(BaseModel):
@@ -153,6 +161,14 @@ async def events(
             "read"
         ),
     ),
+    trace_id: str | None = Query(
+        None,
+        pattern="^[0-9a-f]{32}$",
+        description=(
+            "only events recorded under this W3C trace (32 lowercase hex "
+            "digits): the way back from a trace to what was done in Athena"
+        ),
+    ),
     limit: int = Query(50, ge=1, le=200),
     wait: int = Query(
         0,
@@ -191,6 +207,7 @@ async def events(
             verb=verb,
             project_id=project_id,
             mine_of=int(actor["id"]) if mine else None,
+            trace_id=trace_id,
             limit=limit + 1,
             actor=actor,
         )
@@ -273,13 +290,15 @@ _ISSUE_READER_FACTS = ("generation", "handoff_token")
 
 
 def _with_facts(conn: sqlite3.Connection, batch: list[dict], actor: dict) -> list[dict]:
-    """Each event of the batch with the facts recorded beside it (0086).
+    """Each event of the batch with the facts recorded beside it (0086) and the
+    trace it was recorded under (0099).
 
     Only the keys an event recorded are added, so an event with none is the very
     row it was before. The event gate has already dropped every event on an issue
     the caller cannot read; the issue check here states the handoff's own rule
     where the token is handed out, so no later change to the event gate can widen
     who receives it."""
+    batch = activity.with_traces(conn, batch)
     facts = activity.event_facts(conn, [row["id"] for row in batch])
     if not facts:
         return batch

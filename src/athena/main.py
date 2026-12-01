@@ -82,6 +82,7 @@ from athena.core import (
     fleet_seats_api,
     notifications_api,
     parked,
+    trace_context,
     provenance,
     rate_limits,
     refusals,
@@ -434,6 +435,8 @@ def _site_templates() -> Jinja2Templates:
     # Whether a subsystem is parked (O3.1), read at render time: the cockpit
     # stops linking to a parked subsystem and links again once it is unparked.
     templates.env.globals["parked"] = parked.is_parked
+    # Where a recorded trace opens (O5): None without ATHENA_TRACE_URL_TEMPLATE.
+    templates.env.globals["trace_url"] = trace_context.trace_url
     return templates
 
 

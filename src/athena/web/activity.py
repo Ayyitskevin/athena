@@ -281,6 +281,10 @@ def activity_runs(request: Request, conn: sqlite3.Connection = Depends(get_conn)
         if selected_actor is not None and actor_id is not None
         else []
     )
+    # Each traced event with its trace_id, for the row's link (O5).
+    runs = [
+        {**run, "events": activity.with_traces(conn, run["events"])} for run in runs
+    ]
     return get_templates().TemplateResponse(
         request=request,
         name="aegis/activity_runs.html",
@@ -307,6 +311,8 @@ def activity_run_lineage(
     lineage = activity.run_lineage(conn, run_id, actor=user)
     if lineage is None:
         return BrowserRefusal("<h1>No such run</h1>", status_code=404)
+    # Each traced event with its trace_id, for the row's link (O5).
+    lineage["run"]["events"] = activity.with_traces(conn, lineage["run"]["events"])
     fork_contracts = []
     for event in lineage["run"]["events"]:
         contract = activity.run_fork_contract(

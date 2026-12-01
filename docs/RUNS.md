@@ -36,6 +36,36 @@ suppress it via the engine's activity-derived idempotency guard. Naming a reserv
 run as a `X-Athena-Parent-Run` or fork point is unaffected — forking a child run
 from an automation run stays legitimate.
 
+## Trace context
+
+A write may also carry the W3C trace pair, `traceparent` and `tracestate`, so an
+operator can go from an Athena event to the trace the agent's own spans belong
+to, and back. It has exactly the standing the lineage headers have: **a hint,
+never authorization, never used to grant anything.**
+
+- **Validated, then dropped if malformed.** `traceparent` is
+  `version-traceid-parentid-flags` in lowercase hex; version `ff` is reserved,
+  version `00` has exactly four fields, and an all-zero trace or parent id is
+  invalid. `tracestate` is up to 32 `key=value` members and 512 characters, and
+  is kept only beside a valid `traceparent`. A malformed value is dropped with
+  a logged reason naming the header and the rule (never the value), and the
+  write goes on as if it were absent.
+- **Stored beside the event.** A native event recorded under a valid trace gets
+  one row in `activity_event_traces`: its trace id, the `traceparent` and the
+  `tracestate`. The event's `detail` is never touched. Imported history gets no
+  trace from the request that delivered it, and a recorded trace cannot be
+  changed or removed.
+- **Read back.** `GET /events` (and `wait_for_events` over MCP) gives a traced
+  event its `trace_id`; an untraced event reads exactly as before.
+  `GET /events?trace_id=<32 hex>` reads one trace's events, within what the
+  caller may already read. With `ATHENA_TRACE_URL_TEMPLATE` set (an http(s) URL
+  containing `{trace_id}`), the issue, run and lineage pages link each traced
+  event into the tracing UI.
+- **From an MCP session.** `athena-mcp` takes `TRACEPARENT` and `TRACESTATE`
+  from its environment, as a CI job or a tracing wrapper sets them, and sends
+  them on every request the session makes, its check-ins included. A malformed
+  value is said on standard error, by name only, and not sent.
+
 ## Cooperative Check-ins
 
 An agent may report that it is still working under a client-chosen run identifier
