@@ -46,7 +46,7 @@ item, and the claim command's own interlock decides who gets it.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import sqlite3
 
 from athena.aegis import (
@@ -101,17 +101,23 @@ BLOCKED_MEANING = (
     "issue and target), or do other work."
 )
 TO_CHECK_MEANING = (
-    "open issues you answer for (you created or are assigned the issue or its "
-    "parent, or delegated it) on which another account completed its claim "
-    "and left the issue open, with nothing done to it since by anyone who "
-    "answers for it: another account's check comment leaves it here. Nothing "
-    "closes an issue for you: check each against what it asked for, then "
-    "close it or comment what is missing. Either takes it off, and a comment "
-    "offers it back to whoever completed it. A row's ci, present when a forge "
-    "source reported CI for the issue, is what that source said of the newest "
-    "commit it reported: the checks combined, the commit, and the source; the "
-    "work context lists the checks."
+    "issues you answer for (you created or are assigned the issue or its "
+    "parent, or delegated it) on which another account completed its claim, "
+    "with nothing done to it since by anyone who answers for it: another "
+    "account's check comment leaves it here. Nothing closes an issue for you: "
+    "check each against what it asked for, then close it or comment what is "
+    "missing. Either takes it off, and a comment offers it back to whoever "
+    "completed it. A row marked closed was closed by its completer, which is "
+    "not a check: it stays 7 days unless one of you comments that it is "
+    "checked or reopens it with what is missing. A row's ci, present when a "
+    "forge source reported CI for the issue, is what that source said of the "
+    "newest commit it reported: the checks combined, the commit, and the "
+    "source; the work context lists the checks."
 )
+#: How long a completion its completer closed stays to check (D85): long
+#: enough for a weekly look, and bounded, since a closed issue its checker is
+#: content with has nothing that takes it off but a comment.
+TO_CHECK_CLOSED_WINDOW = timedelta(days=7)
 #: Who answers a completion for ``build_to_check``: the act ``rqa`` is by the
 #: issue's or its parent's creator or assignee, or by the account that
 #: delegated the issue to its completer (``tc``). Over the query's aliases
@@ -881,7 +887,10 @@ def build_to_check(
     (:func:`answered_sql`, the ready rule's own definition, narrowed to those
     accounts), and that nobody holds. So the row leaves this lane when one of
     them comments, changes its status or assignment or claims it, and when the
-    issue closes. Oldest completion first.
+    issue closes, unless its completer closed it (D85): an issue closed by the
+    completion itself stays, marked ``closed``, for
+    :data:`TO_CHECK_CLOSED_WINDOW`, since closing your own work is not a
+    check of it. Oldest completion first.
 
     In the habit study three slices were finished and left open for the
     conductor, whose desk said nothing was asked of it. In its acceptance run
@@ -903,7 +912,8 @@ def build_to_check(
     rows = conn.execute(
         "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
         "tc.actor_id AS completer_id, tu.name AS completer_name, "
-        "tc.created_at AS completed_at, COUNT(*) OVER () AS lane_total "
+        "tc.created_at AS completed_at, i.status_closed, "
+        "COUNT(*) OVER () AS lane_total "
         "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
         "LEFT JOIN issues tp ON tp.id = i.parent_id "
         "JOIN activity tc ON tc.id = (SELECT ts.id FROM activity ts "
@@ -911,7 +921,10 @@ def build_to_check(
         f"AND ts.verb IN ({_SETTLEMENT_LIST}) AND ts.imported_at IS NULL "
         "ORDER BY ts.id DESC LIMIT 1) "
         "JOIN users tu ON tu.id = tc.actor_id "
-        "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
+        "WHERE i.archived_at IS NULL "
+        # Open, or closed by its completer (nobody who answers for it has
+        # acted since, below) within the window (D85).
+        "AND (i.status_closed = 0 OR tc.created_at >= ?) "
         "AND tc.verb = 'claim_completed' AND tc.actor_id != ? "
         "AND (i.created_by = ? OR i.assignee_id = ? "
         "OR tp.created_by = ? OR tp.assignee_id = ? "
@@ -922,6 +935,7 @@ def build_to_check(
         f"{vis_sql}{f' AND ({gate})' if gate else ''} "
         "ORDER BY tc.id ASC LIMIT ?",
         [
+            leases.clock_stamp(_now(now) - TO_CHECK_CLOSED_WINDOW),
             *[me] * 6,
             *answered_params,
             leases.clock_stamp(_now(now)),
@@ -930,8 +944,9 @@ def build_to_check(
             limit,
         ],
     ).fetchall()
-    items = [
-        {
+    items = []
+    for row in rows:
+        item = {
             "issue": {"id": int(row["id"]), "key": _key(row), "title": row["title"]},
             "completed_by": {
                 "id": int(row["completer_id"]),
@@ -939,19 +954,16 @@ def build_to_check(
             },
             "completed_at": row["completed_at"],
         }
-        for row in rows
-    ]
+        if row["status_closed"]:
+            item["closed"] = True
+        items.append(item)
     # Whether the forge's CI agrees with the completion (operator
     # specification O6): absent when no source reported any.
     ci = forge.newest_ci(conn, [item["issue"]["id"] for item in items])
     for item in items:
         found = ci.get(item["issue"]["id"])
         if found is not None:
-            item["ci"] = {
-                "state": found["state"],
-                "commit": found["commit"],
-                "said_by": found["said_by"],
-            }
+            item["ci"] = forge.summary(found)
     total = int(rows[0]["lane_total"]) if rows else 0
     return {
         "items": items,

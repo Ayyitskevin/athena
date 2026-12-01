@@ -427,7 +427,8 @@ def register_work_tools(tool, mutation_tool, client) -> None:
     ) -> dict:
         """Finish your claim. With close_status the issue is set to it too
         (update_issue's gates; a refused close says why in close). Without, it
-        is NOT closed: it stays open for whoever answers for it (to_check_by).
+        is NOT closed. Either way it goes to whoever answers for it to check
+        (to_check_by).
 
         generation defaults to the lease you hold; to clear a lapsed row pass
         its own, from my_desk's work.leases.lapsed. While you hold the issue,

@@ -846,6 +846,9 @@ def brief_work_context(payload: dict[str, Any]) -> dict[str, Any]:
     for key in BRIEF_OPTIONAL_KEYS:
         if key in payload:
             brief[key] = payload[key]
+    # What CI said, in brief (D86): the state that decides a check.
+    if "ci" in payload:
+        brief["ci"] = forge.summary(payload["ci"])
     return brief
 
 
@@ -1039,10 +1042,20 @@ def build_work_context(
         if _has_clipping(payload):
             warnings.append("context_clipped")
         payload["warnings"] = warnings
+        # What the forge said its CI made of the issue's newest commit
+        # (operator specification O6). Present only when a source reported
+        # one, so an issue without CI answers what it always did. Up front
+        # (D86): last in the packet, after the history, nobody read it.
+        ci = forge.newest_ci(conn, [issue["id"]]).get(issue["id"])
+        if ci is not None:
+            payload["ci"] = ci
         # Brief warnings are computed from the unchanged brief-era payload.
         # New bounded review history cannot introduce context_clipped there.
         if brief:
             return brief_work_context(payload)
+        if ci is not None and ci["checks"]["clipped"]:
+            if "context_clipped" not in warnings:
+                warnings.append("context_clipped")
         requests = review_request_projection.visible_requests(
             conn, actor=actor, lane="review_issue", scope_id=issue["id"]
         )
@@ -1054,13 +1067,5 @@ def build_work_context(
         if tracking is not None:
             payload["review_tracking"] = tracking
             if _has_clipping(tracking) and "context_clipped" not in warnings:
-                warnings.append("context_clipped")
-        # What the forge said its CI made of the issue's newest commit
-        # (operator specification O6). Present only when a source reported
-        # one, so an issue without CI answers what it always did.
-        ci = forge.newest_ci(conn, [issue["id"]]).get(issue["id"])
-        if ci is not None:
-            payload["ci"] = ci
-            if ci["checks"]["clipped"] and "context_clipped" not in warnings:
                 warnings.append("context_clipped")
         return payload

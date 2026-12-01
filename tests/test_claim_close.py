@@ -12,6 +12,8 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from support import ADMIN, bearer, bootstrap, make_app, onboard_agent
 
+from athena.aegis import lease_commands
+
 
 def _held(client, sol, title):
     made = client.post(
@@ -54,11 +56,15 @@ def test_close_status_releases_and_closes_in_one_call(tmp_path):
         answer = done.json()
         assert answer["released"] is True
         assert answer["close"] == {"status": "done", "applied": True}
+        # Closing your own work is not checking it (D85): the issue's creator
+        # still has it to check, and the answer says so.
         assert answer["next"] == {
             "tool": "claim_next_ready",
             "arguments": {},
-            "hint": "released the lease and set the issue to done",
+            "hint": "released the lease and set the issue to done. "
+            + lease_commands.CLOSED_FOR_CHECK,
         }
+        assert [who["id"] for who in answer["to_check_by"]] == [1]
         assert answer["issue_status"] == "done"
         assert answer["issue_still_open"] is False
         # The answer carries the closed issue's tag for the next guarded write.

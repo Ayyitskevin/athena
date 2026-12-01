@@ -90,6 +90,12 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         ID,
         "the server's strong ETag of the issue",
     ),
+    # --- what a forge's CI said, in brief (O6, D86) ---------------------------
+    "aegis.forge.CiSummaryOut.commit": (ID, "a commit hash, checked as hex on arrival"),
+    "aegis.forge.CiSummaryOut.said_by": (
+        NAME,
+        "the event source's name, registered by an administrator",
+    ),
     "aegis.work_context_api.IssueWorkContextOut.seat_slug": (
         ID,
         "the reader's own seat slug, from the operator's fleet roster",

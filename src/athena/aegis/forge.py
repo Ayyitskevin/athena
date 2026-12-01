@@ -46,6 +46,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from athena.core import activity, authorship, db, event_sources, forge_events
 
 #: One verb per event kind. Distinct verbs (rather than one `forge_event`) so the
@@ -213,6 +215,21 @@ def record_check(
             (issue_id, source_name, check.name, check.sha),
         ).fetchone()["id"]
     )
+
+
+class CiSummaryOut(BaseModel):
+    """What a forge source said its CI made of an issue's newest commit, in
+    brief (operator specification O6, D86): the checks combined, the commit
+    and the source. No text the forge wrote, so it names no author."""
+
+    state: forge_events.CheckState = Field(description="the commit's checks combined")
+    commit: str
+    said_by: str = Field(description="the forge source that reported it")
+
+
+def summary(block: dict) -> dict:
+    """:class:`CiSummaryOut` of one :func:`newest_ci` block."""
+    return {key: block[key] for key in ("state", "commit", "said_by")}
 
 
 def combined(states: list[str]) -> str:

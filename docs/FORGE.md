@@ -105,8 +105,11 @@ said of its newest commit: the checks combined (`failure` if any failed, else
 the commit, the branch, the source, and each check with its state and link.
 The desk's to-check row, where whoever answers for a completed issue picks it
 up, carries the combined state, the commit and the source, and its next move
-says it ("its CI says failure on 9f1c2e3d4a5b"). Operator specification O6:
-before this, "done" was only what the agent reported.
+says it ("its CI says failure on 9f1c2e3d4a5b"); so do the brief packet and the
+issue read (`get_issue`, `GET /issues/{ref}`), where a checker looks. A
+completion its agent closed is on that lane too (closing your own work is not
+checking it). Operator specification O6: before this, "done" was only what the
+agent reported.
 
 - **Which issue.** The key rule above, over the run's head branch and its head
   commit's message (and a workflow run's title). A merge commit on `main`

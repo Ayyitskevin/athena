@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, TypeAdapter
 
 from athena.aegis import handoff_replies
-from athena.aegis import answer_glossary, work_context, work_order
+from athena.aegis import answer_glossary, forge, work_context, work_order
 from athena.aegis.review_queue_models import IssueReviewTracking, ReviewRequest
 from athena.core import authorship
 from athena.core.authorship import AuthoredBy
@@ -470,6 +470,9 @@ class IssueWorkContextOut(BaseModel):
     project: ProjectRulesOut | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # Only present when a forge source reported CI for the issue (O6); up
+    # front, where a checker reads (D86).
+    ci: CiOut | None = Field(default=None, exclude_if=lambda value: value is None)
     seat_slug: str | None = None
     protocol: dict
     how_to_claim: dict
@@ -502,8 +505,6 @@ class IssueWorkContextOut(BaseModel):
     review_tracking: IssueReviewTracking | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    # Only present when a forge source reported CI for the issue (O6).
-    ci: CiOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class IssueWorkContextBriefOut(BaseModel):
@@ -520,6 +521,9 @@ class IssueWorkContextBriefOut(BaseModel):
     warnings: list[str]
     work_order: WorkOrderOut = Field(description=work_order.RULE)
     your_lease: YourLeaseOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    ci: forge.CiSummaryOut | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

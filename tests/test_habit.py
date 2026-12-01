@@ -630,10 +630,24 @@ def test_work_left_open_is_on_the_desk_of_whoever_answers_for_it(tmp_path):
         assert back["by"] == {"id": cora["user"]["id"], "name": "Cora"}
         assert back["how"] == "commented" and back["at"].endswith("Z")
 
-        # Finished again and closed: nothing is left to check.
+        # Finished again and closed by its completer: closing your own work
+        # is not checking it (D85). It stays on the checker's desk, marked
+        # closed, and the completion says so.
         _ok(seat, "claim_next_ready")
         closed = _ok(seat, "complete_claim", issue_id=piece["key"], close_status="done")
-        assert closed["issue_still_open"] is False and "to_check_by" not in closed
+        assert closed["issue_still_open"] is False
+        assert closed["to_check_by"] == [{"id": cora["user"]["id"], "name": "Cora"}]
+        assert lease_commands.CLOSED_FOR_CHECK in closed["next"]["hint"]
+        desk = _ok(conductor, "my_desk")
+        (row,) = desk["work"]["to_check"]["items"]
+        assert row["issue"]["key"] == piece["key"] and row["closed"] is True
+        move = desk["next"][0]
+        assert "completed and closed" in move["why"]
+        assert "comment that it is checked or reopen it" in move["why"]
+        # The seat is not offered it: a closed issue is not ready work.
+        assert "ready" not in _ok(seat, "my_desk")["work"]
+        # Saying it is checked takes it off.
+        _ok(conductor, "comment_on_issue", issue_id=piece["key"], body="Checked.")
         assert "to_check" not in _ok(conductor, "my_desk")["work"]
 
 
