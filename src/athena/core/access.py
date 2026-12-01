@@ -298,6 +298,17 @@ def can_see_page(conn: sqlite3.Connection, actor: dict | None, page_id: int) -> 
     return can_see_space(conn, actor, row["space_id"])
 
 
+def can_see_attachment(conn: sqlite3.Connection, actor: dict | None, att: dict) -> bool:
+    """Whether the actor may see this attachment row, through its container: an
+    issue attachment is gated by can_see_issue, a page attachment by can_see_page.
+    Every path that hands out an attachment's bytes (the download, the HTML export)
+    asks this of the row it serves, so a private issue's or page's file never
+    reaches someone who cannot see the issue or page."""
+    if att["target_kind"] == "issue":
+        return can_see_issue(conn, actor, att["target_id"])
+    return can_see_page(conn, actor, att["target_id"])
+
+
 def visible_project_filter(
     conn: sqlite3.Connection, actor: dict | None
 ) -> set[int] | None:

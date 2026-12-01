@@ -257,6 +257,10 @@ def provision_or_link(
 
     linked = oidc.find_user_by_identity(conn, issuer=issuer, subject=subject)
     if linked is not None:
+        # Removal ends access whatever the identity provider still accepts
+        # (independent review A1): a removed account's link signs nobody in.
+        if linked.get("removed_at"):
+            raise OidcError("this account is removed")
         return linked
 
     email = (claims.get("email") or "").strip().lower()

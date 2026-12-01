@@ -274,6 +274,25 @@ def get(conn: sqlite3.Connection, attachment_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+def get_for_download(
+    conn: sqlite3.Connection, attachment_id: int
+) -> tuple[dict, str] | None:
+    """One read of an attachment's metadata and its disk handle.
+
+    Whoever serves or removes the bytes authorizes on this row and uses this row's
+    blob. Two reads (metadata, then the handle) could straddle a delete and an
+    insert that reuses the id, and serve another attachment's bytes under the first
+    one's authorization (independent review V1)."""
+    row = conn.execute(
+        f"SELECT {_PUBLIC_COLS}, stored_name FROM attachments WHERE id = ?",
+        (attachment_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    found = dict(row)
+    return found, found.pop("stored_name")
+
+
 def get_stored_name(conn: sqlite3.Connection, attachment_id: int) -> str | None:
     """The internal disk handle for an attachment, for the download/delete paths."""
     row = conn.execute(
@@ -411,13 +430,11 @@ def delete(
 
 def delete_row(conn: sqlite3.Connection, attachment_id: int) -> tuple[dict, str] | None:
     """Delete one metadata row without committing or touching the filesystem."""
-    attachment = get(conn, attachment_id)
-    if attachment is None:
+    found = get_for_download(conn, attachment_id)
+    if found is None:
         return None
-    stored = get_stored_name(conn, attachment_id)
-    assert stored is not None
     conn.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
-    return attachment, stored
+    return found
 
 
 def open_blob(

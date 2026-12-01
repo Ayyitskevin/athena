@@ -334,6 +334,11 @@ route=...` followed by one traceback. The caller's 500 carries the same id in
 A webhook delivery that fails is logged once per attempt, at `WARNING`, on
 `athena.core.webhooks`: `webhook delivery failed: webhook=3 event=812 failures=2
 error=http 503`. The webhook's URL is not logged; its row keeps the same error.
+Nor does the activity log hold it: registering, pausing, resuming and deleting a
+webhook record where it points (scheme, host and port) and nothing that can
+carry a credential (user info, path, query). Rows written before this change
+hold the whole URL, and every webhook is sent the log: if a webhook URL carried
+a credential, rotate it.
 
 `ATHENA_LOG_LEVEL=WARNING` drops the request lines and keeps refusals to start,
 slow requests, failed deliveries and errors.

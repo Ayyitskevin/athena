@@ -59,7 +59,8 @@ def test_rest_register_is_audited_and_secret_never_logged(tmp_path):
     assert len(ev) == 1
     assert ev[0]["target_kind"] == "webhook" and ev[0]["target_id"] == wid
     assert ev[0]["actor_id"] == 1
-    assert HOOK in ev[0]["detail"]
+    # Where it points, not the whole URL: a path or query can hold a secret (B1).
+    assert ev[0]["detail"] == "https://93.184.216.34"
     # The signing secret is a credential — it must appear in NO activity row.
     assert secret not in ev[0]["detail"]
     conn = db.connect(db_file)
@@ -104,7 +105,7 @@ def test_rest_delete_is_audited(tmp_path):
 
     ev = _events(db_file, "deleted_webhook")
     assert len(ev) == 1
-    assert ev[0]["target_id"] == wid and HOOK in ev[0]["detail"]
+    assert ev[0]["target_id"] == wid and ev[0]["detail"] == "https://93.184.216.34"
 
 
 def test_register_requires_admin(tmp_path):

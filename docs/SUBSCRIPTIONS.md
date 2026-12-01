@@ -80,7 +80,12 @@ drift out of agreement about who hears what.
 Two events reach inboxes by rule rather than by watch. When the last open
 child of an issue closes, the issue gets one `children_done` event, delivered
 to its creator and assignee only (not to whoever closed that child); it closes
-nothing. And `approval_consumed` reaches no inbox at all: it is bookkeeping for
+nothing. It is recorded only when every child is readable by anyone who can
+read the issue (in its project, the backlog or a public project): everyone who
+can read the issue reads the event, so its moment and its count must not
+depend on hidden work. A hierarchy that reaches into another private project
+gets no `children_done`; the desk's `work.sub_issues_done` lane still lists it
+for its owner, weighed by the sub-issues they can see. And `approval_consumed` reaches no inbox at all: it is bookkeeping for
 an act that has its own event.
 
 `GET /notifications/grouped` reads the same inbox one row per target: how many

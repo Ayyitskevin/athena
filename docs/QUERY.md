@@ -26,9 +26,9 @@ is none to get wrong.
 | `is:ready` | you could claim it now: to-do or doing, unclaimed, no blocker that is not done (one you cannot see still blocks), you are its assignee, a delegated contributor, or an admin, and it is not awaiting an answer (no unanswered `needs_input` yield, and not your own completion with nothing newer from another account). Needs a signed-in caller. The same rule as the desk's `work.ready` lane ([DESK.md](DESK.md)) |
 | `idle:>Nd` / `idle:<Nd` | more / less than N days since the last recorded **work** (see below) |
 | `age:>Nd` / `age:<Nd` | created more / less than N days ago |
-| `has:blockers` | at least one issue blocks this one |
-| `has:parent` | has a parent issue |
-| `has:children` | has at least one child |
+| `has:blockers` | at least one issue you can see blocks this one |
+| `has:parent` | has a parent issue you can see |
+| `has:children` | has at least one child you can see |
 | `has:labels` | has at least one label |
 | `status:<name>` | exact status name |
 | `priority:<name>` | `low` \| `medium` \| `high` \| `urgent` |
@@ -238,7 +238,8 @@ from what the parser actually accepts.
   becomes a language, and the value it adds for a solo operator is small next to
   the parsing and UI complexity it brings. Revisit with a real need.
 - **`is:blocked`** (semantic — blocked by something *not yet closed*), as opposed
-  to `has:blockers` (structural — any blocking edge). The semantic version needs
+  to `has:blockers` (structural — any blocking edge from an issue you can see; a
+  hidden issue never decides whether one you can see matches). The semantic version needs
   per-project status categories resolved per blocker row; `dependencies.open_blockers`
   already does this correctly in Python, and reproducing it in the compiler would be
   a second implementation of blocked-ness. `has:blockers` is exact about what it

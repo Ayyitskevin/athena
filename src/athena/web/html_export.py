@@ -122,7 +122,9 @@ def _ordered_subtree(rows: list[dict], root_id: int | None) -> list[tuple[int, d
     return ordered
 
 
-def _inline_images(html: str, conn: sqlite3.Connection, budget: dict) -> str:
+def _inline_images(
+    html: str, conn: sqlite3.Connection, budget: dict, *, actor: dict | None
+) -> str:
     """Replace attachment image sources with self-contained data URIs.
 
     ``/attachments/N`` is a live, visibility-gated route: in a file opened from
@@ -132,14 +134,23 @@ def _inline_images(html: str, conn: sqlite3.Connection, budget: dict) -> str:
     everyone else's room silently — and ``budget["budget_skips"]`` counts the
     images that allowance (not the per-image cap) forced out, because the
     footer's "file grew too large" line must fire exactly when that happened.
+
+    A page body can name ANY attachment id, so each one is checked against the
+    exporting ``actor`` exactly as the download route checks it: an attachment on
+    an issue or page they cannot see is left as the dead link it already is, never
+    inlined (independent review, private attachment access). Its metadata and its
+    disk handle come from one read, so the row authorized is the row inlined.
     """
 
     def replace(match: re.Match[str]) -> str:
         attachment_id = int(match.group(2))
-        record = attachments.get(conn, attachment_id)
-        if record is None or record["content_type"] not in (
-            attachments.INLINE_CONTENT_TYPES
-        ):
+        found = attachments.get_for_download(conn, attachment_id)
+        if found is None:
+            return match.group(0)
+        record, stored = found
+        if not access.can_see_attachment(conn, actor, record):
+            return match.group(0)
+        if record["content_type"] not in attachments.INLINE_CONTENT_TYPES:
             return match.group(0)
         if (
             record["byte_size"] > MAX_IMAGE_BYTES
@@ -155,9 +166,6 @@ def _inline_images(html: str, conn: sqlite3.Connection, budget: dict) -> str:
                 f"{html_escape(record['filename'])} "
                 f"({record['byte_size']} bytes)</span>"
             )
-        stored = attachments.get_stored_name(conn, attachment_id)
-        if stored is None:
-            return match.group(0)
         try:
             with attachments.open_blob(
                 config.ATTACH_DIR, stored, expected_size=record["byte_size"]
@@ -227,7 +235,7 @@ def build_space_html(
                 show_refused_directives=True,
             )
         )
-        body = _inline_images(body, conn, budget)
+        body = _inline_images(body, conn, budget, actor=actor)
         parts.append(
             f'<section class="page" id="{anchor}">'
             f"<h2>{html_escape(page['title'])}</h2>"

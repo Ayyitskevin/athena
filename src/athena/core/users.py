@@ -138,13 +138,27 @@ def verify_credentials(
     # outside the command layer: it re-encodes the SAME credential at a newer cost
     # rather than replacing it, so there is no lifecycle change to attribute (the
     # audited replacements live in user_commands), per docs/COMMAND_MIGRATION.md.
+    #
+    # Compare-and-swap on the hash just verified (independent review A2): a reset
+    # that committed while this login was verifying the OLD password must not be
+    # overwritten by a re-encoding of that old password. When the swap finds a
+    # different hash, the credential verified here is no longer the account's,
+    # and this login fails like any wrong password.
+    user = _row_to_user(row)
     if passwords.needs_rehash(row["password_hash"]):
+        upgraded = passwords.rehash_verified_legacy_password(password)
         with db.transaction(conn):
-            conn.execute(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
-                (passwords.rehash_verified_legacy_password(password), row["id"]),
-            )
-    return _row_to_user(row)
+            swapped = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
+                (upgraded, row["id"], row["password_hash"]),
+            ).rowcount
+        if swapped != 1:
+            return None
+        user["password_hash"] = upgraded
+    # The caller opens its session against this hash
+    # (sessions.create_session(password_hash=...)), so a reset that lands after
+    # this point still wins.
+    return user
 
 
 def get_user(conn: sqlite3.Connection, user_id: int) -> dict | None:
