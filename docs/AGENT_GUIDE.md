@@ -207,6 +207,12 @@ not count, and a missing part refuses nothing: when `success_criteria` is missin
 ask on the issue what done means. The exact rule is in
 [WORK_CONTEXT.md](WORK_CONTEXT.md#work-order).
 
+When a forge source reports CI for the issue, the packet carries `ci`: what
+that source said of the newest commit it reported (the checks combined, the
+commit, and each check). It is the source's claim, and it decides nothing; a
+completion that says the tests pass while `ci.state` is `failure` will be
+checked against it ([FORGE.md](FORGE.md#ci-results)).
+
 ## 4. Claim safely
 
 To let the server select work, use

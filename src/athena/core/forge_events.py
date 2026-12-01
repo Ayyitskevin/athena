@@ -344,7 +344,8 @@ def parse_github(event: str, payload: dict) -> list[ForgeFact]:
         suite = payload.get("check_suite")
         if not isinstance(suite, dict):
             raise ForgeEventError("check_suite payload has no 'check_suite'")
-        app = suite.get("app") if isinstance(suite.get("app"), dict) else {}
+        found = suite.get("app")
+        app: dict = found if isinstance(found, dict) else {}
         if app.get("slug") == ACTIONS_APP:
             return []  # the workflow_run event reports it, by its workflow's name
         sha = suite.get("head_sha")
