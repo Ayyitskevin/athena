@@ -73,6 +73,7 @@ That is a signal available now, and it discriminates.
 
 ```bash
 python scripts/prune_evidence.py <database> --markdown
+python scripts/prune_evidence.py <database> --log <athena-serve log>   # what was called
 ```
 
 Read-only (`immutable=1`), so it is safe against a running deployment. Run it
@@ -86,7 +87,9 @@ python scripts/prune_evidence.py <field-exercise db>   # the operator loop
 ```
 
 The script is dependency-free (stdlib only, no Athena import), so it runs anywhere a
-database does, without installing anything.
+database does, without installing anything. With `--log` it also lists each agent
+profile's tools nobody called, read from athena-mcp when Athena is installed; without
+it, that one section is left out and the report says so.
 
 ### Three ways this table misleads
 

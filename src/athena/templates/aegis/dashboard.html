@@ -71,6 +71,30 @@
 
 <div class="dashboard-grid">
     {% if request.state.user %}
+    <section class="panel" id="to-check" aria-labelledby="to-check-heading">
+        <div class="panel-head"><h3 id="to-check-heading">To check</h3></div>
+        <div class="panel-body">
+        {% if to_check and to_check["items"] %}
+        <ul class="dashboard-list">
+            {% for item in to_check["items"] %}
+            <li>
+                <div>
+                    <a href="/aegis/issues/{{ item.issue.id }}">{{ item.issue.key or "#" ~ item.issue.id }} — {{ item.issue.title }}</a>
+                    {% if item.closed %}<span class="chip" data-tone="neutral">closed by its agent</span>{% endif %}
+                    {% if item.ci %}<span class="chip" data-tone="{{ item.ci.state | ci_tone }}" title="{{ item.ci.commit }}">CI {{ item.ci.state }}</span>{% endif %}
+                </div>
+                <span class="note-small">completed by {{ item.completed_by.name }} at {{ item.completed_at }} UTC{% if item.waited %} ({{ item.waited }} ago){% endif %}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% if to_check.clipped %}<p class="note-small">The oldest {{ to_check["items"]|length }} of {{ to_check.total }}.</p>{% endif %}
+        <p class="note-small">Check each against what it asked for, then close it or comment what is missing. One its agent closed: comment that it is checked, or reopen it with what is missing.</p>
+        {% else %}
+        <p class="note-small">Nothing finished waits for your check. Work an agent completes on an issue you created, are assigned or delegated comes here.</p>
+        {% endif %}
+        </div>
+    </section>
+
     <section class="panel">
         <div class="panel-head"><h3>My open issues</h3></div>
         <div class="panel-body">

@@ -268,3 +268,85 @@ def test_an_imported_forge_event_is_counted_but_does_not_inflate_other_subsystem
     # The imported `created` is foreign history and must NOT count; the local
     # `commented` must.
     assert by_name["issues (Aegis core)"].verb_events == 1
+
+
+# --- the request log (--log) ---------------------------------------------------
+
+#: Lines as athena-serve writes them: the logger's prefix, then the request line.
+_LOG = """\
+2026-12-01 02:52:20,536 INFO athena: background loops: operator push started
+2026-12-01 02:53:01,001 INFO athena.request: request id=a1 actor=2 tool=my_desk method=GET route=/desk status=200 code=- ms=12.0
+2026-12-01 02:53:02,002 INFO athena.request: request id=a2 actor=2 tool=claim_issue method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
+2026-12-01 02:53:03,003 INFO athena.request: request id=a3 actor=1 tool=my_desk method=GET route=/desk status=200 code=- ms=9.0
+2026-12-01 02:53:04,004 INFO athena.request: request id=a4 actor=2 tool=- method=PUT route=/agent-runs/heartbeat status=200 code=- ms=2.0
+2026-12-01 02:53:05,005 INFO athena.request: request id=a5 actor=- tool=list_sprints method=GET route=- status=410 code=parked ms=0.4
+2026-12-01 02:53:06,006 INFO athena.request: request id=a6 actor=- tool=- method=POST route=/forge/{source_name} status=401 code=unauthenticated ms=1.0
+"""
+
+
+def test_the_request_log_counts_each_tools_calls_refusals_and_accounts(tmp_path):
+    log = tmp_path / "serve.log"
+    log.write_text(_LOG)
+    evidence = prune_evidence.read_logs([log])
+    assert evidence.lines == 6  # the loop line is not a request
+    assert evidence.unlabelled == 2
+    desk = evidence.tools["my_desk"]
+    assert (desk.calls, desk.refused, desk.accounts) == (2, 0, {"1", "2"})
+    claim = evidence.tools["claim_issue"]
+    assert (claim.calls, claim.refused) == (1, 1)
+    # A parked subsystem asked for is counted by the tool that asked.
+    assert evidence.parked == {"list_sprints": 1}
+    assert evidence.refusals == {
+        "lease_held": 1,
+        "parked": 1,
+        "unauthenticated": 1,
+    }
+    assert evidence.accounts == {"2": 3, "1": 1}
+
+
+def test_the_report_names_each_profiles_uncalled_tools(tmp_path, capsys):
+    log = tmp_path / "serve.log"
+    log.write_text(_LOG)
+    profiles = {"seat": ("my_desk", "claim_issue", "yield_claim")}
+    prune_evidence.print_log_evidence(prune_evidence.read_logs([log]), profiles)
+    out = capsys.readouterr().out
+    assert "6 requests, 4 sent by a named tool" in out
+    assert "seat: 2 of 3 tools called; never called: yield_claim" in out
+    assert "Parked subsystems asked for: 1 (list_sprints: 1)" in out
+    assert "a candidate, not a verdict" in out
+
+
+def test_the_cli_reads_a_log_beside_the_database(tmp_path, capsys):
+    from athena.core import db
+
+    path = tmp_path / "cli.db"
+    conn = db.connect(path)
+    db.migrate(conn)
+    conn.execute(
+        "INSERT INTO users (email, name, role, is_agent) "
+        "VALUES ('sol@e.com', 'Sol', 'member', 1)"
+    )
+    conn.commit()
+    conn.close()
+    log = tmp_path / "serve.log"
+    log.write_text(_LOG.replace("actor=2", "actor=1"))
+
+    assert prune_evidence.main([str(path), "--log", str(log)]) == 0
+    out = capsys.readouterr().out
+    assert "issues (Aegis core)" in out  # the database report is still there
+    assert "Request log: 6 requests" in out
+    # The profiles are read from athena-mcp itself.
+    assert "operator: " in out and "seat: " in out
+    assert "Requests by account: Sol (agent) 4" in out
+
+    assert prune_evidence.main([str(path), "--log", str(tmp_path / "none")]) == 1
+    assert "no such log" in capsys.readouterr().err
+
+
+def test_without_athena_installed_the_profiles_are_left_out(tmp_path, capsys):
+    log = tmp_path / "serve.log"
+    log.write_text(_LOG)
+    prune_evidence.print_log_evidence(prune_evidence.read_logs([log]), {})
+    out = capsys.readouterr().out
+    assert "Athena is not installed here" in out
+    assert "Calls by tool" in out

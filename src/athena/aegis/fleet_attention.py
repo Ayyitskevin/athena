@@ -1175,6 +1175,10 @@ def _age_of(stamp_text: str | None, now: datetime) -> str | None:
     return work_progress.age_text(max(0, int((now - then).total_seconds())))
 
 
+#: The same words for another page's rows (the dashboard's to-check panel).
+age_of = _age_of
+
+
 def _last_checkins(conn: sqlite3.Connection, agent_ids: set[int]) -> dict[int, str]:
     """Each agent's newest check-in on any run."""
     if not agent_ids:
