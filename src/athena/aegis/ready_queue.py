@@ -49,7 +49,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import sqlite3
 
-from athena.aegis import claim_handoffs, dependencies, issues, leases, statuses
+from athena.aegis import (
+    claim_handoffs,
+    dependencies,
+    forge,
+    issues,
+    leases,
+    statuses,
+)
 from athena.aegis.issue_commands import AUTOMATION_ACTOR_EMAIL
 from athena.core import access, authorship, clock, db, identity, next_call
 from athena.core.ids import MAX_SQLITE_INTEGER
@@ -100,7 +107,10 @@ TO_CHECK_MEANING = (
     "answers for it: another account's check comment leaves it here. Nothing "
     "closes an issue for you: check each against what it asked for, then "
     "close it or comment what is missing. Either takes it off, and a comment "
-    "offers it back to whoever completed it."
+    "offers it back to whoever completed it. A row's ci, present when a forge "
+    "source reported CI for the issue, is what that source said of the newest "
+    "commit it reported: the checks combined, the commit, and the source; the "
+    "work context lists the checks."
 )
 #: Who answers a completion for ``build_to_check``: the act ``rqa`` is by the
 #: issue's or its parent's creator or assignee, or by the account that
@@ -931,6 +941,17 @@ def build_to_check(
         }
         for row in rows
     ]
+    # Whether the forge's CI agrees with the completion (operator
+    # specification O6): absent when no source reported any.
+    ci = forge.newest_ci(conn, [item["issue"]["id"] for item in items])
+    for item in items:
+        found = ci.get(item["issue"]["id"])
+        if found is not None:
+            item["ci"] = {
+                "state": found["state"],
+                "commit": found["commit"],
+                "said_by": found["said_by"],
+            }
     total = int(rows[0]["lane_total"]) if rows else 0
     return {
         "items": items,

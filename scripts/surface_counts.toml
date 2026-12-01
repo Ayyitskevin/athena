@@ -80,3 +80,8 @@ earns = "The operator push sends each approval, question, expired run control an
 change = "Operator specification O5: activity_event_traces"
 tables = 1
 earns = "An event recorded under a W3C trace names it beside the event, never in its detail, so an operator goes from an event to its trace and from a trace back to its events."
+
+[[change]]
+change = "Operator specification O6: forge_check_results"
+tables = 1
+earns = "What a forge's CI said of an issue's newest commit is on its work context and on the desk row of whoever checks it, so done is no longer only what the agent reports; kept as each check's newest result, not as a trail row per report."

@@ -5,7 +5,7 @@ Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
 Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
-(#517); O3.2 and O3.3 (#518); O4 (#519); O5 (#520).**
+(#517); O3.2 and O3.3 (#518); O4 (#519); O5 (#520); O6 (#521).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -372,6 +372,47 @@ Forge sources accept check-suite and workflow-run events, and the work
 context and a `work.to_check` row show the newest result for the issue's
 commits. Today "done" is only what the agent reports.
 
+As built:
+
+- **The events.** A registered GitHub source also takes `workflow_run` and
+  `check_suite`. One lands on the issues its head branch, its head commit's
+  message, or a workflow run's title names, by the push rule (a real project
+  key and a real issue). GitHub Actions' own check suites are ignored: their
+  workflow runs report the same runs under each workflow's name (D84). A
+  result with no readable commit is malformed (422); one naming no issue is
+  counted as unmatched.
+- **The state.** Pending until the source says completed, then its
+  conclusion folded into `success`, `failure` (also `timed_out`,
+  `startup_failure`), `cancelled` or `neutral` (`skipped`, `stale`, an
+  unknown one); `action_required` is pending.
+- **Kept as state, not history (D83).** `forge_check_results` (migration
+  0100): one row per issue, source, check and commit, the newest result the
+  source stated. A report dated earlier by the source's own `updated_at`
+  replaces nothing, so a late delivery cannot turn a failure back to
+  pending; at the same time a finished result replaces a pending one only.
+  The trail does not grow, and no source deletion removes a result.
+- **The newest commit** is the one whose first result arrived last, so a
+  rerun of an older commit does not take its place.
+- **The work context** gains `ci`, present only when a source reported one:
+  the commit's checks combined (failure, then pending, then cancelled, then
+  success, then neutral), the commit, branch and source, each check (failing
+  first) with its state, link and time, bounded to 10 with the total, and a
+  `meaning` the glossary serves (lean drops it; brief leaves the block out).
+  The browser preview shows it as a panel with a chip per check.
+- **The to-check row** gains `ci`: the combined state, the commit and the
+  source. The desk's next move for it says "its CI says failure on
+  9f1c2e3d4a5b".
+- **Nothing decides from it.** A failure moves no status, reopens nothing
+  and refuses no completion; a success closes nothing.
+- **Forge text is marked as data.** A check's name, branch and link are
+  written by whoever controls the forge, so `ci` and each check carry
+  `authored_by: null`, as an imported event does (A10). The to-check row
+  carries none of that text: a state, a commit and the source's name.
+
+*Done when* a workflow run on an issue's branch shows on its work context and
+on the to-check row of whoever answers for it, and a late in-progress report
+cannot replace a finished one.
+
 ## Considered and not done
 
 - **Cutting answerability or fleet metrics.** Both are what an operator
@@ -436,6 +477,13 @@ commits. Today "done" is only what the agent reports.
 - **D82.** athena-mcp traces the session, from its environment, not each
   call: a client that sets trace metadata per call is rare, and the session
   default also covers the check-ins it sends on its own.
+- **D83.** A CI result is state, not history: each check's newest result per
+  commit is kept and shown, and the trail does not grow, because a run
+  reports three times and a push starts a dozen checks. To make it history:
+  land completed results as imported trail rows too.
+- **D84.** A GitHub Actions run is read from its workflow-run event, never its
+  check suite, which names only the app; another CI app is read from its
+  check suite.
 
 ## Delivery
 

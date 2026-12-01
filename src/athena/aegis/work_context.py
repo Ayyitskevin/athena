@@ -16,6 +16,7 @@ from athena.aegis import (
     claim_handoffs,
     completion_evidence,
     definition_of_done,
+    forge,
     issue_activity,
     issue_etags,
     issues,
@@ -1053,5 +1054,13 @@ def build_work_context(
         if tracking is not None:
             payload["review_tracking"] = tracking
             if _has_clipping(tracking) and "context_clipped" not in warnings:
+                warnings.append("context_clipped")
+        # What the forge said its CI made of the issue's newest commit
+        # (operator specification O6). Present only when a source reported
+        # one, so an issue without CI answers what it always did.
+        ci = forge.newest_ci(conn, [issue["id"]]).get(issue["id"])
+        if ci is not None:
+            payload["ci"] = ci
+            if ci["checks"]["clipped"] and "context_clipped" not in warnings:
                 warnings.append("context_clipped")
         return payload

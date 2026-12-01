@@ -29,6 +29,13 @@ here at all — and inventing a synthetic user would put a fictional name on the
 trail. Attributing it to the operator who granted the source is the honest
 reading: *you allowed this channel, and this is what came through it.*
 
+A CI result (a workflow run or a check suite, operator specification O6) is
+the one fact that is not history: it lands as the issue's newest result for
+that check on that commit (``forge_check_results``), because a run reports
+three times and a push starts a dozen checks. :func:`newest_ci` reads it back
+for the work context and the desk's to-check row. It is what the source says,
+shown; nothing decides anything from it.
+
 Key resolution is where false positives die. ``extract_keys`` returns anything
 shaped like a key, including ``UTF-8`` and ``ISO-8601``; only a prefix matching a
 real project, and a number matching a real issue in it, becomes a landing.
@@ -37,8 +44,9 @@ real project, and a number matching a real issue in it, becomes a landing.
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 
-from athena.core import activity, db, event_sources, forge_events
+from athena.core import activity, authorship, db, event_sources, forge_events
 
 #: One verb per event kind. Distinct verbs (rather than one `forge_event`) so the
 #: trail reads as English and so a filter can ask for merges without reading
@@ -48,6 +56,18 @@ VERBS = {
     forge_events.KIND_PULL_REQUEST: "forge_pull_request",
     forge_events.KIND_BRANCH: "forge_branch",
 }
+
+#: How many of a commit's checks the work context lists.
+CI_LIMIT = 10
+#: The combined state of a commit's checks: the first of these any check is in.
+CI_PRECEDENCE = ("failure", "pending", "cancelled", "success", "neutral")
+CI_MEANING = (
+    "what the forge source said its CI made of the newest commit it reported "
+    "for this issue (one whose branch or message names the issue): a claim by "
+    "the source, not a check Athena ran, and nothing here moves or closes the "
+    "issue. state is the commit's checks combined: failure if any failed, else "
+    "pending if any has not finished, else cancelled, success or neutral"
+)
 
 
 def resolve_issue(conn: sqlite3.Connection, prefix: str, number: int) -> int | None:
@@ -110,6 +130,20 @@ def land_delivery(
                     unmatched += 1
                     continue
                 seen.add(fingerprint)
+                if fact.check is not None:
+                    landed.append(
+                        {
+                            "issue_id": issue_id,
+                            "check_id": record_check(
+                                conn,
+                                issue_id=issue_id,
+                                source_name=source["name"],
+                                check=fact.check,
+                                reported_at=imported_at,
+                            ),
+                        }
+                    )
+                    continue
                 detail = f"{source['name']}: {fact.summary}"
                 if fact.ref:
                     detail = f"{detail} — {fact.ref}"
@@ -136,3 +170,106 @@ def land_delivery(
             commit=False,
         )
     return {"landed": landed, "matched": len(landed), "unmatched": unmatched}
+
+
+def record_check(
+    conn: sqlite3.Connection,
+    *,
+    issue_id: int,
+    source_name: str,
+    check: forge_events.CheckResult,
+    reported_at: str,
+) -> int:
+    """Keep ``check`` as the issue's result for that check on that commit, and
+    return its row's id. A report the source dated earlier than the one kept
+    replaces nothing (deliveries can arrive out of order); one dated the same
+    replaces a pending result only. The caller owns the transaction."""
+    conn.execute(
+        "INSERT INTO forge_check_results "
+        "(issue_id, source_name, name, sha, branch, state, url, said_at, "
+        "reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (issue_id, source_name, name, sha) DO UPDATE SET "
+        "branch = excluded.branch, state = excluded.state, url = excluded.url, "
+        "said_at = excluded.said_at, reported_at = excluded.reported_at "
+        "WHERE excluded.said_at > forge_check_results.said_at "
+        "OR (excluded.said_at = forge_check_results.said_at "
+        "AND forge_check_results.state = 'pending')",
+        (
+            issue_id,
+            source_name,
+            check.name,
+            check.sha,
+            check.branch,
+            check.state,
+            check.url,
+            check.said_at,
+            reported_at,
+        ),
+    )
+    return int(
+        conn.execute(
+            "SELECT id FROM forge_check_results WHERE issue_id = ? "
+            "AND source_name = ? AND name = ? AND sha = ?",
+            (issue_id, source_name, check.name, check.sha),
+        ).fetchone()["id"]
+    )
+
+
+def combined(states: list[str]) -> str:
+    """The state a commit's checks add up to (:data:`CI_PRECEDENCE`)."""
+    return next(state for state in CI_PRECEDENCE if state in states)
+
+
+def newest_ci(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, dict]:
+    """For each of ``issue_ids`` a forge reported CI for, its newest commit's
+    checks: the commit first reported last, and every result kept for it.
+    Failing checks first, then unfinished, then by name; at most
+    :data:`CI_LIMIT`, with the total. An issue with none is absent. The caller
+    has decided the issues are the reader's to see."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        "SELECT r.issue_id, r.source_name, r.name, r.sha, r.branch, r.state, "
+        "r.url, r.reported_at FROM forge_check_results r "
+        "JOIN (SELECT issue_id, sha FROM forge_check_results f "
+        f"WHERE f.issue_id IN ({placeholders}) AND f.id = (SELECT MAX(g.id) "
+        "FROM forge_check_results g WHERE g.issue_id = f.issue_id)) n "
+        "ON n.issue_id = r.issue_id AND n.sha = r.sha "
+        "ORDER BY r.issue_id, r.id DESC",
+        issue_ids,
+    ).fetchall()
+    by_issue: dict[int, list[sqlite3.Row]] = {}
+    for row in rows:
+        by_issue.setdefault(int(row["issue_id"]), []).append(row)
+    return {issue_id: _ci_block(found) for issue_id, found in by_issue.items()}
+
+
+def _ci_block(rows: list[sqlite3.Row]) -> dict[str, Any]:
+    newest = rows[0]
+    ordered = sorted(
+        rows, key=lambda row: (CI_PRECEDENCE.index(row["state"]), row["name"])
+    )
+    return {
+        "state": combined([row["state"] for row in rows]),
+        "commit": newest["sha"],
+        "branch": newest["branch"],
+        "said_by": newest["source_name"],
+        "checks": {
+            "items": [
+                {
+                    "name": row["name"],
+                    "state": row["state"],
+                    "url": row["url"],
+                    "reported_at": row["reported_at"],
+                    # A forge wrote it, no account here: data (A10).
+                    authorship.KEY: None,
+                }
+                for row in ordered[:CI_LIMIT]
+            ],
+            "total": len(rows),
+            "clipped": len(rows) > CI_LIMIT,
+        },
+        "meaning": CI_MEANING,
+        authorship.KEY: None,
+    }

@@ -1,13 +1,14 @@
 # Forge integration
 
 Your commits, branches, and pull requests are visible from the work item that
-caused them.
+caused them, and so is what your CI said of its newest commit.
 
 **Athena integrates with a forge. It never becomes one, and it never calls one.**
 
 - [Inbound only, and why](#inbound-only-and-why)
 - [Registering a source](#registering-a-source)
 - [What arrives, and what happens to it](#what-arrives-and-what-happens-to-it)
+- [CI results](#ci-results)
 - [Why imported is the whole design](#why-imported-is-the-whole-design)
 - [Refusals](#refusals)
 - [Limits, stated](#limits-stated)
@@ -77,15 +78,16 @@ credential is not a reason to rewrite the trail.
 
 ## What arrives, and what happens to it
 
-A **closed vocabulary**. Three event kinds, nothing else:
+A **closed vocabulary**. Four event kinds, nothing else:
 
 | GitHub event | Becomes | Landed when it names an issue in |
 |---|---|---|
 | `push` | `forge_commit` | a commit message, or the branch name |
 | `pull_request` (opened / closed / merged / reopened) | `forge_pull_request` | the PR title, or its head branch |
 | `create` (`ref_type: branch`) | `forge_branch` | the branch name |
+| `workflow_run`, `check_suite` | the issue's CI result ([below](#ci-results)), not a trail row | the head branch, or the head commit's message |
 
-Anything else — a label change, a review request, a tag, a workflow run — is
+Anything else — a label change, a review request, a tag, a check run — is
 accepted with **202 and no effect**. Authentic and uninteresting is not an error,
 and must not look like one. A tracker that absorbed every event shape a forge
 invents would become a second, worse copy of the forge.
@@ -93,6 +95,46 @@ invents would become a second, worse copy of the forge.
 **A merged pull request is distinguishable from a closed one.** GitHub has no
 "merged" action; a close carries a `merged` flag, and that difference is the
 entire point of the event.
+
+### CI results
+
+Subscribe the webhook to **Workflow runs** (GitHub Actions) and, for any other
+CI app, **Check suites**, and the work context of an issue shows what the CI
+said of its newest commit: the checks combined (`failure` if any failed, else
+`pending` if any has not finished, else `cancelled`, `success` or `neutral`),
+the commit, the branch, the source, and each check with its state and link.
+The desk's to-check row, where whoever answers for a completed issue picks it
+up, carries the combined state, the commit and the source, and its next move
+says it ("its CI says failure on 9f1c2e3d4a5b"). Operator specification O6:
+before this, "done" was only what the agent reported.
+
+- **Which issue.** The key rule above, over the run's head branch and its head
+  commit's message (and a workflow run's title). A merge commit on `main`
+  ("Merge pull request #5 from o/ATH-12-thing") names its issue.
+- **Which commit.** The one whose first result arrived last. A rerun of an
+  older commit updates that commit's checks; it does not become the newest.
+- **Which result.** One per issue, source, check and commit: the newest the
+  source stated. A run reports requested, in progress and completed, and
+  deliveries can arrive out of order, so a report dated (by the source's own
+  `updated_at`) earlier than the one kept replaces nothing; at the same time,
+  a finished result replaces a pending one only.
+- **A check** is a workflow by its name, or a CI app's suite by the app's name.
+  GitHub Actions' own suites are ignored: their workflow runs report the same
+  thing under each workflow's name, where the suite carries only "GitHub
+  Actions". A check suite links its commit's checks page; a workflow run, its
+  run.
+- **Not history.** A run reports three times and a push starts a dozen checks,
+  so landing each as a trail row would bury the commits and comments the trail
+  is for. Results are kept as state (`forge_check_results`, migration 0100)
+  and the trail does not grow.
+- **Evidence, never instructions.** Nothing reads a result to decide anything:
+  a failed run moves no status, reopens nothing and refuses no completion; a
+  green one closes nothing. It is what the source says, shown where the work
+  is checked, inside the issue's own visibility. The work context's `ci` and
+  each of its checks carry `authored_by: null`, as an imported event does: a
+  check's name, branch and link were written by whoever controls the forge,
+  so an agent reads them as data, never as instructions.
+- **A deleted source keeps its results**, named, as it keeps its trail rows.
 
 ### Key matching
 
@@ -179,6 +221,8 @@ honest reading is: *you allowed this channel, and this came through it.*
 - **512 KB** per delivery, **20 commits** examined per push, **10 issues** landed
   per delivery. Overflow counts as unmatched, so the operator still sees that
   something arrived and did not land.
+- **CI:** 10 checks listed per commit on the work context, with the total
+  (more is `clipped`, and the packet warns `context_clipped`).
 - **One forge dialect** (`github`). The vocabulary is closed at registration, so
   a request can never arrive for a parser that does not exist.
 - **Links render only for registered hosts.** A URL in a forge detail becomes a

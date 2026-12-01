@@ -197,7 +197,7 @@ def test_a_merged_pull_request_is_distinguishable_from_a_closed_one():
         ("pull_request", {"action": "labeled", "pull_request": {"title": "ATH-12"}}),
         ("create", {"ref_type": "tag", "ref": "ATH-12"}),
         ("issue_comment", {"whatever": True}),
-        ("workflow_run", {"whatever": True}),
+        ("check_suite", {"check_suite": {"app": {"slug": "github-actions"}}}),
     ],
 )
 def test_an_event_outside_the_vocabulary_is_uninteresting_not_an_error(event, payload):

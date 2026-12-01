@@ -425,6 +425,7 @@ def _site_templates() -> Jinja2Templates:
     templates.env.filters["health_tone"] = chips.health_tone
     templates.env.filters["token_tone"] = chips.token_tone
     templates.env.filters["sprint_tone"] = chips.sprint_tone
+    templates.env.filters["ci_tone"] = chips.ci_tone
     # The static fingerprint, computed once per process rather than per render.
     # Templates append it to every /static URL so a released asset change reaches
     # a browser holding a year-long cached copy (see STATIC_CACHE_CONTROL).
