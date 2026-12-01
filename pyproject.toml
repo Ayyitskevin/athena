@@ -167,10 +167,12 @@ skip_empty = false
 # Floors only rise. Last raised 2026-11-26 from hosted CI's combined shards
 # measuring 94.74337/86.78208/92.91947 (previously 94.34/86.27/92.49). The
 # branch floor alone was raised again on 2026-11-29, from 86.53, when the local
-# product gate measured 94.83119/87.03230/93.03633.
+# product gate measured 94.83119/87.03230/93.03633, and again on 2026-12-01,
+# from 86.78, when hosted CI's combined shards measured
+# 94.90799/87.28477/93.13962 (operator specification O6, #521).
 [tool.athena.coverage]
 line_floor = 94.49
-branch_floor = 86.78
+branch_floor = 87.03
 combined_floor = 92.66
 excluded_line_count = 2
 
