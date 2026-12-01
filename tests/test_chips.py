@@ -9,6 +9,7 @@ degrade to a neutral chip, never to a 500.
 
 import pytest
 
+from athena.core import forge_events
 from athena.web import chips
 
 
@@ -80,6 +81,21 @@ def test_token_tone(value, tone):
     assert chips.token_tone(value) == tone
 
 
+@pytest.mark.parametrize(
+    ("value", "tone"),
+    [
+        ("success", "success"),
+        ("failure", "danger"),
+        ("pending", "warning"),
+        ("cancelled", "neutral"),
+        ("neutral", "neutral"),
+    ],
+)
+def test_ci_tone_covers_every_check_state(value, tone):
+    assert value in forge_events.CHECK_STATES
+    assert chips.ci_tone(value) == tone
+
+
 def test_unknown_values_degrade_to_neutral_never_raise():
     for fn in (
         chips.status_tone,
@@ -87,6 +103,7 @@ def test_unknown_values_degrade_to_neutral_never_raise():
         chips.checkin_tone,
         chips.health_tone,
         chips.sprint_tone,
+        chips.ci_tone,
     ):
         assert fn("no-such-value") == "neutral"
         assert fn(None) == "neutral"

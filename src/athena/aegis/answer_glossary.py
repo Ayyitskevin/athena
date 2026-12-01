@@ -36,6 +36,7 @@ from typing import Any, NamedTuple
 
 from athena.aegis import (
     desk,
+    forge,
     office,
     ready_queue,
     run_state,
@@ -155,6 +156,7 @@ PACKET = Shape(
             Explained(("how_to_claim", key), text)
             for key, text in work_context.HOW_TO_CLAIM.items()
         ),
+        Explained(("ci", "meaning"), forge.CI_MEANING),
     ),
 )
 

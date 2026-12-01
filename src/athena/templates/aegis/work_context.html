@@ -280,6 +280,23 @@
     {% if definition_of_done.truncated %}<p class="muted">Only the first {{ definition_of_done['items']|length }} items are shown.</p>{% endif %}
 </section>
 {% endif %}
+{% if ci %}
+<section id="ci" class="panel">
+    <div class="panel-head">
+        <h2>CI</h2>
+        <span class="chip" data-tone="{{ ci.state | ci_tone }}">{{ ci.state }}</span>
+    </div>
+    <div class="panel-body">
+    <p class="muted">What the forge source {{ ci.said_by }} said of commit <code title="{{ ci.commit }}">{{ ci.commit[:12] }}</code>{% if ci.branch %} on {{ ci.branch }}{% endif %}, the newest it reported for this issue. A claim by the source, not a check Athena ran; nothing here moves or closes the issue.</p>
+    <ul class="rel-list">
+        {% for check in ci.checks['items'] %}
+        <li><span class="chip" data-tone="{{ check.state | ci_tone }}">{{ check.state }}</span> {{ check.name }}{% if check.url %} <span class="muted">{{ check.url }}</span>{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% if ci.checks.clipped %}<p class="muted">The first {{ ci.checks['items']|length }} of {{ ci.checks.total }} checks are shown.</p>{% endif %}
+    </div>
+</section>
+{% endif %}
 <section id="claim-handoffs" class="{{ 'warning' if claim_handoffs.open else 'panel' }}">
     <div class="panel-head"><h2>Claim handoffs</h2></div>
     <div class="panel-body">

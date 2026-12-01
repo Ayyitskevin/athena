@@ -8,8 +8,9 @@ authenticates the delivery before any of this runs.
 
 Three properties are the design:
 
-  * **A closed vocabulary.** Exactly three event kinds are understood: a push, a
-    pull-request transition, and a branch creation. Anything else is ignored
+  * **A closed vocabulary.** Exactly four event kinds are understood: a push, a
+    pull-request transition, a branch creation, and a CI result (a workflow run
+    or a check suite, operator specification O6). Anything else is ignored
     rather than stored generically. A tracker that quietly absorbs every event
     shape a forge invents becomes a second, worse copy of the forge.
   * **Every fact is a CLAIM BY THE SOURCE.** Nothing here is verified against
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Literal, get_args
 
 from athena.core import links
 
@@ -35,7 +37,29 @@ from athena.core import links
 KIND_PUSH = "push"
 KIND_PULL_REQUEST = "pull_request"
 KIND_BRANCH = "branch"
-KINDS = (KIND_PUSH, KIND_PULL_REQUEST, KIND_BRANCH)
+KIND_CHECK = "check"
+KINDS = (KIND_PUSH, KIND_PULL_REQUEST, KIND_BRANCH, KIND_CHECK)
+
+#: What a CI result can be, normalized away from any one forge's words. A run
+#: that has not finished is pending; GitHub's conclusions fold into the rest.
+CheckState = Literal["pending", "success", "failure", "cancelled", "neutral"]
+CHECK_STATES: tuple[str, ...] = get_args(CheckState)
+_CONCLUSIONS = {
+    "success": "success",
+    "failure": "failure",
+    "timed_out": "failure",
+    "startup_failure": "failure",
+    "cancelled": "cancelled",
+    # Waiting for someone to let it run: not finished.
+    "action_required": "pending",
+    "neutral": "neutral",
+    "skipped": "neutral",
+    "stale": "neutral",
+}
+#: The app whose check suites are GitHub Actions workflow runs. Its suites are
+#: ignored: the workflow-run event reports the same run under its workflow's
+#: name, where the suite carries only the app's, the same for every workflow.
+ACTIONS_APP = "github-actions"
 
 # The source dialects that can be registered. Closed, and checked at registration,
 # so no request can arrive for a parser that does not exist.
@@ -56,6 +80,7 @@ MAX_COMMITS = 20
 # unbounded detail string.
 MAX_SUMMARY_CHARS = 200
 MAX_REF_CHARS = 300
+MAX_CHECK_NAME_CHARS = 100
 
 # How many distinct issues one delivery may land on. A commit message listing
 # thirty keys is either a mass rename or an attempt to spray the trail.
@@ -70,6 +95,24 @@ MAX_ISSUES_PER_DELIVERY = 10
 _KEY_RE = re.compile(
     rf"(?<![0-9A-Za-z])([A-Za-z][A-Za-z0-9]*)-({links.ID_DIGITS})(?![0-9A-Za-z])"
 )
+# A commit: SHA-1 or SHA-256, lowercase hex, as a forge writes it.
+_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# The source's own clock, as GitHub writes it. Anything else orders as oldest.
+_SAID_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z")
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """What a source said one CI check made of one commit."""
+
+    name: str
+    sha: str
+    branch: str | None
+    state: str
+    url: str | None
+    #: The source's own time for the result: it orders the source's reports
+    #: of one check, so a late delivery of an older one replaces nothing.
+    said_at: str
 
 
 @dataclass(frozen=True)
@@ -80,6 +123,9 @@ class ForgeFact:
     summary: str
     ref: str | None = None
     keys: tuple[tuple[str, int], ...] = field(default_factory=tuple)
+    #: Set for a CI result (``KIND_CHECK``), which is kept as the issue's
+    #: newest result, not as a trail row.
+    check: CheckResult | None = None
 
 
 class ForgeEventError(ValueError):
@@ -117,6 +163,70 @@ def _branch_of(ref: str | None) -> str | None:
     if ref and ref.startswith("refs/heads/"):
         return ref[len("refs/heads/") :]
     return None
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _state(status: object, conclusion: object) -> str:
+    """One of ``CHECK_STATES``: pending until the source says it completed,
+    then its conclusion. A conclusion GitHub adds later reads as neutral."""
+    if status != "completed":
+        return "pending"
+    return (
+        _CONCLUSIONS.get(conclusion, "neutral")
+        if isinstance(conclusion, str)
+        else "neutral"
+    )
+
+
+def _check(
+    *,
+    label: str,
+    name: str | None,
+    sha: object,
+    branch: str | None,
+    status: object,
+    conclusion: object,
+    url: str | None,
+    said_at: object,
+    texts: tuple[str | None, ...],
+) -> list[ForgeFact]:
+    """A CI result as a fact naming the issues its branch and head commit
+    name. The commit is required: a result is about one, so a payload without
+    a readable one contradicts its own header."""
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        raise ForgeEventError(f"{label} has no readable head_sha")
+    keys = extract_keys(branch, *texts)
+    if not keys:
+        return []
+    name = _clip(name, MAX_CHECK_NAME_CHARS) or label.replace("_", " ")
+    state = _state(status, conclusion)
+    stamp = (
+        said_at if isinstance(said_at, str) and _SAID_AT_RE.fullmatch(said_at) else ""
+    )
+    return [
+        ForgeFact(
+            kind=KIND_CHECK,
+            summary=_clip(f"{name} {state} on {sha[:12]}", MAX_SUMMARY_CHARS),
+            ref=_clip(url, MAX_REF_CHARS) or None,
+            keys=tuple(keys),
+            check=CheckResult(
+                name=name,
+                sha=sha,
+                branch=_clip(branch, MAX_REF_CHARS) or None,
+                state=state,
+                url=_clip(url, MAX_REF_CHARS) or None,
+                said_at=stamp,
+            ),
+        )
+    ]
+
+
+def _head_message(container: dict) -> str | None:
+    head = container.get("head_commit")
+    return _text(head.get("message")) if isinstance(head, dict) else None
 
 
 def parse_github(event: str, payload: dict) -> list[ForgeFact]:
@@ -214,6 +324,52 @@ def parse_github(event: str, payload: dict) -> list[ForgeFact]:
             )
         ]
 
+    if event == "workflow_run":
+        run = payload.get("workflow_run")
+        if not isinstance(run, dict):
+            raise ForgeEventError("workflow_run payload has no 'workflow_run'")
+        return _check(
+            label="workflow_run",
+            name=_text(run.get("name")),
+            sha=run.get("head_sha"),
+            branch=_text(run.get("head_branch")),
+            status=run.get("status"),
+            conclusion=run.get("conclusion"),
+            url=_text(run.get("html_url")),
+            said_at=run.get("updated_at"),
+            texts=(_head_message(run), _text(run.get("display_title"))),
+        )
+
+    if event == "check_suite":
+        suite = payload.get("check_suite")
+        if not isinstance(suite, dict):
+            raise ForgeEventError("check_suite payload has no 'check_suite'")
+        app = suite.get("app") if isinstance(suite.get("app"), dict) else {}
+        if app.get("slug") == ACTIONS_APP:
+            return []  # the workflow_run event reports it, by its workflow's name
+        sha = suite.get("head_sha")
+        repository = payload.get("repository")
+        page = (
+            _text(repository.get("html_url")) if isinstance(repository, dict) else None
+        )
+        # A suite has no page of its own; its commit's checks page shows it.
+        url = (
+            f"{page}/commit/{sha}/checks"
+            if page and page.startswith("https://") and isinstance(sha, str)
+            else None
+        )
+        return _check(
+            label="check_suite",
+            name=_text(app.get("name")),
+            sha=sha,
+            branch=_text(suite.get("head_branch")),
+            status=suite.get("status"),
+            conclusion=suite.get("conclusion"),
+            url=url,
+            said_at=suite.get("updated_at"),
+            texts=(_head_message(suite),),
+        )
+
     return []
 
 
@@ -228,7 +384,14 @@ def describe() -> dict:
     return {
         "source_kinds": list(SOURCE_KINDS),
         "event_kinds": list(KINDS),
-        "github_events": ["push", "pull_request", "create"],
+        "github_events": [
+            "push",
+            "pull_request",
+            "create",
+            "workflow_run",
+            "check_suite",
+        ],
+        "check_states": list(CHECK_STATES),
         "limits": {
             "max_body_bytes": MAX_BODY_BYTES,
             "max_commits": MAX_COMMITS,

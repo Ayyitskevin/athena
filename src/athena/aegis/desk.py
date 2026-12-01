@@ -626,10 +626,16 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
             )
     for item in work["to_check"]["items"]:
         # Finished and left open is asked of whoever answers for it (E5.1):
-        # three slices waited on a conductor whose desk said nothing did.
+        # three slices waited on a conductor whose desk said nothing did. What
+        # the forge's CI said of it is part of the check (O6).
+        ci = item.get("ci")
+        said = (
+            "" if ci is None else f"; its CI says {ci['state']} on {ci['commit'][:12]}"
+        )
         add(
             f"another account completed issue #{item['issue']['id']} and left it "
-            "open for you: check it, then close it or comment what is missing",
+            f"open for you{said}: check it, then close it or comment what is "
+            "missing",
             "get_issue_work_context",
             {"issue_id": item["issue"]["id"]},
         )
