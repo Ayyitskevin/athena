@@ -472,7 +472,10 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
         any_answerer=True,
     )
     for item in lane["items"]:
-        if not item["answered"]:
+        # Marked only when answered, so an unanswered row reads as it did.
+        if item.pop("answered"):
+            item["answered"] = True
+        else:
             item["next"] = {
                 "tool": "comment_on_issue",
                 "arguments": {"issue_id": item["issue"]["id"]},

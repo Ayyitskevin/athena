@@ -115,7 +115,7 @@ def test_an_answered_question_is_marked_and_no_longer_a_next_move(tmp_path):
 
         desk = client.get("/desk", headers=ADMIN).json()
         (asked,) = desk["asks"]["questions"]["items"]
-        assert asked["answered"] is False
+        assert "answered" not in asked
         assert asked["next"] == {
             "tool": "comment_on_issue",
             "arguments": {"issue_id": issue["id"]},
