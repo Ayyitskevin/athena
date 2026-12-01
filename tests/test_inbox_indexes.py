@@ -505,6 +505,13 @@ def test_the_index_migration_changes_no_answer_on_a_database_with_history(
     assert _as_json(without) == EXPECTED_ANSWERS
 
 
+def _without_exists_mark(step: str) -> str:
+    """A plan step without the word newer SQLite adds to a table it reaches
+    through an EXISTS it turned into a join. The seek is the same seek; only the
+    wording moved (an independent review on a newer SQLite failed here)."""
+    return " ".join(word for word in step.split() if word != "EXISTS")
+
+
 def test_an_acknowledgement_by_id_asks_the_gate_of_each_rows_own_event(long_inbox):
     """Acknowledging a few ids must cost those ids. Written as `event_id IN
     (every visible event)` and planned through an unread index that held the
@@ -535,7 +542,10 @@ def test_an_acknowledgement_by_id_asks_the_gate_of_each_rows_own_event(long_inbo
             (
                 " ".join(sql.split()),
                 params,
-                [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql, params)],
+                [
+                    _without_exists_mark(row[3])
+                    for row in conn.execute("EXPLAIN QUERY PLAN " + sql, params)
+                ],
             )
             for sql, params in recording.statements
             if "notifications" in sql

@@ -52,19 +52,6 @@ CODE_BY_KIND: dict[str, str] = {
 }
 
 
-def _can_see_attachment(
-    conn: sqlite3.Connection, actor: dict | None, att: dict
-) -> bool:
-    """Whether the actor may see this attachment, resolved through its container's
-    visibility — an issue attachment is gated by can_see_issue, a page attachment by
-    can_see_page. The single place the cross-cutting attachment endpoints (which can't
-    import aegis/mentor) reuse the core resolver, so a private issue's/page's file is
-    never served to someone who can't see the issue/page."""
-    if att["target_kind"] == "issue":
-        return access.can_see_issue(conn, actor, att["target_id"])
-    return access.can_see_page(conn, actor, att["target_id"])
-
-
 def _stream_blob(handle: BinaryIO) -> Iterator[bytes]:
     try:
         while chunk := handle.read(1024 * 1024):
@@ -95,11 +82,11 @@ def download(
     # private issue's/page's attachment is served only to someone who can see the
     # issue/page. A hidden (or missing) attachment is the SAME 404 — its bytes,
     # metadata, and existence never leak.
-    att = attachments.get(conn, attachment_id)
-    if att is None or not _can_see_attachment(conn, actor, att):
+    # One read: the row authorized is the row whose bytes are served (V1).
+    found = attachments.get_for_download(conn, attachment_id)
+    att, stored = found if found is not None else (None, None)
+    if att is None or stored is None or not access.can_see_attachment(conn, actor, att):
         raise Refusal(status_code=404, detail="no such attachment", code="not_found")
-    stored = attachments.get_stored_name(conn, attachment_id)
-    assert stored is not None
     try:
         handle = attachments.open_blob(
             config.ATTACH_DIR, stored, expected_size=att["byte_size"]
@@ -142,7 +129,7 @@ def remove(
     att = attachments.get(conn, attachment_id)
     # 404 if missing OR on a container the actor can't see — you can't delete (or probe)
     # a file on a private issue/page you can't see, same 404 as a missing one.
-    if att is None or not _can_see_attachment(conn, actor, att):
+    if att is None or not access.can_see_attachment(conn, actor, att):
         raise Refusal(status_code=404, detail="no such attachment", code="not_found")
     # The write scope is the one for the attachment's module — deleting an issue's
     # file needs issue:write, a page's file needs docs:write.

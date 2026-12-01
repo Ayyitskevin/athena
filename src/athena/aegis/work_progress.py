@@ -232,17 +232,21 @@ def progress_for(
     }
 
 
-def _visibility_clause(conn: sqlite3.Connection, actor: dict) -> tuple[str, list[int]]:
+def _visibility_clause(
+    conn: sqlite3.Connection, actor: dict, *, alias: str = "i"
+) -> tuple[str, list[int]]:
+    # ``alias`` is one of this module's own table aliases, never caller input.
     visible = access.visible_project_filter(conn, actor)
     if visible is None:
         return "", []
     if visible:
         placeholders = ",".join("?" for _ in visible)
         return (
-            f" AND (i.project_id IS NULL OR i.project_id IN ({placeholders}))",
+            f" AND ({alias}.project_id IS NULL"
+            f" OR {alias}.project_id IN ({placeholders}))",
             sorted(visible),
         )
-    return " AND i.project_id IS NULL", []
+    return f" AND {alias}.project_id IS NULL", []
 
 
 def _issue_ref(row: sqlite3.Row) -> dict:
@@ -512,20 +516,23 @@ def sub_issues_done(
 
     Reads the stored ``status_closed`` verdict, as the notice does. Archived
     sub-issues do not count either way. Visibility is the actor's, for the
-    count and the rows. A row says nothing about the sub-issues but that fact:
-    not how many there are, which a reader of the parent may not all see.
-    Read-only."""
+    count, the rows AND the sub-issues: only sub-issues the actor can see are
+    weighed, so whether a parent is listed never depends on work hidden from
+    them (independent review: a hidden open sub-issue kept a parent off the
+    lane, and hidden closed ones put it on). A row says nothing about the
+    sub-issues but that fact: not how many there are. Read-only."""
     vis_sql, vis_params = _visibility_clause(conn, actor)
+    child_sql, child_params = _visibility_clause(conn, actor, alias="c")
     base = (
         "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
         "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
         "AND (i.created_by = ? OR i.assignee_id = ?) "
         "AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = i.id "
-        "AND c.archived_at IS NULL) "
+        f"AND c.archived_at IS NULL{child_sql}) "
         "AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = i.id "
-        f"AND c.archived_at IS NULL AND c.status_closed = 0){vis_sql}"
+        f"AND c.archived_at IS NULL AND c.status_closed = 0{child_sql}){vis_sql}"
     )
-    params = [owner_id, owner_id, *vis_params]
+    params = [owner_id, owner_id, *child_params, *child_params, *vis_params]
     total = int(conn.execute(f"SELECT COUNT(*) AS n {base}", params).fetchone()["n"])
     rows = conn.execute(
         "SELECT i.id AS issue_id, i.title, i.project_id, i.project_seq, "

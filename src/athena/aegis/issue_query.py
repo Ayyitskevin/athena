@@ -103,18 +103,42 @@ _JOIN = (
     "ON qps.project_id = i.project_id AND qps.name = i.status"
 )
 
-_EXISTS_BLOCKERS = (
-    "EXISTS (SELECT 1 FROM issue_links ql WHERE ql.to_id = i.id AND ql.kind = 'blocks')"
-)
-_EXISTS_CHILDREN = "EXISTS (SELECT 1 FROM issues qc WHERE qc.parent_id = i.id)"
+# ``has:`` over another issue (a blocker, a child, the parent) asks only about
+# issues the caller can see: ``{scope}`` is filled per caller, so whether a
+# visible issue matches never depends on hidden work (independent review: these
+# atoms answered "does a hidden child or blocker exist"). ``{scope}`` is a
+# project-id predicate over the inner alias, built from integers below.
+_HAS_OVER_ISSUES: dict[str, tuple[str, str]] = {
+    "blockers": (
+        "EXISTS (SELECT 1 FROM issue_links ql JOIN issues qb ON qb.id = ql.from_id "
+        "WHERE ql.to_id = i.id AND ql.kind = 'blocks'{scope})",
+        "qb",
+    ),
+    "children": (
+        "EXISTS (SELECT 1 FROM issues qc WHERE qc.parent_id = i.id{scope})",
+        "qc",
+    ),
+    "parent": (
+        "EXISTS (SELECT 1 FROM issues qp WHERE qp.id = i.parent_id{scope})",
+        "qp",
+    ),
+}
 _EXISTS_LABELS = "EXISTS (SELECT 1 FROM issue_labels qil WHERE qil.issue_id = i.id)"
 
-_HAS_SQL: dict[str, str] = {
-    "blockers": _EXISTS_BLOCKERS,
-    "children": _EXISTS_CHILDREN,
-    "labels": _EXISTS_LABELS,
-    "parent": "i.parent_id IS NOT NULL",
-}
+
+def _has_sql(value: str, visible_project_ids: set[int] | None) -> tuple[str, list]:
+    if value == "labels":
+        return _EXISTS_LABELS, []
+    template, alias = _HAS_OVER_ISSUES[value]
+    if visible_project_ids is None:
+        return template.format(scope=""), []
+    if not visible_project_ids:
+        return template.format(scope=f" AND {alias}.project_id IS NULL"), []
+    placeholders = ",".join("?" for _ in visible_project_ids)
+    scope = (
+        f" AND ({alias}.project_id IS NULL OR {alias}.project_id IN ({placeholders}))"
+    )
+    return template.format(scope=scope), sorted(visible_project_ids)
 
 
 class QueryCompileError(ValueError):
@@ -199,7 +223,11 @@ def _duration_sql(field: str, value: str, now: datetime) -> tuple[str, list]:
 
 
 def _term_sql(
-    conn: sqlite3.Connection, term, actor: dict | None, now: datetime
+    conn: sqlite3.Connection,
+    term,
+    actor: dict | None,
+    now: datetime,
+    visible_project_ids: set[int] | None,
 ) -> tuple[str, list]:
     """One term as (clause, params). Negation wraps the positive form, so the two
     readings can never disagree about what the term means."""
@@ -215,8 +243,8 @@ def _term_sql(
         return _label_clause(term.negated), [value]
 
     if field == "has":
-        clause = _HAS_SQL[value]
-        return (f"NOT ({clause})" if term.negated else clause), []
+        clause, has_params = _has_sql(value, visible_project_ids)
+        return (f"NOT ({clause})" if term.negated else clause), has_params
 
     if field == "is":
         params: list = []
@@ -284,7 +312,7 @@ def compile_query(
     params: list = []
 
     for term in query.terms:
-        clause, term_params = _term_sql(conn, term, actor, current)
+        clause, term_params = _term_sql(conn, term, actor, current, visible_project_ids)
         clauses.append(clause)
         params.extend(term_params)
 

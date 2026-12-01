@@ -10,13 +10,17 @@ db.transaction, so a webhook can never appear, flip, or vanish without its recor
 Same shape as core/token_commands.py. Authorization (admin-only) and the SSRF URL
 guard (is_safe_url) stay at the transport boundary, as they do today; the command
 owns the write and the audit emission. The one-time signing secret returned by a
-registration is NEVER written to the log — the detail records the URL (and event
-filter) only.
+registration is NEVER written to the log, and neither is the URL whole: the detail
+records where it points (scheme, host, port) and the event filter. A webhook URL
+can carry a credential (user:password@, a token in the path or the query, as a
+Slack-style URL does), and the log is what every other webhook is sent
+(independent review B1).
 """
 
 from __future__ import annotations
 
 import sqlite3
+from urllib.parse import urlsplit
 
 from athena.core import activity, db, webhooks
 
@@ -38,8 +42,25 @@ class WebhookCommandError(Exception):
         self.kind = kind
 
 
+def destination(url: str) -> str:
+    """Where a URL points, with nothing that can hold a secret: its scheme, host
+    and port. User info, path, query and fragment are dropped; a URL that does
+    not parse is named as such, never echoed."""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return "(a URL that does not parse)"
+    if not parts.scheme or not host:
+        return "(a URL that does not parse)"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{parts.scheme}://{host}" + ("" if port is None else f":{port}")
+
+
 def _detail(url: str, event_kind: str | None) -> str:
-    return url if not event_kind else f"{url} (event_kind={event_kind})"
+    where = destination(url)
+    return where if not event_kind else f"{where} (event_kind={event_kind})"
 
 
 def register_webhook(

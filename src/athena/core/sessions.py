@@ -25,9 +25,19 @@ def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def create_session(conn: sqlite3.Connection, user_id: int) -> str:
+def create_session(
+    conn: sqlite3.Connection, user_id: int, *, password_hash: str | None = None
+) -> str | None:
     """Open a session for a user and return the raw cookie value (shown once,
     only to the browser). Expires config.SESSION_TTL_DAYS from now.
+
+    Opens nothing, and returns None, for an account that is removed: removal
+    ends access whatever credential still vouches for the person (an identity
+    provider that still accepts them, independent review A1). Given
+    ``password_hash``, the hash a password login has just verified, it also
+    opens nothing when the account's hash has changed since: a reset that
+    commits while the login is verifying the old password wins (A2). The check
+    and the insert are one statement, so nothing can land between them.
 
     Also mints the session's CSRF token (fetch it with csrf_token_for). Unlike the
     cookie value, the CSRF token is stored as-is, not hashed: it is an anti-forgery
@@ -36,13 +46,18 @@ def create_session(conn: sqlite3.Connection, user_id: int) -> str:
     raw = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(32)
     expires = (utc_now() + timedelta(days=config.SESSION_TTL_DAYS)).strftime(_TS_FMT)
+    live = "SELECT 1 FROM users WHERE id = ? AND removed_at IS NULL"
+    live_params: list[object] = [user_id]
+    if password_hash is not None:
+        live += " AND password_hash = ?"
+        live_params.append(password_hash)
     with db.transaction(conn):
-        conn.execute(
+        opened = conn.execute(
             "INSERT INTO sessions (user_id, session_hash, expires_at, csrf_token)"
-            " VALUES (?, ?, ?, ?)",
-            (user_id, _hash(raw), expires, csrf),
-        )
-    return raw
+            f" SELECT ?, ?, ?, ? WHERE EXISTS ({live})",
+            (user_id, _hash(raw), expires, csrf, *live_params),
+        ).rowcount
+    return raw if opened == 1 else None
 
 
 def resolve_session(conn: sqlite3.Connection, raw: str | None) -> dict | None:
@@ -50,9 +65,11 @@ def resolve_session(conn: sqlite3.Connection, raw: str | None) -> dict | None:
     missing, unknown, or expired."""
     if not raw:
         return None
+    # A removed account resolves to nobody, whatever session it holds (A1):
+    # removal revokes its sessions, and this is the gate behind that.
     row = conn.execute(
         "SELECT s.expires_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id"
-        " WHERE s.session_hash = ?",
+        " WHERE s.session_hash = ? AND u.removed_at IS NULL",
         (_hash(raw),),
     ).fetchone()
     if row is None:

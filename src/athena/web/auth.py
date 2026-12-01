@@ -256,7 +256,18 @@ def login(
             return throttled
 
     user = users.verify_credentials(conn, email=email, password=password)
-    if user is None:
+    # Open the session against the hash just verified, before touching the
+    # cookie the browser came with: a reset that landed while the old password
+    # was being verified wins, and this login fails like a wrong password
+    # (independent review A2).
+    raw = (
+        None
+        if user is None
+        else sessions.create_session(
+            conn, user["id"], password_hash=user["password_hash"]
+        )
+    )
+    if user is None or raw is None:
         # One opaque message — never reveal whether the email exists.
         failure_response = templates.TemplateResponse(
             request=request,
@@ -282,14 +293,13 @@ def login(
         return failure_response
 
     # Rotate the session at the auth boundary: tear down whatever session the
-    # browser arrived with before minting the new one. create_session already
-    # issues a fresh random cookie value, so a planted/"fixed" value can't survive
-    # login on its own — but destroying the prior row too means a re-login or an
-    # account switch leaves no still-valid session orphaned server-side, and any
-    # cookie the browser presented is positively killed rather than merely
-    # overwritten in the response.
+    # browser arrived with, now that the new one is open. create_session issues a
+    # fresh random cookie value, so a planted/"fixed" value can't survive login on
+    # its own — but destroying the prior row too means a re-login or an account
+    # switch leaves no still-valid session orphaned server-side, and any cookie
+    # the browser presented is positively killed rather than merely overwritten
+    # in the response.
     sessions.destroy_session(conn, request.cookies.get(config.SESSION_COOKIE))
-    raw = sessions.create_session(conn, user["id"])
     # 303 so the browser re-requests the landing page with GET, carrying the new
     # cookie. Always the dashboard, where the attention queue is (U6): the sign-in
     # takes no redirect target, so nothing a request carries can move it.
@@ -437,9 +447,12 @@ def auth_callback(request: Request, conn: sqlite3.Connection = Depends(get_conn)
         # One generic message — don't reveal which step (exchange/verify/policy) failed.
         return _sso_error(request, templates, "SSO sign-in failed.")
 
-    # Mint the session exactly as a password login does (rotate, then issue).
-    sessions.destroy_session(conn, request.cookies.get(config.SESSION_COOKIE))
+    # Mint the session as a password login does. A removed account gets none,
+    # whatever the identity provider says (independent review A1).
     raw = sessions.create_session(conn, user["id"])
+    if raw is None:
+        return _sso_error(request, templates, "SSO sign-in failed.")
+    sessions.destroy_session(conn, request.cookies.get(config.SESSION_COOKIE))
     login_response = RedirectResponse(redirects.LANDING, status_code=303)
     _set_session_cookie(login_response, raw, request=request)
     _set_csrf_cookie(login_response, _session_csrf_token(conn, raw), request=request)

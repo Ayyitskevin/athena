@@ -70,18 +70,23 @@ def _related_issues(
     if not parent_id or not access.can_see_issue(conn, actor, int(parent_id)):
         return related
     related[int(parent_id)] = "parent"
+    # Visibility before the limit: hidden siblings must not use up the visible
+    # ones' room, or how many came back would say how many are hidden.
+    scope, scope_params = "", []
+    if visible_project_ids is not None:
+        placeholders = ",".join("?" for _ in visible_project_ids)
+        scope = (
+            f" AND (project_id IS NULL OR project_id IN ({placeholders}))"
+            if visible_project_ids
+            else " AND project_id IS NULL"
+        )
+        scope_params = sorted(visible_project_ids)
     for row in conn.execute(
-        "SELECT id, project_id FROM issues WHERE parent_id = ? AND id != ? "
-        "AND archived_at IS NULL ORDER BY id LIMIT ?",
-        (parent_id, issue["id"], MAX_SIBLINGS),
+        "SELECT id FROM issues WHERE parent_id = ? AND id != ? "
+        f"AND archived_at IS NULL{scope} ORDER BY id LIMIT ?",
+        (parent_id, issue["id"], *scope_params, MAX_SIBLINGS),
     ):
-        project_id = row["project_id"]
-        if (
-            visible_project_ids is None
-            or project_id is None
-            or int(project_id) in visible_project_ids
-        ):
-            related[int(row["id"])] = "sibling"
+        related[int(row["id"])] = "sibling"
     return related
 
 

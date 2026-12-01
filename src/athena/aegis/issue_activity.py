@@ -367,23 +367,35 @@ def _record_children_done(
     delivered to their inboxes only, not to every watcher. It closes nothing:
     closing the outcome stays its owner's act. Archived children do not count,
     and a parent already closed or archived is told nothing. Reads the stored
-    ``status_closed`` verdict the child's own status write has just set."""
+    ``status_closed`` verdict the child's own status write has just set.
+
+    The event is on the parent, so everyone who can read the parent reads it:
+    its moment and its count must not depend on work some of them cannot see.
+    So it is recorded only when every sub-issue is readable by anyone who can
+    read the parent (in the parent's project, the backlog, or a public
+    project). A hierarchy that reaches into another private project is told
+    nothing; the owner's desk still lists it, weighed by what they can see
+    (independent review: the count and the moment said when hidden work
+    closed)."""
     parent_id = child.get("parent_id")
     if not parent_id:
         return
     parent = conn.execute(
-        "SELECT id, created_by, assignee_id, archived_at, status_closed "
+        "SELECT id, project_id, created_by, assignee_id, archived_at, status_closed "
         "FROM issues WHERE id = ?",
         (parent_id,),
     ).fetchone()
     if parent is None or parent["archived_at"] is not None or parent["status_closed"]:
         return
     counts = conn.execute(
-        "SELECT COUNT(*) AS n, COALESCE(SUM(status_closed = 0), 0) AS open "
-        "FROM issues WHERE parent_id = ? AND archived_at IS NULL",
-        (parent_id,),
+        "SELECT COUNT(*) AS n, COALESCE(SUM(c.status_closed = 0), 0) AS open, "
+        "COALESCE(SUM(NOT (c.project_id IS NULL OR c.project_id IS ? "
+        "OR COALESCE(pr.visibility, '') = 'public')), 0) AS beyond "
+        "FROM issues c LEFT JOIN projects pr ON pr.id = c.project_id "
+        "WHERE c.parent_id = ? AND c.archived_at IS NULL",
+        (parent["project_id"], parent_id),
     ).fetchone()
-    if int(counts["open"]) != 0:
+    if int(counts["open"]) != 0 or int(counts["beyond"]) != 0:
         return
     event = activity.record(
         conn,
