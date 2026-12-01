@@ -13,9 +13,9 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
-from athena.aegis import ready_queue
-from athena.core import clock, db, users
-from support import ADMIN, bearer, bootstrap, make_app, onboard_agent
+from athena.aegis import forge, ready_queue
+from athena.core import clock, db, forge_events, users
+from support import ADMIN, bearer, bootstrap, login, make_app, onboard_agent
 
 
 def _assigned_and_held(client, agent, title):
@@ -136,3 +136,54 @@ def test_an_answered_question_is_marked_and_no_longer_a_next_move(tmp_path):
         # asker now: marked, with no call to make.
         assert asked["answered"] is True and "next" not in asked
         assert all("question asked of you" not in move["why"] for move in desk["next"])
+
+
+def test_the_dashboard_shows_what_waits_for_your_check(tmp_path):
+    """The to-check lane was on the desk (REST and MCP) and on no page: an
+    operator working from the browser had no list of finished work waiting
+    for them."""
+    app, db_file = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        login(client, "a@e.com")
+        empty = client.get("/aegis/dashboard")
+        assert empty.status_code == 200
+        assert "Nothing finished waits for your check." in empty.text
+
+        sol = onboard_agent(client)
+        issue, generation = _assigned_and_held(client, sol, "Report totals by tag")
+        client.post(
+            f"/issues/{issue['id']}/complete",
+            json={"generation": generation, "close_status": "done"},
+            headers=bearer(sol),
+        )
+        conn = db.connect(db_file)
+        try:
+            with db.transaction(conn):
+                forge.record_check(
+                    conn,
+                    issue_id=issue["id"],
+                    source_name="gh",
+                    check=forge_events.CheckResult(
+                        name="test",
+                        sha="e" * 40,
+                        branch="main",
+                        state="failure",
+                        url=None,
+                        said_at="2026-12-01T10:00:00Z",
+                    ),
+                    reported_at="2026-12-01 10:00:01",
+                )
+        finally:
+            conn.close()
+
+        page = client.get("/aegis/dashboard").text
+        panel = page[page.index('id="to-check"') :]
+        panel = panel[: panel.index("</section>")]
+        assert "Report totals by tag" in panel
+        assert (
+            '<span class="chip" data-tone="neutral">closed by its agent</span>' in panel
+        )
+        assert f'data-tone="danger" title="{"e" * 40}">CI failure</span>' in panel
+        assert "completed by Sol at " in panel and " ago)" in panel
+        assert "Nothing finished waits" not in panel

@@ -31,11 +31,24 @@ prove disuse, and the difference matters:
 Which is the point of a standing ledger rather than a one-time audit. Run it each
 quarter, and it is the TREND that carries the argument — three consecutive quarters
 of nothing is a case; one is a data point.
+
+**The request log fills the read gap** (`--log`, repeatable). athena-serve logs
+one line per request, and a request athena-mcp sent names the tool that sent it
+(`tool=`, operator specification O3.3). So the log shows what the database cannot:
+which tools agents and the operator actually called, reads included, how often each
+was refused, and whether anything asked for a parked subsystem (410, code
+`parked`). The report lists, for each profile, the tools it offers that nobody
+called. The same caution applies: a tool nobody called in a fortnight is a
+candidate, not a verdict.
+
+    python scripts/prune_evidence.py /path/to/athena.db --log serve.log
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
+import re
 import sqlite3
 import sys
 from dataclasses import dataclass, field
@@ -493,6 +506,152 @@ def _print_markdown(findings: list[Finding], path: Path) -> None:
         )
 
 
+#: One request line (athena/request_log.py), wherever the logger's prefix ends.
+_REQUEST = re.compile(
+    r"request id=\S+ actor=(?P<actor>\S+) tool=(?P<tool>\S+) method=\S+ "
+    r"route=\S+ status=(?P<status>\S+) code=(?P<code>\S+) ms="
+)
+#: The profiles whose unused tools the report names: the agent sets and the
+#: operator's.
+_PROFILES = ("seat", "seat+knowledge", "conductor", "operator")
+
+
+@dataclass
+class ToolUse:
+    calls: int = 0
+    refused: int = 0
+    accounts: set[str] = field(default_factory=set)
+
+
+@dataclass
+class LogEvidence:
+    lines: int = 0
+    tools: dict[str, ToolUse] = field(default_factory=lambda: defaultdict(ToolUse))
+    unlabelled: int = 0
+    parked: Counter = field(default_factory=Counter)
+    refusals: Counter = field(default_factory=Counter)
+    accounts: Counter = field(default_factory=Counter)
+
+
+def read_logs(paths: list[Path]) -> LogEvidence:
+    """Tally every request line in ``paths``. Other lines are ignored."""
+    evidence = LogEvidence()
+    for path in paths:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                found = _REQUEST.search(line)
+                if found is None:
+                    continue
+                evidence.lines += 1
+                actor, tool = found["actor"], found["tool"]
+                status, code = found["status"], found["code"]
+                refused = status.isdigit() and int(status) >= 400
+                if actor != "-":
+                    evidence.accounts[actor] += 1
+                if code == "parked":
+                    evidence.parked[tool] += 1
+                if refused:
+                    evidence.refusals[code] += 1
+                if tool == "-":
+                    evidence.unlabelled += 1
+                    continue
+                use = evidence.tools[tool]
+                use.calls += 1
+                use.refused += int(refused)
+                if actor != "-":
+                    use.accounts.add(actor)
+    return evidence
+
+
+def _profiles() -> dict[str, tuple[str, ...]]:
+    """Each profile's tools, read from athena-mcp itself, or nothing when Athena
+    is not installed here: the rest of the report needs only the standard
+    library. Imported only here, so ``--help`` and the database report do not
+    pay for it."""
+    try:
+        from athena.mcp import server
+    except ImportError:
+        return {}
+    return {name: tuple(server.PROFILES[name]) for name in _PROFILES}
+
+
+def _names(conn: sqlite3.Connection | None, ids: list[str]) -> dict[str, str]:
+    if conn is None:
+        return {}
+    named = {}
+    for account in ids:
+        if not account.isdigit():
+            continue
+        row = conn.execute(
+            "SELECT name, is_agent FROM users WHERE id = ?", (int(account),)
+        ).fetchone()
+        if row is not None:
+            named[account] = f"{row[0]} ({'agent' if row[1] else 'person'})"
+    return named
+
+
+def print_log_evidence(
+    evidence: LogEvidence,
+    profiles: dict[str, tuple[str, ...]],
+    conn: sqlite3.Connection | None = None,
+) -> None:
+    print(
+        f"\nRequest log: {evidence.lines} requests, "
+        f"{evidence.lines - evidence.unlabelled} sent by a named tool\n"
+    )
+    if evidence.tools:
+        width = max(len(name) for name in evidence.tools)
+        print("  Calls by tool (calls, refused, accounts):")
+        for name, use in sorted(
+            evidence.tools.items(), key=lambda item: (-item[1].calls, item[0])
+        ):
+            print(
+                f"    {name:<{width}}  {use.calls:>6}  {use.refused:>5}  "
+                f"{len(use.accounts):>3}"
+            )
+    called = set(evidence.tools)
+    print()
+    if not profiles:
+        print(
+            "  (Athena is not installed here, so the profiles' uncalled tools are left out.)"
+        )
+    for profile, tools in profiles.items():
+        unused = [tool for tool in tools if tool not in called]
+        print(
+            f"  {profile}: {len(tools) - len(unused)} of {len(tools)} tools "
+            f"called; never called: {', '.join(unused) or 'none'}"
+        )
+    parked = sum(evidence.parked.values())
+    print(
+        f"\n  Parked subsystems asked for: {parked}"
+        + (
+            " ("
+            + ", ".join(f"{tool}: {n}" for tool, n in evidence.parked.most_common())
+            + ")"
+            if parked
+            else ""
+        )
+    )
+    if evidence.refusals:
+        print(
+            "  Refusals by code: "
+            + ", ".join(f"{code} {n}" for code, n in evidence.refusals.most_common())
+        )
+    names = _names(conn, list(evidence.accounts))
+    if evidence.accounts:
+        print(
+            "  Requests by account: "
+            + ", ".join(
+                f"{names.get(account, 'account ' + account)} {n}"
+                for account, n in evidence.accounts.most_common()
+            )
+        )
+    print(
+        "\n  A tool nobody called is a candidate, not a verdict: weigh how long "
+        "the log covers and what work it saw."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="prune_evidence.py",
@@ -504,21 +663,33 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="emit the ledger's evidence table instead of a plain report",
     )
+    parser.add_argument(
+        "--log",
+        type=Path,
+        action="append",
+        default=[],
+        help="an athena-serve log to tally tool calls from (repeatable)",
+    )
     args = parser.parse_args(argv)
 
     if not args.database.is_file():
         print(f"prune_evidence: no such database: {args.database}", file=sys.stderr)
         return 1
+    for log in args.log:
+        if not log.is_file():
+            print(f"prune_evidence: no such log: {log}", file=sys.stderr)
+            return 1
     conn = _connect(args.database)
     try:
         findings = collect(conn)
+        if args.markdown:
+            _print_markdown(findings, args.database)
+        else:
+            _print_plain(findings, args.database)
+        if args.log:
+            print_log_evidence(read_logs(args.log), _profiles(), conn)
     finally:
         conn.close()
-
-    if args.markdown:
-        _print_markdown(findings, args.database)
-    else:
-        _print_plain(findings, args.database)
     return 0
 
 

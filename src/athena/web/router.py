@@ -25,10 +25,12 @@ from athena.aegis import (
     notification_state,
     operator_since,
     projects,
+    ready_queue,
 )
 from athena.core import (
     access,
     activity,
+    clock,
     identity,
     labels,
     notifications,
@@ -157,6 +159,9 @@ def aegis_dashboard(request: Request, conn: sqlite3.Connection = Depends(get_con
             if user
             else [],
             "my_delegation_inbox": delegation_inbox,
+            # Finished work waiting for this viewer's check (habit E5.1, D85):
+            # the desk's own lane, which no page showed before.
+            "to_check": _to_check(conn, user) if user else None,
             # What changed after this viewer's own desk cursor. Building it never
             # moves the cursor; only the card's "mark seen" form does.
             "since": operator_since.build_since(conn, actor=user) if user else None,
@@ -170,6 +175,17 @@ def aegis_dashboard(request: Request, conn: sqlite3.Connection = Depends(get_con
             "recent_activity": activity.list_activity(conn, limit=10, actor=user),
         },
     )
+
+
+def _to_check(conn: sqlite3.Connection, user: dict) -> dict:
+    """The viewer's to-check lane, each row with how long it has waited, in
+    the cockpit's words from this read's clock (a row that waits says for how
+    long)."""
+    lane = ready_queue.build_to_check(conn, actor=user)
+    now = clock.now()
+    for item in lane["items"]:
+        item["waited"] = fleet_attention.age_of(item["completed_at"], now)
+    return lane
 
 
 @router.post("/aegis/dashboard/since/seen", dependencies=[Depends(verify_csrf)])
