@@ -5,7 +5,8 @@ Status: **specified on the owner's direction of 2026-11-30: "go with your
 recs, but Athena is mainly an app meant for agentic AI use … take into account
 the opinion of an advanced AI operator and what they would want from Athena."
 Every decision below is reversible. Built: O1 (#515); O2 (#516); O3.1
-(#517); O3.2 and O3.3 (#518); O4 (#519); O5 (#520); O6 (#521).**
+(#517); O3.2 and O3.3 (#518); O4 (#519); O5 (#520); O6 (#521); the
+closing run and its follow-ups (D85 to D87, #522).**
 Requirement IDs begin `O`. Decision IDs continue the habit specification's,
 from D67.
 
@@ -413,6 +414,41 @@ As built:
 on the to-check row of whoever answers for it, and a late in-progress report
 cannot replace a finished one.
 
+## The closing run (2026-12-01)
+
+A fresh seat (Sol, with the hooks) worked two issues on a fresh instance with
+every operator feature on, a stand-in forge reporting CI on each push, and a
+fresh operator session (Kevin's, administrator token, no profile) dealing with
+what waited on him. The report is
+[`reports/operator-run-2026-12-01.md`](reports/operator-run-2026-12-01.md).
+
+O1 to O5 held: the operator session listed the operator set and the seat the
+seat's; the seat's question reached the operator's topic once, within
+seconds; `/metrics` read the card's counts for the scrape token alone; every
+tool call was named in the request log; every write of the seat's carried its
+trace. O6 did not, until three follow-ups:
+
+- **The seat closed its own work** (`close_status: done`, as `complete_claim`
+  allows), so neither completion reached the operator's to-check lane, the
+  one desk row with CI. The operator checked through the issue, its history
+  and the clone, and said "Athena gave me no visible way to read the CI
+  result". In the packet `ci` came last, at character 9,626 of 10,044.
+- **D85.** Closing your own work is not checking it: a completion its
+  completer closed stays on the to-check lane of whoever answers for it,
+  marked `closed`, for 7 days unless one of them comments that it is checked
+  or reopens it; the completion names them (`to_check_by`) and says so.
+- **D86.** CI where a checker reads it: `ci` follows `project` in the work
+  context, and the brief packet and the issue read carry its verdict.
+- **D87.** A question another account has answered is marked `answered` on
+  the answerer's desk and is no longer a next move: in the run the operator's
+  desk still asked him a question he had answered.
+
+**Checked** with a fresh operator session on the same instance, restarted on
+the follow-ups: its first two moves were the two closed completions, each
+naming what CI said; it read `ci` at character 2,513 and 2,620 of the
+packets, checked both, and its comments took them off the lane. Six calls,
+none refused.
+
 ## Considered and not done
 
 - **Cutting answerability or fleet metrics.** Both are what an operator
@@ -484,6 +520,14 @@ cannot replace a finished one.
 - **D84.** A GitHub Actions run is read from its workflow-run event, never its
   check suite, which names only the app; another CI app is read from its
   check suite.
+- **D85.** A completion its completer closed is still checked: it stays on
+  the to-check lane of whoever answers for it, marked `closed`, for 7 days
+  unless one of them comments or reopens it. Revises habit D59's "left open".
+  To reverse: the lane reads open issues only again.
+- **D86.** What CI said goes where a checker reads: up front in the work
+  context, and as a verdict on the brief packet and the issue read.
+- **D87.** A question another account has answered is marked on the
+  answerer's desk and is no next move; only its asker's resume closes it.
 
 ## Delivery
 

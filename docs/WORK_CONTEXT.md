@@ -160,6 +160,7 @@ The top-level object contains:
 | `recent_activity` | Bounded actor-visible activity for the issue |
 | `claim_handoffs` | Exact open continuation context plus bounded handoff history |
 | `your_lease` | Present only when the reader holds the issue's active lease: `generation`, `until` and `open_handoff_token` (AD8). Full and brief packets. |
+| `ci` | Present only when a forge source reported CI for the issue (operator specification O6): what it said of the newest commit it reported. Full packets: the checks combined, the commit, branch and source, and each check (failing first, bounded to 10), right after `project` (D86). Brief packets: `state`, `commit` and `said_by`. The check names, branch and links are the forge's text, marked `authored_by: null`. See [FORGE.md](FORGE.md#ci-results). |
 
 Every bounded group has the exact shape:
 

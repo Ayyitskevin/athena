@@ -783,6 +783,10 @@ LEFT_FOR_CHECK = (
     "The issue is still open: it is on the desk of each account in "
     "to_check_by, to check and close or to say what is missing"
 )
+CLOSED_FOR_CHECK = (
+    "Closing it does not check it: it is on the desk of each account in "
+    "to_check_by for a week, to confirm or reopen with what is missing"
+)
 LEFT_FOR_NOBODY = (
     "The issue is still open and nobody else answers for it (to_check_by is "
     "empty): complete_claim with close_status closes it, update_issue assigns it"

@@ -282,12 +282,37 @@ def test_an_instruction_shaped_check_name_arrives_marked_as_data(forge_app):
     assert after["status"] == issue["status"]
 
 
-def test_lean_and_brief_leave_the_explanation_and_the_block_out(forge_app):
+def test_lean_drops_the_explanation_and_brief_keeps_the_verdict(forge_app):
     client, _, issue, _, deliver = forge_app
     deliver("workflow_run", _run())
     lean = _context(client, issue, lean="true")
     assert lean["ci"]["state"] == "success" and "meaning" not in lean["ci"]
-    assert "ci" not in _context(client, issue, brief="true")
+    # Up front (D86): right after the project rules, before the history.
+    keys = list(lean)
+    assert keys.index("ci") < keys.index("recent_activity")
+    assert keys.index("ci") < keys.index("how_to_claim")
+    # The brief packet carries the verdict that decides a check, and no
+    # forge-written text.
+    assert _context(client, issue, brief="true")["ci"] == {
+        "state": "success",
+        "commit": SHA_A,
+        "said_by": "gh",
+    }
+
+
+def test_the_issue_read_carries_what_ci_said(forge_app):
+    client, _, issue, _, deliver = forge_app
+    plain = client.get(f"/issues/{issue['id']}", headers=ADMIN)
+    assert "ci" not in plain.json()
+    deliver("workflow_run", _run(conclusion="failure"))
+    read = client.get(f"/issues/{issue['id']}", headers=ADMIN)
+    assert read.json()["ci"] == {"state": "failure", "commit": SHA_A, "said_by": "gh"}
+    # Beside the representation: the issue's tag is unchanged by it.
+    assert read.headers["ETag"] == plain.headers["ETag"]
+    # A list of issues carries none.
+    listed = client.get("/issues", headers=ADMIN).json()
+    rows = listed["issues"]
+    assert all("ci" not in row for row in rows)
 
 
 def test_a_late_older_report_replaces_nothing(forge_app):

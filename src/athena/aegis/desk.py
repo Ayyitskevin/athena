@@ -455,8 +455,9 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
     """Open blocking questions another account asked on an issue this actor
     created, delegated or is assigned to (AD5, D30), oldest first: the
     accounts that can answer one. An admin also reads the questions no account
-    but the asker could answer. Each names the call that answers it; the
-    asker resumes its handoff once it has read the answer."""
+    but the asker could answer. Each unanswered one names the call that answers
+    it; one another account has answered is marked ``answered`` and names none
+    (D87): the asker resumes its handoff once it has read the answer."""
     lane = run_state.open_questions(
         conn,
         actor=actor,
@@ -465,12 +466,20 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
         operator_fallback=identity.is_admin(actor),
         now=now,
         limit=QUESTIONS_LIMIT,
+        # Answered by anyone but its asker, it waits on the asker (D87): an
+        # operator who answered read it still asked of them, next move and all.
+        with_answers=True,
+        any_answerer=True,
     )
     for item in lane["items"]:
-        item["next"] = {
-            "tool": "comment_on_issue",
-            "arguments": {"issue_id": item["issue"]["id"]},
-        }
+        # Marked only when answered, so an unanswered row reads as it did.
+        if item.pop("answered"):
+            item["answered"] = True
+        else:
+            item["next"] = {
+                "tool": "comment_on_issue",
+                "arguments": {"issue_id": item["issue"]["id"]},
+            }
     return {
         "items": lane["items"],
         "total": lane["total"],
@@ -597,6 +606,8 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
             {"issue_id": lease["issue_id"]},
         )
     for question in asks.get("questions", {}).get("items", []):
+        if question.get("answered"):
+            continue  # answered: it waits on its asker now (D87)
         add(
             f"a question asked of you on issue #{question['issue']['id']}",
             "comment_on_issue",
@@ -632,13 +643,20 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         said = (
             "" if ci is None else f"; its CI says {ci['state']} on {ci['commit'][:12]}"
         )
-        add(
-            f"another account completed issue #{item['issue']['id']} and left it "
-            f"open for you{said}: check it, then close it or comment what is "
-            "missing",
-            "get_issue_work_context",
-            {"issue_id": item["issue"]["id"]},
-        )
+        if item.get("closed"):
+            # Closed by its completer, which is not a check of it (D85).
+            what = (
+                f"another account completed and closed issue #{item['issue']['id']}"
+                f"{said}: check it, then comment that it is checked or reopen it "
+                "with what is missing"
+            )
+        else:
+            what = (
+                f"another account completed issue #{item['issue']['id']} and left "
+                f"it open for you{said}: check it, then close it or comment what "
+                "is missing"
+            )
+        add(what, "get_issue_work_context", {"issue_id": item["issue"]["id"]})
     for item in work["sub_issues_done"]["items"]:
         add(
             f"every sub-issue of issue #{item['issue']['id']} is done; check it "

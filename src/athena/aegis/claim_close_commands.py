@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from athena.aegis import issue_commands
+from athena.aegis import issue_commands, lease_commands
 from athena.aegis import statuses
 from athena.core import (
     approval_commands,
@@ -124,18 +124,19 @@ def close_after_release(
             statuses.category_of(conn, updated.get("project_id"), updated["status"])
             != "done"
         )
-        # Closed, so nobody is left to check it (habit E5.2): the release named
-        # them while the issue was still open.
-        if not still_open:
+        hint = f"released the lease and set the issue to {updated['status']}"
+        # Closing your own work is not checking it (D85): whoever the release
+        # named still has it on their desk, for a week. Nobody named, nothing
+        # to say.
+        if not still_open and released.get("to_check_by"):
+            hint = f"{hint}. {lease_commands.CLOSED_FOR_CHECK}"
+        elif not still_open:
             released.pop("to_check_by", None)
         return {
             **released,
             "issue_status": updated["status"],
             "issue_still_open": still_open,
-            "next": next_call.call(
-                "claim_next_ready",
-                f"released the lease and set the issue to {updated['status']}",
-            ),
+            "next": next_call.call("claim_next_ready", hint),
             "close": {"status": updated["status"], "applied": True},
         }
     return {**released, "close": close}

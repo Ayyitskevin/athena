@@ -423,12 +423,13 @@ that, too: every answer to your run carries `_asked` (the header
 in a loop, a wait whose outcome is `asked` has something for you to read. See
 [RUN_CONTROLS.md](RUN_CONTROLS.md).
 
-A completion of your own that leaves the issue open answers with
-`to_check_by`: the accounts whose desk names it now under `work.to_check`
-(its assignee, its creator, whoever delegated it to you, and its parent's
-assignee and creator, each only if it may see the issue). An empty list means
-nobody else answers for it: close it with `close_status`, or it stays open on
-no desk. It leaves their desks when one of them comments, changes its status or
+A completion of your own answers with `to_check_by`: the accounts whose desk
+names it now under `work.to_check` (its assignee, its creator, whoever
+delegated it to you, and its parent's assignee and creator, each only if it
+may see the issue). Closing it with `close_status` does not take it off their
+desks: closing your own work is not checking it, so a closed one stays there
+for a week, marked `closed`. An empty list means nobody else answers for it:
+close it with `close_status`, or it stays open on no desk. It leaves their desks when one of them comments, changes its status or
 assignment, or closes it. A comment by anyone else, such as a peer's check,
 offers it back to you and leaves it on theirs.
 

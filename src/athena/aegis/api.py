@@ -37,6 +37,7 @@ from athena.aegis import (
     comment_commands,
     comments,
     dependencies,
+    forge,
     issue_etags,
     issue_commands,
     issue_history,
@@ -270,6 +271,11 @@ class IssueReadOut(IssueOut):
     the ETag is computed from, and is added after it."""
 
     authored_by: AuthoredBy | None = authorship.field(authorship.ISSUE_DESCRIPTION)
+    # The single read only, when a forge source reported CI for the issue:
+    # what it said of the newest commit (O6, D86). The check read carries it.
+    ci: forge.CiSummaryOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def _with_text_authors(
@@ -763,8 +769,12 @@ def show(
         conn, actor, issue["project_id"]
     ):
         raise Refusal(status_code=404, detail="no such issue", code="not_found")
-    public = _tagged_issue(conn, issue, response)
-    return _with_text_authors(conn, [public], actor)[0]
+    public = _with_text_authors(conn, [_tagged_issue(conn, issue, response)], actor)[0]
+    # Beside the representation, after its ETag, as authored_by is (D86).
+    ci = forge.newest_ci(conn, [issue["id"]]).get(issue["id"])
+    if ci is not None:
+        public["ci"] = forge.summary(ci)
+    return public
 
 
 @router.get("/{issue_id}/backlinks", response_model=list[LinkOut])
