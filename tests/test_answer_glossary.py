@@ -31,7 +31,8 @@ import pytest
 from support import client_as
 
 from athena import demo
-from athena.aegis import answer_glossary
+from athena.aegis import answer_glossary, forge
+from athena.core import db, forge_events
 from athena.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,8 +43,28 @@ PACKAGED = ROOT / "src" / "athena" / "mcp" / "documents" / "ANSWER_GLOSSARY.md"
 @pytest.fixture
 def workspace(tmp_path, clock):
     """The demo seed, with Sol's notebook written so every desk text shows: Sol
-    holds a lease (its progress block), has a notebook, and sits in the office."""
+    holds a lease (its progress block), has a notebook, and sits in the office.
+    The packet's issue has a forge CI result (O6), so its ``ci`` shows."""
     seeded = demo.seed_demo(tmp_path / "lean.db", attach_dir=tmp_path / "attachments")
+    conn = db.connect(seeded["db_path"])
+    try:
+        with db.transaction(conn):
+            forge.record_check(
+                conn,
+                issue_id=seeded["ids"]["command_issue"],
+                source_name="gh",
+                check=forge_events.CheckResult(
+                    name="test",
+                    sha="c" * 40,
+                    branch="main",
+                    state="success",
+                    url=None,
+                    said_at="2026-12-01T10:00:00Z",
+                ),
+                reported_at="2026-12-01 10:00:01",
+            )
+    finally:
+        conn.close()
     app = create_app(Path(seeded["db_path"]))
     with TestClient(app) as anonymous:
         sol = client_as(app, token=seeded["agent_token"])
