@@ -75,3 +75,8 @@ earns = "An operator whose alerting lives in Prometheus and Grafana scrapes what
 change = "Operator specification O4.1: operator_pushes"
 tables = 1
 earns = "The operator push sends each approval, question, expired run control and lapsed claim once, and tries a failed send again, because what it sent is kept."
+
+[[change]]
+change = "Operator specification O5: activity_event_traces"
+tables = 1
+earns = "An event recorded under a W3C trace names it beside the event, never in its detail, so an operator goes from an event to its trace and from a trace back to its events."

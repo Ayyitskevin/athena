@@ -436,6 +436,15 @@ _DECLARED: tuple[Setting, ...] = (
         secret=True,
     ),
     Setting(
+        "ATHENA_TRACE_URL_TEMPLATE",
+        "",
+        "Where an event's W3C trace opens (operator specification O5): an "
+        "http(s) URL containing {trace_id}, e.g. "
+        "https://grafana.example/explore?traceId={trace_id}. The issue, run and "
+        "lineage pages link each traced event there. Empty links nothing.",
+        "integrations",
+    ),
+    Setting(
         "ATHENA_PUBLIC_BASE_URL",
         "",
         "Base URL Athena writes into links it sends out (Buzz messages, fleet "
@@ -857,6 +866,17 @@ def buzz_assign_channel() -> str:
 def public_base_url() -> str:
     return _str_env("ATHENA_PUBLIC_BASE_URL").strip().rstrip("/")
 
+
+# Where a recorded trace opens in the operator's tracing UI (O5); checked here
+# so a typo stops the start, not a page.
+TRACE_URL_TEMPLATE = _str_env("ATHENA_TRACE_URL_TEMPLATE").strip()
+if TRACE_URL_TEMPLATE and not (
+    TRACE_URL_TEMPLATE.startswith(("http://", "https://"))
+    and "{trace_id}" in TRACE_URL_TEMPLATE
+):
+    raise ValueError(
+        "ATHENA_TRACE_URL_TEMPLATE must be an http(s) URL containing {trace_id}"
+    )
 
 #: The operator push (operator specification O4.1): where, how, how often.
 NOTIFY_FORMATS = ("ntfy", "slack")

@@ -18,7 +18,13 @@ from io import StringIO
 import sqlite3
 from typing import cast
 
-from athena.core import access, activity_chain, notifications, run_context
+from athena.core import (
+    access,
+    activity_chain,
+    notifications,
+    run_context,
+    trace_context,
+)
 
 # Every read returns the actor's display name alongside the row, so a feed can
 # render "Kevin closed AEGIS-12" without a second lookup.
@@ -388,6 +394,22 @@ def record(
         # covers every row this writer records, so the event and its
         # attestation land or roll back together.
         activity_chain.append_entry(conn, event_id)
+        # The trace the request carried (O5), beside the event and never in
+        # it: native history only, written after every gate above has run, so
+        # a trace annotates what was recorded and never changes it.
+        trace = trace_context.get_trace() if imported_at is None else None
+        if trace is not None:
+            parent = trace[trace_context.TRACEPARENT_HEADER]
+            conn.execute(
+                "INSERT INTO activity_event_traces "
+                "(event_id, trace_id, traceparent, tracestate) VALUES (?, ?, ?, ?)",
+                (
+                    event_id,
+                    trace_context.trace_id(parent),
+                    parent,
+                    trace.get(trace_context.TRACESTATE_HEADER),
+                ),
+            )
         if stored_facts:
             conn.execute(
                 "INSERT INTO activity_event_facts "
@@ -458,6 +480,37 @@ def event_facts(
         }
         for row in rows
     }
+
+
+def event_traces(
+    conn: sqlite3.Connection, event_ids: Collection[int]
+) -> dict[int, str]:
+    """The trace id each of these events was recorded under (0099), by event
+    id; no entry for an event recorded without one. One read per batch."""
+    ids = sorted({int(event_id) for event_id in event_ids})
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(
+        "SELECT event_id, trace_id FROM activity_event_traces "
+        f"WHERE event_id IN ({placeholders})",
+        ids,
+    ).fetchall()
+    return {int(row["event_id"]): row["trace_id"] for row in rows}
+
+
+def with_traces(conn: sqlite3.Connection, events: list[dict]) -> list[dict]:
+    """These events, each recorded under a trace with its ``trace_id`` added;
+    an event without one is the very row it was."""
+    traces = event_traces(conn, [event["id"] for event in events])
+    if not traces:
+        return events
+    return [
+        {**event, "trace_id": traces[int(event["id"])]}
+        if int(event["id"]) in traces
+        else event
+        for event in events
+    ]
 
 
 def get_visible_activity(
@@ -738,6 +791,7 @@ def list_events(
     native_only: bool = False,
     project_id: int | None = None,
     mine_of: int | None = None,
+    trace_id: str | None = None,
     limit: int = 50,
     actor: dict | None | object = _UNGATED,
 ) -> list[dict]:
@@ -828,6 +882,12 @@ def list_events(
     if verb is not None:
         clauses.append("a.verb = ?")
         params.append(verb)
+    if trace_id is not None:
+        # The events recorded under one trace (O5): the way back from a trace.
+        clauses.append(
+            "a.id IN (SELECT event_id FROM activity_event_traces WHERE trace_id = ?)"
+        )
+        params.append(trace_id)
     if native_only:
         # Foreign history (a forge delivery, an import bundle) is something
         # Athena was TOLD, not something it did — consumers that ACT on the

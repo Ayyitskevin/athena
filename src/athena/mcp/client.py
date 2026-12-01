@@ -165,6 +165,7 @@ class AthenaClient:
         timeout: float = 30.0,
         run_id: str | None = None,
         parent_run_id: str | None = None,
+        trace: dict[str, str] | None = None,
     ):
         if client is not None:
             self._client = client
@@ -187,6 +188,10 @@ class AthenaClient:
         self._issue_numbers: dict[str, int] = {}
         if run_id is not None or parent_run_id is not None:
             self.set_run(run_id, parent_run_id=parent_run_id)
+        # The session's W3C trace (O5): every request carries it, check-ins
+        # included, so each event this session records names the trace.
+        for header, value in (trace or {}).items():
+            self._client.headers[header] = value
 
     def set_run(
         self,

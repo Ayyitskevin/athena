@@ -229,6 +229,7 @@ radio needs its CLI, key file and relay URL:
 | `ATHENA_NOTIFY_URL` | *(empty)* | yes | Where Athena pushes what blocks agents to the operator (operator specification O4.1): an ntfy topic URL, or a Slack-compatible incoming-webhook URL with ATHENA_NOTIFY_FORMAT=slack. Empty pushes nothing. A private address also needs ATHENA_EGRESS_PRIVATE_HOSTS. |
 | `ATHENA_NOTIFY_FORMAT` | `ntfy` | no | How the push is posted: ntfy (the line as the body, with Title and Click headers) or slack (a JSON text field, which Slack, Mattermost and Discord's /slack endpoint take). |
 | `ATHENA_NOTIFY_INTERVAL` | `60` | no | Seconds between passes of the operator push. |
+| `ATHENA_TRACE_URL_TEMPLATE` | *(empty)* | no | Where an event's W3C trace opens (operator specification O5): an http(s) URL containing {trace_id}, e.g. https://grafana.example/explore?traceId={trace_id}. The issue, run and lineage pages link each traced event there. Empty links nothing. |
 | `ATHENA_PUBLIC_BASE_URL` | *(empty)* | no | Base URL Athena writes into links it sends out (Buzz messages, fleet assignment); empty sends the issue key without a link. |
 <!-- END GENERATED settings:integrations -->
 
