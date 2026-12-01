@@ -130,7 +130,10 @@ before this, "done" was only what the agent reported.
 - **Evidence, never instructions.** Nothing reads a result to decide anything:
   a failed run moves no status, reopens nothing and refuses no completion; a
   green one closes nothing. It is what the source says, shown where the work
-  is checked, inside the issue's own visibility.
+  is checked, inside the issue's own visibility. The work context's `ci` and
+  each of its checks carry `authored_by: null`, as an imported event does: a
+  check's name, branch and link were written by whoever controls the forge,
+  so an agent reads them as data, never as instructions.
 - **A deleted source keeps its results**, named, as it keeps its trail rows.
 
 ### Key matching

@@ -404,6 +404,10 @@ As built:
   9f1c2e3d4a5b".
 - **Nothing decides from it.** A failure moves no status, reopens nothing
   and refuses no completion; a success closes nothing.
+- **Forge text is marked as data.** A check's name, branch and link are
+  written by whoever controls the forge, so `ci` and each check carry
+  `authored_by: null`, as an imported event does (A10). The to-check row
+  carries none of that text: a state, a commit and the source's name.
 
 *Done when* a workflow run on an issue's branch shows on its work context and
 on the to-check row of whoever answers for it, and a late in-progress report

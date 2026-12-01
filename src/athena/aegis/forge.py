@@ -46,7 +46,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from athena.core import activity, db, event_sources, forge_events
+from athena.core import activity, authorship, db, event_sources, forge_events
 
 #: One verb per event kind. Distinct verbs (rather than one `forge_event`) so the
 #: trail reads as English and so a filter can ask for merges without reading
@@ -262,6 +262,8 @@ def _ci_block(rows: list[sqlite3.Row]) -> dict[str, Any]:
                     "state": row["state"],
                     "url": row["url"],
                     "reported_at": row["reported_at"],
+                    # A forge wrote it, no account here: data (A10).
+                    authorship.KEY: None,
                 }
                 for row in ordered[:CI_LIMIT]
             ],
@@ -269,4 +271,5 @@ def _ci_block(rows: list[sqlite3.Row]) -> dict[str, Any]:
             "clipped": len(rows) > CI_LIMIT,
         },
         "meaning": CI_MEANING,
+        authorship.KEY: None,
     }
