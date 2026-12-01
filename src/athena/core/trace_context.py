@@ -34,8 +34,6 @@ import contextvars
 import logging
 import re
 
-from athena import config
-
 _logger = logging.getLogger("athena")
 
 TRACEPARENT_HEADER = "traceparent"
@@ -189,6 +187,11 @@ def get_trace() -> dict[str, str] | None:
 def trace_url(trace_id: str | None) -> str | None:
     """Where a trace opens, from ``ATHENA_TRACE_URL_TEMPLATE``, or None when no
     template is set or ``trace_id`` is not one."""
+    # Imported here: the event writer imports this module, and the offline
+    # recovery commands import the writer without loading the service's
+    # settings, so a bad setting can never brick them.
+    from athena import config
+
     template = config.TRACE_URL_TEMPLATE
     if not template or not is_trace_id(trace_id):
         return None
