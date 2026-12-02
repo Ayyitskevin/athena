@@ -260,6 +260,22 @@ def test_a_sibling_the_reader_cannot_see_contributes_nothing(tmp_path):
     assert [row["issue_id"] for row in seen["rex"]["items"]] == [world["a"]]
 
 
+def test_hidden_siblings_do_not_use_up_the_room_of_visible_ones(tmp_path, monkeypatch):
+    """The sibling read is bounded. Filtered after the bound, a hidden sibling
+    with a lower id took the room of a visible one, and how many came back said
+    how many were hidden."""
+    monkeypatch.setattr(related_learnings, "MAX_SIBLINGS", 1)
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        world = _world(client)
+        world["c"] = _issue(client, "slice c", parent_id=world["parent"])
+        _learn(client, world, "c", "A rule from the visible slice.")
+        _hide_project(client, world, "a", members=[])
+        seen = _learnings(client, world, "b")
+
+    assert [row["issue_id"] for row in seen["items"]] == [world["c"]]
+
+
 def test_siblings_are_read_only_through_a_parent_the_reader_can_see(tmp_path):
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:

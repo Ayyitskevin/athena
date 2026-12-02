@@ -23,7 +23,7 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import datetime, timezone
 from typing import cast
 
-from athena.core import access, authorship, db, links
+from athena.core import access, authorship, clock, db, links
 
 # Targets a user can watch. A watch on anything else is meaningless; the boundary
 # rejects unknown kinds. 'space' is the SHARED-MEMORY subscription: it covers the
@@ -552,8 +552,10 @@ def _format_timestamp(dt: datetime) -> str:
 
 
 def _now() -> datetime:
-    """Current UTC time — isolated for tests."""
-    return datetime.now(timezone.utc)
+    """Current UTC time, from the app's one clock (G6): the priority view's
+    ``observed_at`` read the system clock directly, so a test holding the clock
+    still saw it move."""
+    return clock.now().astimezone(timezone.utc)
 
 
 # --- preferences ------------------------------------------------------------

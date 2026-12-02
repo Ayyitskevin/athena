@@ -178,6 +178,16 @@ def get_users_by_ids(conn: sqlite3.Connection, user_ids: list[int]) -> dict[int,
     return {int(row["id"]): _row_to_user(row) for row in rows}
 
 
+def email_is_removed(conn: sqlite3.Connection, email: str) -> bool:
+    """Whether this email belongs to a removed account. get_user_by_email hides
+    removed accounts, but their email stays theirs (it is unique): a caller that
+    would create an account for an address it could not find asks this first."""
+    row = conn.execute(
+        "SELECT 1 FROM users WHERE email = ? AND removed_at IS NOT NULL", (email,)
+    ).fetchone()
+    return row is not None
+
+
 def get_user_by_email(conn: sqlite3.Connection, email: str) -> dict | None:
     """Email lookup is a LIVENESS operation — login, OIDC, assignment by
     address — so a removed account is not findable here. Attribution and
