@@ -119,6 +119,31 @@ def test_a_removed_account_cannot_sign_in_again_through_sso(tmp_path, monkeypatc
         assert held == 0
 
 
+def test_a_removed_account_that_never_used_sso_is_refused_not_a_500(
+    tmp_path, monkeypatch
+):
+    """Removal hides an account from email lookup, but the email stays its own.
+    SSO tried to provision a new account under it and the unique email refused
+    the insert: a 500 that said a removed account holds this address."""
+    app, db_file = make_app(tmp_path)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        bootstrap(client)
+        bo = add_user(client, "bo@acme.com")
+        removed = client.post(f"/users/{bo['id']}/remove", json={}, headers=ADMIN)
+        assert removed.status_code == 200, removed.text
+        _enable_sso(monkeypatch, sub="bo-1", email="bo@acme.com")
+        answer = _sso_sign_in(client)
+        assert answer.status_code == 400
+        assert "SSO sign-in failed." in answer.text
+        assert not answer.cookies.get("athena_session")
+    conn = db.connect(db_file)
+    try:
+        # The administrator and the removed account: nothing new was provisioned.
+        assert users.count_users(conn) == 2
+    finally:
+        conn.close()
+
+
 def test_a_removed_account_opens_no_session_and_resolves_none_it_holds(tmp_path):
     app, db_file = make_app(tmp_path)
     with TestClient(app) as client:

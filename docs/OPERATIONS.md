@@ -737,6 +737,13 @@ detect; a directory-sync failure after removal still raises because durability i
 uncertain. Hard page deletion attempts blob, outgoing-link, and search cleanup
 independently and reports every failure. Do not manually delete or merge files solely
 from a category count.
+
+An attachment id is never issued twice (migration 0101). Before it, deleting the
+newest attachment let the next upload take its id, and a page or comment that
+still named the deleted file showed the new one. The migration copies the
+attachment table (metadata only; no blob moves) and starts the id sequence above
+every id that exists and every `/attachments/N` a stored body names. An id
+deleted before the migration that no body names may still be issued once more.
 Keep the service stopped, preserve a recovery copy, and reconcile the database
 with the intended attachment snapshot first.
 

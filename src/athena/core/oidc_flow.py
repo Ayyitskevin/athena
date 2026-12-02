@@ -270,6 +270,11 @@ def provision_or_link(
         raise OidcError("email domain is not allowed to sign in via SSO")
 
     user = users.get_user_by_email(conn, email)
+    if user is None and users.email_is_removed(conn, email):
+        # A removed account that never linked SSO: its email is still its own, so
+        # provisioning would collide with it (a 500 that said the account exists).
+        # Refused like a removed account's link.
+        raise OidcError("this account is removed")
     if user is None:
         # Fresh-account provisioning must never become the first durable principal.
         # Otherwise the default member role consumes the route's "empty database"
