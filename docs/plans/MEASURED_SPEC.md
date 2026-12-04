@@ -278,14 +278,18 @@ MCP; catching a fresh session up to now takes one call.
 
 ### M10. The first hour
 
-The README's quickstart and `docs/PILOT.md` cover, as shell steps an operator
-can paste: creating a project (`POST /projects`), minting an admin token with
-`athena-token`, onboarding an agent and installing its hooks with `--config`
-when the MCP config lives elsewhere, sending a test push, and reading what an
-agent did (`/issues/{id}/history`). Paths, port and data directory are
-variables, not `/home/you`. The anonymous-reads warning is in the quickstart.
-Assign against delegate, and GUIDE against RUN spaces, are each one sentence
-where first used.
+`docs/QUICKSTART.md` (path B) and `docs/RUNTIME_RECIPE.md`, the two documents
+both X2 operators followed, cover as shell steps an operator can paste:
+creating a project (`POST /projects`), minting an admin token with
+`athena-token` (and that `admin` includes every other scope), installing the
+hooks with `--config` when the MCP config lives elsewhere, seeing a push
+arrive (ask the agent to ask a question), reading what an agent did
+(`GET /issues/{id}/history`), and that editing an issue needs `If-Match`. Port,
+data directory and checkout path are variables, not `8000`, `~/athena-data` and
+`/home/you`. The anonymous-reads default is in the quickstart. Assign against
+delegate, and the Field Guide's `GUIDE` space against the recipe's `RUN`
+space, are each one sentence where first used. `docs/TOKENS.md` says in its
+first line that it is about design tokens.
 
 *Measure:* X2 re-run with a Haiku operator: no source or OpenAPI reading;
 turns, 46 → at most 30.

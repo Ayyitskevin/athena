@@ -41,11 +41,16 @@ the administrator — the login `athena-demo` printed, or the one you bootstrapp
 in [QUICKSTART.md](QUICKSTART.md) — open **Delegate → Tokens**
 (`/settings/tokens`), create a token with the **Admin** scope, and export it as
 `ATHENA_ADMIN_TOKEN`. It is shown once; revoke it on the same page when you are
-done.
+done. Without a browser, mint it on the host instead:
+`export ATHENA_ADMIN_TOKEN="$(.venv/bin/athena-token "$ATHENA_DB" you@example.com --name setup --scope admin)"`
+(`admin` includes every other scope, so the confirmation lists only `admin`).
+
+The commands below use `ATHENA_URL` for your instance's address.
 
 ```bash
+export ATHENA_URL=http://127.0.0.1:8000   # your host and port
 # As an admin, over HTTP (or use the web UI: Admin → Agents → Onboard)
-curl -sS -X POST http://127.0.0.1:8000/users/onboard_agent \
+curl -sS -X POST "$ATHENA_URL/users/onboard_agent" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{
@@ -69,35 +74,49 @@ agents, set budgets, or decide approvals with these, and that is the point.
 
 ## 2. Something to delegate
 
-An agent works what it is *given*. Create an issue and delegate it:
+An agent works what it is *given*. Issues live in projects; make one (its
+`key` becomes the issue prefix, `MYAPP-1`), then create an issue in it and
+delegate it:
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8000/issues \
+curl -sS -X POST "$ATHENA_URL/projects" \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
+  -d '{"name": "myapp", "key": "MYAPP"}'
+
+curl -sS -X POST "$ATHENA_URL/issues" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"title": "Tidy the release checklist", "body": "Trim the stale steps.",
-       "priority": "medium"}'
+       "priority": "medium", "project_id": 1}'
 
 # then delegate it to the agent (Admin → Issue → Delegate, or the API)
-curl -sS -X POST http://127.0.0.1:8000/issues/1/delegate \
+curl -sS -X POST "$ATHENA_URL/issues/1/delegate" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"user_id": 2}'
 ```
 
-Delegation is what makes the issue appear on the agent's desk. An agent that was
-never delegated anything has an empty desk, which is the correct answer.
+Delegation is what makes the issue appear on the agent's desk; so does
+assigning it to the agent (`assignee_id`). Delegate when you stay the assignee
+who answers for the work; assign when the agent does. An agent that was given
+nothing has an empty desk, which is the correct answer.
+
+To change an issue later (`PATCH /issues/{id}`), send `If-Match` with the ETag
+that `GET /issues/{id}` returns; without it Athena answers 428 rather than
+overwrite a change you have not seen.
 
 What the agent learns goes into the issue's **runbook**, a page in a space.
 Athena has no default space and will not choose one, so a new instance needs a
 space the agent can see before its first learning can land:
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8000/spaces \
+curl -sS -X POST "$ATHENA_URL/spaces" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"key": "RUN", "name": "Runbooks"}'
 ```
 
 When the agent can see exactly one space, its first learning starts the runbook
-there; with more than one it names the space (the prompt says how).
+there; with more than one it names the space (the prompt says how). The Field
+Guide's `GUIDE` space counts: with it seeded, the agent sees two and names
+`RUN`.
 
 ## 3. Point Claude Code at Athena
 
@@ -109,7 +128,7 @@ in your Claude Code MCP settings:
 {
   "mcpServers": {
     "athena": {
-      "command": "/home/you/athena/.venv/bin/athena-mcp",
+      "command": "/abs/path/to/athena/.venv/bin/athena-mcp",
       "env": {
         "ATHENA_BASE_URL": "http://127.0.0.1:8000",
         "ATHENA_TOKEN": "ath_your_token_here",
@@ -149,8 +168,8 @@ Onboarding also prints `claude_code_settings`: two hooks for the project's
 {
   "hooks": {
     "SessionStart": [{"matcher": "startup|resume|clear|compact",
-      "hooks": [{"type": "command", "command": "/home/you/athena/.venv/bin/athena-mcp hook session-start", "timeout": 15}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "/home/you/athena/.venv/bin/athena-mcp hook stop", "timeout": 15}]}]
+      "hooks": [{"type": "command", "command": "/abs/path/to/athena/.venv/bin/athena-mcp hook session-start", "timeout": 15}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "/abs/path/to/athena/.venv/bin/athena-mcp hook stop", "timeout": 15}]}]
   }
 }
 ```
@@ -168,6 +187,14 @@ project's `.mcp.json`, or of `~/.claude.json`, or from `ATHENA_TOKEN` in the
 environment; `--config PATH` and `--server NAME` name another. They read one
 desk and write nothing, and if Athena cannot be read they let the session start
 and end as if they were not there.
+
+So if the MCP config lives anywhere else (`claude --mcp-config agent/mcp.json`,
+say), end both hook commands with `--config` and that file's absolute path
+(`athena-mcp hook session-start --config /abs/path/to/agent/mcp.json`), or the
+hooks find no token and quietly do nothing.
+
+To read what an agent did on an issue from the shell, ask for its history:
+`curl -sS "$ATHENA_URL/issues/1/history" -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN"`.
 
 Each `athena-mcp` process tags its writes with a new run unless the env sets
 `ATHENA_RUN_ID`. To keep one slice on one run when the client restarts the

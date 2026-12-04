@@ -61,6 +61,8 @@ NOT_SETTINGS = {
     "ATHENA_ADMIN_TOKEN": "the documents' curl examples; config.CLIENT_VARIABLES",
     "ATHENA_AGENT_TOKEN": "the documents' curl examples; config.CLIENT_VARIABLES",
     "ATHENA_ISSUE_ETAG": "OPERATIONS.md If-Match example; config.CLIENT_VARIABLES",
+    "ATHENA_HOME": "QUICKSTART.md path B's data directory; config.CLIENT_VARIABLES",
+    "ATHENA_PORT": "QUICKSTART.md path B's --port; config.CLIENT_VARIABLES",
 }
 
 
