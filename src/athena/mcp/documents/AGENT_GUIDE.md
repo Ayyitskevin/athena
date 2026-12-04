@@ -246,7 +246,8 @@ Each issue in the desk's ready lane carries its `opening`, the start of its body
 session-start hook shows the same. Read them before you claim: what a queued issue
 needs from the operator, ask now (claim it, then `yield_claim` with the question),
 since the answer comes at the operator's next check-in, and work on the rest
-meanwhile.
+meanwhile. Each ready item's `issue_etag` is the `if_match` a direct `claim_issue`
+takes, the same value as `get_issue`'s `_etag`, so the ask needs no read first.
 
 For a direct claim of an issue you chose and read, two values guard it:
 

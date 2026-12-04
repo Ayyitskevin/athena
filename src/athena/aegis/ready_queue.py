@@ -55,6 +55,7 @@ from athena.aegis import (
     claim_handoffs,
     dependencies,
     forge,
+    issue_etags,
     issues,
     lease_commands,
     leases,
@@ -89,8 +90,10 @@ READY_MEANING = (
     "the same rule before `limit` and is what claim_next_ready can serve. "
     "Each item's `opening` is the start of the issue's body, about 300 "
     "characters cut at a line, in its author's words: `clipped` says there "
-    "is more and `next` reads the rest. What an issue needs from the operator, "
-    "ask before you build: claim it, then yield_claim with the question. "
+    "is more and `next` reads the rest. `issue_etag` is the If-Match a direct "
+    "claim_issue takes, as get_issue's `_etag`. What an issue needs from the "
+    "operator, ask before you build: claim_issue with that tag, then "
+    "yield_claim with the question. "
     "A read, not a reservation: the claim command decides between two "
     "claimants."
 )
@@ -614,6 +617,7 @@ def _ready_lane(
     handoffs = claim_handoffs.open_handoffs_for_issues(conn, ids)
     back = _back_to_completer(conn, ids, actor=actor)
     openings = _openings(conn, ids, actor=actor)
+    etags = issue_etags.current_etags(conn, ids)
     items = []
     for row in rows:
         issue_id = int(row["id"])
@@ -634,6 +638,10 @@ def _ready_lane(
                 # What the issue asks, before it is claimed (M1, D89): null
                 # when the body is empty.
                 "opening": openings.get(issue_id),
+                # The If-Match a direct claim_issue takes, as get_issue's
+                # `_etag`: a seat asks about a queued issue with claim_issue
+                # and yield_claim, no read in between.
+                "issue_etag": etags.get(issue_id),
                 "why": {
                     "delegated_to_you": bool(row["delegated_to_me"]),
                     "assigned_to_you": row["assignee_id"] == me,

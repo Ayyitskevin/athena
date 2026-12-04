@@ -279,12 +279,12 @@ def register_work_tools(tool, mutation_tool, client) -> None:
     ) -> dict:
         """Claim or renew an issue's lease (30 minutes unless lease_seconds).
         To acquire, omit generation and pass as if_match the issue ETag you
-        reviewed (`_etag` from get_issue or `issue_etag` from
-        get_issue_work_context, the same value), else 428. To renew one you
-        hold, pass your generation (the 428 names it); if_match only with
-        paths or coordination_root. Renewals without progress (3 unless the
-        operator set it) raise the claim to whoever answers for it; a comment
-        on where the work stands resets the count.
+        reviewed (`_etag` from get_issue; `issue_etag` from
+        get_issue_work_context or my_desk work.ready: one value), else 428.
+        To renew one you hold, pass your generation (the 428 names it);
+        if_match only with paths or coordination_root. Renewals without
+        progress (3 by default) raise the claim to whoever answers for it; a
+        comment on where the work stands resets the count.
 
         paths (relative POSIX files) are fenced against other active leases as
         my_desk's office.fence says; an overlap refuses 409 fence_overlap. With

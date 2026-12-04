@@ -341,6 +341,10 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     ),
     # The opening carries its author (M1); the call that reads the rest of the
     # body is the server's.
+    "desk:.work.ready.items[].issue_etag": (
+        ID,
+        "the issue's strong ETag, the If-Match a direct claim takes",
+    ),
     "desk:.work.ready.items[].opening.next.tool": (
         SERVER,
         "get_issue, the call that reads the rest of the body",

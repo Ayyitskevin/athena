@@ -246,6 +246,113 @@ def test_the_call_an_opening_names_reads_the_rest_of_the_body_over_mcp(queue):
     assert ROUNDING[:offset].rstrip() == clipped["text"]
 
 
+def test_each_queued_issue_carries_the_tag_a_claim_takes(queue):
+    """Asking about a queued issue is claim_issue, then yield_claim: the ready
+    item carries the If-Match the claim needs, the very tag get_issue answers,
+    labels and all, so no read stands between the opening and the ask."""
+    client, ids = queue["client"], queue["ids"]
+    label = client.post(
+        "/labels", json={"name": "money", "color": "#00aa00"}, headers=ADMIN
+    ).json()
+    attached = client.post(
+        f"/issues/{ids['rounding']}/labels",
+        json={"label_id": label["id"]},
+        headers=ADMIN,
+    )
+    assert attached.status_code in (200, 201, 204), attached.text
+    seat = client_as(queue["app"], token=queue["seat"])
+    for read in (
+        seat.get("/desk").json()["work"]["ready"]["items"],
+        seat.get("/desk/ready").json()["items"],
+    ):
+        assert len(read) == 3
+        for item in read:
+            issue = seat.get(f"/issues/{item['issue']['id']}")
+            assert item["issue_etag"] == issue.headers["etag"]
+    # Over MCP the same tag is get_issue's `_etag`.
+    server = mcp_server_for(queue["app"], queue["seat"], run_id="tags")
+
+    async def scene() -> list[tuple[str, str]]:
+        async with mcp_sessions(server) as (session,):
+
+            async def call(tool: str, **arguments: Any) -> dict:
+                result = await session.call_tool(tool, arguments)
+                assert not result.isError, result.content
+                return json.loads(result.content[0].text)
+
+            desk = await call("my_desk")
+            return [
+                (
+                    item["issue_etag"],
+                    (await call("get_issue", issue_id=item["issue"]["id"]))["_etag"],
+                )
+                for item in desk["work"]["ready"]["items"]
+            ]
+
+    pairs = run_agents(scene())
+    assert len(pairs) == 3 and all(ready == read for ready, read in pairs)
+    # A change to the issue changes the tag the lane hands out.
+    before = seat.get("/desk/ready").json()["items"][-1]["issue_etag"]
+    edited = client.patch(
+        f"/issues/{ids['rounding']}", json={"priority": "medium"}, headers=ADMIN
+    )
+    assert edited.status_code == 200, edited.text
+    after = {
+        item["issue"]["id"]: item["issue_etag"]
+        for item in seat.get("/desk/ready").json()["items"]
+    }[ids["rounding"]]
+    assert after != before
+    assert after == seat.get(f"/issues/{ids['rounding']}").headers["etag"]
+
+
+def test_a_seat_asks_about_its_last_queued_issue_without_reading_it_first(queue):
+    """Over MCP: the seat reads its desk, sees in the low-priority issue's
+    opening that the operator decides, and asks at once: claim_issue with the
+    ready item's tag, then yield_claim with the question. Three calls, no
+    get_issue; the question is on the operator's desk and the issue waits."""
+    server = mcp_server_for(queue["app"], queue["seat"], run_id="ask-first")
+    ids = queue["ids"]
+
+    async def scene() -> list[str]:
+        async with mcp_sessions(server) as (session,):
+            called: list[str] = []
+
+            async def call(tool: str, **arguments: Any) -> dict:
+                called.append(tool)
+                result = await session.call_tool(tool, arguments)
+                assert not result.isError, result.content
+                return json.loads(result.content[0].text)
+
+            desk = await call("my_desk")
+            (item,) = [
+                item
+                for item in desk["work"]["ready"]["items"]
+                if "ask him first" in (item.get("opening") or {}).get("text", "")
+            ]
+            assert item["issue"]["id"] == ids["rounding"]
+            lease = await call(
+                "claim_issue",
+                issue_id=item["issue"]["id"],
+                if_match=item["issue_etag"],
+            )
+            await call(
+                "yield_claim",
+                issue_id=item["issue"]["id"],
+                generation=lease["generation"],
+                reason="needs_input",
+                blocking_question="Half-up or banker's rounding for totals?",
+            )
+            return called
+
+    assert run_agents(scene()) == ["my_desk", "claim_issue", "yield_claim"]
+    operator = queue["client"].get("/desk", headers=ADMIN).json()
+    asked = operator["asks"]["questions"]["items"]
+    assert [row["issue"]["id"] for row in asked] == [ids["rounding"]]
+    seat = client_as(queue["app"], token=queue["seat"])
+    waiting = seat.get("/desk/ready").json()["items"]
+    assert ids["rounding"] not in [item["issue"]["id"] for item in waiting]
+
+
 # --- the hook ---------------------------------------------------------------------
 
 
