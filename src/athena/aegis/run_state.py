@@ -131,6 +131,17 @@ def _scope_sql(
     return f"{alias}.target_kind = 'issue' AND {alias}.target_id = ?", [issue_id]
 
 
+def _scope_index(run_id: str | None) -> str:
+    """The index a run's own trail is read down: the run's events
+    (``idx_activity_run``), or for an untagged claim the issue's
+    (``idx_activity_target``). Named, because without statistics SQLite chose
+    ``idx_activity_kind_id`` for the run's newest work and walked every issue
+    event in the workspace (12 ms a claim at a year; M8 of
+    docs/plans/MEASURED_SPEC.md), and the holder's whole trail for its newest
+    claim act."""
+    return "idx_activity_run" if run_id is not None else "idx_activity_target"
+
+
 def _facts(
     conn: sqlite3.Connection,
     *,
@@ -140,16 +151,23 @@ def _facts(
     now: datetime,
 ) -> dict:
     """Every fact the state reads, for one run (or one untagged claim). Native
-    activity only: imported history never moves a run's state."""
+    activity only: imported history never moves a run's state.
+
+    Each read is bounded by what the run did, never by the trail: the run's
+    (or the claim's issue's) own events down a named index, its check-in by
+    key, the open handoffs, the pending approvals and the holder's live
+    leases. tests/test_operator_page_reads.py holds the plans, with and
+    without statistics."""
     scope, scope_params = _scope_sql("a", run_id=run_id, issue_id=issue_id)
+    trail = f"activity a INDEXED BY {_scope_index(run_id)}"
     work = conn.execute(
-        "SELECT MAX(a.created_at) AS at FROM activity a "
+        f"SELECT MAX(a.created_at) AS at FROM {trail} "
         "WHERE a.actor_id = ? AND a.imported_at IS NULL AND a.target_kind = 'issue' "
         f"AND a.verb IN ({_WORK_PLACEHOLDERS}) AND {scope}",
         [agent_id, *work_progress.SUBSTANTIVE_WORK_VERBS, *scope_params],
     ).fetchone()["at"]
     last_act = conn.execute(
-        "SELECT a.verb FROM activity a "
+        f"SELECT a.verb FROM {trail} "
         "WHERE a.actor_id = ? AND a.imported_at IS NULL "
         f"AND a.verb IN ({_ACT_PLACEHOLDERS}) AND {scope} "
         "ORDER BY a.id DESC LIMIT 1",

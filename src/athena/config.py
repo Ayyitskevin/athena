@@ -283,8 +283,11 @@ _DECLARED: tuple[Setting, ...] = (
         "navigation badge on every page) re-ask the server for their own markup. "
         "`0` turns polling off — the pages still render and say so, they just "
         "stop updating themselves. Any other value must be 5–3600; the floor is a "
-        "load bound, since each polling admin costs roughly `0.5 ms / interval` "
-        "of server time, and every signed-in tab now polls its badge.",
+        "load bound: each polling admin costs about `25 ms / interval` of server "
+        "time (the navigation badge about 9 ms, which every signed-in tab polls, "
+        "and the dashboard's attention card about 15 ms; measured with three "
+        "agents each holding a claim, on a one-year and a three-year ledger "
+        "alike).",
         "server",
     ),
     Setting(
@@ -1030,9 +1033,11 @@ DEFAULT_VISIBILITY = _visibility_env("ATHENA_DEFAULT_VISIBILITY")
 # themselves, which is what an operator watching over a metered or battery-powered
 # link wants. Any other value is held to [MIN, MAX] rather than accepted as typed,
 # because the floor is a load statement and not a preference: at 10s each polling
-# admin costs roughly 0.05 ms of server time per second (the rollup measures ~0.5 ms
-# for a real fleet, see main.py), and a 1s interval would multiply that by ten
-# without making anything more legible to a human eye.
+# admin costs about 2.5 ms of server time per second (the badge and the attention
+# card answer in about 9 and 15 ms with three held claims, on a one-year ledger
+# and a three-year one alike: M8 of docs/plans/MEASURED_SPEC.md), and a 1s
+# interval would multiply that by ten without making anything more legible to a
+# human eye.
 LIVE_REFRESH_MIN_SECONDS = 5
 LIVE_REFRESH_MAX_SECONDS = 3600
 

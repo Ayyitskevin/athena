@@ -222,9 +222,10 @@ def test_polling_can_be_turned_off_entirely(tmp_path, monkeypatch, path, panel, 
 
 
 def test_the_interval_is_bounded_rather_than_taken_as_typed(monkeypatch):
-    """The floor is a load statement, not a preference: the nav rollup measures
-    ~0.5 ms for a real fleet, so a 1s poll would multiply a polling admin's cost
-    tenfold without a human eye noticing the difference."""
+    """The floor is a load statement, not a preference: the nav badge answers in
+    about 9 ms and the attention card in about 15 ms with three held claims on
+    a year-old ledger (docs/OPERATIONS.md), so a 1s poll would multiply a
+    polling admin's cost tenfold without a human eye noticing the difference."""
     from athena.config import _refresh_env
 
     monkeypatch.setenv("ATHENA_LIVE_REFRESH_SECONDS", "0")

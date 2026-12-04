@@ -126,9 +126,14 @@ LEASES_MEANING = (
 
 
 def _last_run(conn: sqlite3.Connection, user_id: int) -> dict | None:
-    """The run of this account's newest run-tagged event, and when it wrote."""
+    """The run of this account's newest run-tagged event, and when it wrote.
+
+    One seek of the run-tagged rows' own index (0102). Down the account's
+    whole trail it stopped at once for a seat and never for the operator,
+    whose events carry no run (M8 of docs/plans/MEASURED_SPEC.md)."""
     row = conn.execute(
         "SELECT run_id, created_at FROM activity "
+        "INDEXED BY idx_activity_actor_run "
         "WHERE actor_id = ? AND run_id IS NOT NULL AND imported_at IS NULL "
         "ORDER BY id DESC LIMIT 1",
         (user_id,),

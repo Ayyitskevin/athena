@@ -213,14 +213,6 @@ why = """\
     'since you last looked' counts native changes; a back-dated import must \
     not read as new work arriving"""
 
-[[guarded]]
-module = "operator_since.py"
-function = "_stalled"
-pattern = 'a\.imported_at IS NULL'
-why = """\
-    newly stalled measures native work; imported history must not move an \
-    issue across the stale threshold"""
-
 # --- project_brief.py --------------------------------------------------------
 
 [[guarded]]
@@ -397,14 +389,6 @@ why = """\
     the shared last-work subquery (idle: atoms, sort:idle-desc, delegation \
     pickup) measures native work; foreign history must not hide an idle item \
     by resetting its last-work time"""
-
-[[guarded]]
-module = "work_progress.py"
-function = "_stale_in_progress"
-pattern = 'AND a\.imported_at IS NULL'
-why = """\
-    the stale lane's grouped pass measures native work; foreign history must \
-    not hide an idle item by resetting its last-work time"""
 
 [[guarded]]
 module = "work_progress.py"

@@ -901,6 +901,8 @@ def build_to_check(
     event. Read-only; the caller owns the snapshot."""
     _require_limit(limit)
     me = int(actor["id"])
+    current = _now(now)
+    closed_since = leases.clock_stamp(current - TO_CHECK_CLOSED_WINDOW)
     vis_sql, vis_params = _visibility(conn, actor)
     gate, gate_params = access.event_visibility_clause(conn, actor, alias="tc")
     answered, answered_params = answered_sql(
@@ -910,11 +912,29 @@ def build_to_check(
         answerer_sql=ANSWERS_FOR_SQL,
     )
     rows = conn.execute(
+        # The issues a row can come from, and no others (M8 of
+        # docs/plans/MEASURED_SPEC.md): the open ones that are not archived,
+        # off the open/closed idle index, and the issues of every native
+        # completion since the closed window began, off the verb and time
+        # index. A closed issue is listed only when its newest settlement is a
+        # completion inside the window, which is in the second set. This read
+        # walked every issue that was not archived, open or closed, with the
+        # correlated reads below on each. Each set names its index: with
+        # statistics the planner may otherwise walk the issues table or the
+        # trail (docs/PERFORMANCE.md, the plan tests).
+        "WITH candidate(id) AS ("
+        "SELECT oi.id FROM issues oi INDEXED BY idx_issues_closed_idle "
+        "WHERE oi.archived_at IS NULL AND oi.status_closed = 0 "
+        "UNION SELECT wc.target_id FROM activity wc "
+        "INDEXED BY idx_activity_verb_window "
+        "WHERE wc.verb = 'claim_completed' AND wc.created_at >= ? "
+        "AND wc.imported_at IS NULL AND wc.target_kind = 'issue') "
         "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
         "tc.actor_id AS completer_id, tu.name AS completer_name, "
         "tc.created_at AS completed_at, i.status_closed, "
         "COUNT(*) OVER () AS lane_total "
-        "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
+        "FROM candidate CROSS JOIN issues i ON i.id = candidate.id "
+        "LEFT JOIN projects p ON p.id = i.project_id "
         "LEFT JOIN issues tp ON tp.id = i.parent_id "
         "JOIN activity tc ON tc.id = (SELECT ts.id FROM activity ts "
         "WHERE ts.target_kind = 'issue' AND ts.target_id = i.id "
@@ -935,10 +955,11 @@ def build_to_check(
         f"{vis_sql}{f' AND ({gate})' if gate else ''} "
         "ORDER BY tc.id ASC LIMIT ?",
         [
-            leases.clock_stamp(_now(now) - TO_CHECK_CLOSED_WINDOW),
+            closed_since,
+            closed_since,
             *[me] * 6,
             *answered_params,
-            leases.clock_stamp(_now(now)),
+            leases.clock_stamp(current),
             *vis_params,
             *gate_params,
             limit,
