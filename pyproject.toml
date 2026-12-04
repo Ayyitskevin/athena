@@ -171,8 +171,9 @@ skip_empty = false
 # from 86.78, when hosted CI's combined shards measured
 # 94.90799/87.28477/93.13962 (operator specification O6, #521). The combined
 # floor alone was raised on 2026-12-04, from 92.66, when the local product gate
-# measured 94.93222/87.32671/93.16470 (measured specification M7 and M9) and
-# 94.92947/87.35200/93.16902 (M1, M4, M5), each lane on its own branch.
+# measured 94.93222/87.32671/93.16470 (measured specification M7 and M9),
+# 94.92947/87.35200/93.16902 (M1, M4, M5) and 94.93793/87.33797/93.17324
+# (M2, M3, M5), each lane on its own branch.
 [tool.athena.coverage]
 line_floor = 94.49
 branch_floor = 87.03
