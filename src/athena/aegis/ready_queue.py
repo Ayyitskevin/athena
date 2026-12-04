@@ -46,7 +46,9 @@ item, and the claim command's own interlock decides who gets it.
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime, timedelta
+import json
 import sqlite3
 
 from athena.aegis import (
@@ -54,8 +56,10 @@ from athena.aegis import (
     dependencies,
     forge,
     issues,
+    lease_commands,
     leases,
     statuses,
+    work_order,
 )
 from athena.aegis.issue_commands import AUTOMATION_ACTOR_EMAIL
 from athena.core import access, authorship, clock, db, identity, next_call
@@ -100,6 +104,12 @@ BLOCKED_MEANING = (
     "Nothing is asked of you: wait for the blocker (wait_for_events with kind "
     "issue and target), or do other work."
 )
+#: What the desk's To check rows carry of their report, success criteria and
+#: commits together, in characters of compact JSON (M6 of
+#: docs/plans/MEASURED_SPEC.md). Each row shown has an equal share, so five
+#: rows fit the MCP desk's 16,000 characters beside the other lanes, and a
+#: lone row may be as long as a whole report the claim command accepts.
+TO_CHECK_DETAIL_CHARS = 8_000
 TO_CHECK_MEANING = (
     "issues you answer for (you created or are assigned the issue or its "
     "parent, or delegated it) on which another account completed its claim, "
@@ -109,10 +119,18 @@ TO_CHECK_MEANING = (
     "missing. Either takes it off, and a comment offers it back to whoever "
     "completed it. A row marked closed was closed by its completer, which is "
     "not a check: it stays 7 days unless one of you comments that it is "
-    "checked or reopens it with what is missing. A row's ci, present when a "
-    "forge source reported CI for the issue, is what that source said of the "
-    "newest commit it reported: the checks combined, the commit, and the "
-    "source; the work context lists the checks."
+    "checked or reopens it with what is missing. Each row carries what its "
+    "check reads: report, the completion report as its completer wrote it "
+    "(results with their states, evidence, verdict, findings, unfinished, "
+    "uncertainty; not usage); issue.success_criteria, the text under the issue "
+    "body's success or acceptance criteria heading; and ci_commits, every "
+    "commit a forge source reported CI for, newest first, each with its checks "
+    "combined and counted by state, and its source. ci is the newest of them "
+    "in brief; the work context lists its checks. The rows share "
+    f"{TO_CHECK_DETAIL_CHARS:,} characters of report, criteria and commits "
+    "equally; a row over its share is cut (a cut text ends in an ellipsis, a "
+    "list keeps its first items) and says clipped, with next naming "
+    "get_issue_work_context, which reads it whole."
 )
 #: How long a completion its completer closed stays to check (D85): long
 #: enough for a weekly look, and bounded, since a closed issue its checker is
@@ -931,7 +949,8 @@ def build_to_check(
         "AND wc.imported_at IS NULL AND wc.target_kind = 'issue') "
         "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
         "tc.actor_id AS completer_id, tu.name AS completer_name, "
-        "tc.created_at AS completed_at, i.status_closed, "
+        "tc.created_at AS completed_at, tc.detail AS completion_detail, "
+        "i.status_closed, "
         "COUNT(*) OVER () AS lane_total "
         "FROM candidate CROSS JOIN issues i ON i.id = candidate.id "
         "LEFT JOIN projects p ON p.id = i.project_id "
@@ -977,14 +996,32 @@ def build_to_check(
         }
         if row["status_closed"]:
             item["closed"] = True
+        # The report the completion carried, as its completer wrote it (M6):
+        # the completion is the row's own event, which the gate above let
+        # this reader see. What the run spent is not part of a check.
+        report = lease_commands.reported_completion(
+            {
+                "verb": "claim_completed",
+                "detail": row["completion_detail"],
+                "imported_at": None,
+            }
+        )
+        if report is not None:
+            report.pop("usage", None)
+            if report:
+                item["report"] = report
         items.append(item)
-    # Whether the forge's CI agrees with the completion (operator
-    # specification O6): absent when no source reported any.
-    ci = forge.newest_ci(conn, [item["issue"]["id"] for item in items])
+    _with_criteria(conn, items)
+    # What the forge's CI said of each commit it reported (operator
+    # specification O6, M6): absent when no source reported any. ``ci`` is
+    # the newest commit in brief, as the work context's own block names it.
+    commits = forge.commits_ci(conn, [item["issue"]["id"] for item in items])
     for item in items:
-        found = ci.get(item["issue"]["id"])
+        found = commits.get(item["issue"]["id"])
         if found is not None:
-            item["ci"] = forge.summary(found)
+            newest = found["items"][0]
+            item["ci"] = {key: newest[key] for key in ("state", "commit", "said_by")}
+            item["ci_commits"] = found
     total = int(rows[0]["lane_total"]) if rows else 0
     return {
         "items": items,
@@ -993,6 +1030,127 @@ def build_to_check(
         "clipped": total > len(items),
         "meaning": TO_CHECK_MEANING,
     }
+
+
+def _with_criteria(conn: sqlite3.Connection, items: list[dict]) -> None:
+    """Each row's issue's success criteria (M6): the text under its body's
+    success or acceptance criteria heading, by the work order's own rule
+    (``work_order.sections``), on the issue ref whose text it is. Absent when
+    the body has no such part. The bodies of the rows shown, by key."""
+    if not items:
+        return
+    ids = [item["issue"]["id"] for item in items]
+    placeholders = ",".join("?" for _ in ids)
+    bodies = {
+        int(row["id"]): row["body"]
+        for row in conn.execute(
+            f"SELECT id, body FROM issues WHERE id IN ({placeholders})", ids
+        )
+    }
+    for item in items:
+        criteria = work_order.sections(bodies.get(item["issue"]["id"])).get(
+            "success_criteria"
+        )
+        if criteria:
+            item["issue"]["success_criteria"] = criteria
+
+
+#: The keys of a to-check row that its check reads, beside its issue's
+#: ``success_criteria``; together they are what its share bounds.
+_CHECK_DETAIL = ("report", "ci_commits")
+#: How a row over its share is cut: every text to the first of these lengths
+#: that fits, its lists whole; then every list to the first of these lengths
+#: that fits, its texts at the shortest.
+_TEXT_CAPS = (600, 300, 160, 80)
+_LIST_KEEPS = (10, 5, 3, 2, 1, 0)
+_CUT = "\u2026"
+
+
+def check_detail_text(row: dict) -> str:
+    """A to-check row's report, success criteria and commits, as the compact
+    JSON :data:`TO_CHECK_DETAIL_CHARS` measures."""
+    detail = {key: row[key] for key in _CHECK_DETAIL if key in row}
+    if "success_criteria" in row["issue"]:
+        detail["success_criteria"] = row["issue"]["success_criteria"]
+    return json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
+
+
+def _cut_text(text: str, cap: int, *, at_line: bool) -> str:
+    if len(text) <= cap:
+        return text
+    kept = text[:cap]
+    if at_line and "\n" in kept[cap // 2 :]:
+        kept = kept[: kept.rindex("\n")]
+    return kept.rstrip() + _CUT
+
+
+def _capped(value: object, cap: int) -> object:
+    """``value`` with every text longer than ``cap`` cut; an account's
+    ``authored_by`` is left as it is."""
+    if isinstance(value, str):
+        return _cut_text(value, cap, at_line=False)
+    if isinstance(value, list):
+        return [_capped(item, cap) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: inner if key == authorship.KEY else _capped(inner, cap)
+            for key, inner in value.items()
+        }
+    return value
+
+
+def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
+    """Write ``whole``'s detail into ``row``: texts cut to ``cap``, and lists
+    to their first ``keep`` items (None: whole). A commit list keeps its
+    newest commit, which the row's ``ci`` names."""
+    for key in _CHECK_DETAIL:
+        if key in whole:
+            row[key] = copy.deepcopy(whole[key])
+    if "success_criteria" in whole["issue"]:
+        row["issue"]["success_criteria"] = _cut_text(
+            whole["issue"]["success_criteria"], cap, at_line=True
+        )
+    if "report" in row:
+        row["report"] = _capped(row["report"], cap)
+    if keep is None:
+        return
+    report = row.get("report", {})
+    for name in ("results", "evidence", "unfinished", "uncertainty"):
+        if name in report:
+            report[name] = report[name][:keep]
+    commits = row.get("ci_commits")
+    if commits is not None and len(commits["items"]) > max(keep, 1):
+        commits["items"] = commits["items"][: max(keep, 1)]
+        commits["clipped"] = True
+
+
+def fit_to_check(lane: dict) -> None:
+    """Hold each row's report, success criteria and commits to its equal share
+    of :data:`TO_CHECK_DETAIL_CHARS` (M6), in place. A row over its share is
+    cut, least first: its texts, then its lists, keeping what was written
+    first. It then says ``clipped`` and names, as ``next``, the work context
+    that reads the issue whole. The desk calls this once its rows carry their
+    authors, so a share counts what the desk sends."""
+    items = lane["items"]
+    if not items:
+        return
+    share = TO_CHECK_DETAIL_CHARS // len(items)
+    trials = [(cap, None) for cap in _TEXT_CAPS] + [
+        (_TEXT_CAPS[-1], keep) for keep in _LIST_KEEPS
+    ]
+    for row in items:
+        if len(check_detail_text(row)) <= share:
+            continue
+        whole = copy.deepcopy(row)
+        for cap, keep in trials:
+            _cut_row(whole, row, cap, keep)
+            if len(check_detail_text(row)) <= share:
+                break
+        row["clipped"] = True
+        row["next"] = {
+            "tool": "get_issue_work_context",
+            "arguments": {"issue_id": row["issue"]["id"]},
+        }
 
 
 def _lapsed_leases(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, dict]:

@@ -339,6 +339,31 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         "the completer's display name, whose id is beside it",
     ),
     "desk:.work.to_check.items[].completed_at": (TIME, "server clock"),
+    "desk:.work.to_check.items[].ci.state": (CLOSED, "the checks combined"),
+    "desk:.work.to_check.items[].ci.commit": (
+        ID,
+        "a commit hash, checked as hex on arrival",
+    ),
+    "desk:.work.to_check.items[].ci.said_by": (
+        NAME,
+        "the event source's name, registered by an administrator",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].commit": (
+        ID,
+        "a commit hash, checked as hex on arrival",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].state": (
+        CLOSED,
+        "the commit's checks combined",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].said_by": (
+        NAME,
+        "the event source's name, registered by an administrator",
+    ),
+    "desk:.work.to_check.items[].next.tool": (
+        SERVER,
+        "the tool that reads a clipped row whole, written by the desk (M6)",
+    ),
     "desk:.work.blocked.meaning": (SERVER, "fixed lane text"),
     "desk:.work.sub_issues_done.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.meaning": (SERVER, "fixed lane text"),
@@ -687,8 +712,18 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             201,
         )
         # Terra completes its ready issue, so the ready rule holds it back from
-        # Terra (work.waiting_on_operator.not_offered).
+        # Terra (work.waiting_on_operator.not_offered), and it is on the
+        # operator's desk to check with Terra's report and success criteria
+        # long enough that the row is clipped (work.to_check, M6).
         ready = seeded["ids"]["demo_issue"]
+        etag = client.get(f"/issues/{ready}", headers=operator).headers["etag"]
+        ok(
+            client.patch(
+                f"/issues/{ready}",
+                json={"body": "## Success criteria\n" + "- a criterion\n" * 900},
+                headers={**operator, "If-Match": etag},
+            )
+        )
         etag = client.get(f"/issues/{ready}", headers=terra).headers["etag"]
         lease = ok(
             client.post(
@@ -699,7 +734,14 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         ok(
             client.post(
                 f"/issues/{ready}/complete",
-                json={"generation": lease["generation"]},
+                json={
+                    "generation": lease["generation"],
+                    "results": [
+                        {"condition": "the form works", "state": "met", "note": "ok"}
+                    ],
+                    "evidence": ["checked by hand"],
+                    "verdict": "PASS",
+                },
                 headers=terra,
             )
         )
@@ -810,6 +852,26 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
                 "WHERE issue_id = ?",
                 (waiting["id"],),
             )
+            # What a forge's CI said of two commits of the issue to check
+            # (work.to_check.items[].ci and ci_commits).
+            from athena.aegis import forge
+            from athena.core import forge_events
+
+            for sha, state in (("a" * 40, "failure"), ("b" * 40, "success")):
+                forge.record_check(
+                    conn,
+                    issue_id=ready,
+                    source_name="gh",
+                    check=forge_events.CheckResult(
+                        name="test",
+                        sha=sha,
+                        branch="DEMO-1",
+                        state=state,
+                        url=None,
+                        said_at="2026-12-01T10:00:00Z",
+                    ),
+                    reported_at="2026-12-01 10:00:00",
+                )
             conn.commit()
         finally:
             conn.close()
@@ -856,6 +918,15 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert desks["operator"]["work"]["waiting_on"]["items"]
     # The habit specification's lanes (E4.3, E5.1, E5.3) are reached too.
     assert desks["operator"]["work"]["to_check"]["items"]
+    # A to-check row's report is its completer's words, and the issue's
+    # success criteria the issue's (M6); the row is clipped, so its cut paths
+    # are reached as well.
+    (check,) = desks["operator"]["work"]["to_check"]["items"]
+    assert check["report"][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["report"]["results"][0][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["report"]["evidence"][0][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["issue"]["success_criteria"] and check["issue"][AUTHOR]
+    assert check["clipped"] is True and check["ci_commits"]["items"]
     (blocked,) = sol["work"]["blocked"]["items"]
     assert blocked["issue"][AUTHOR] == {"id": 1, "is_agent": False}
     assert blocked["blocked_by"][0][AUTHOR] == {"id": 1, "is_agent": False}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "aegis/partials/completion_report.html" import show_report %}
 
 {% block title %}Dashboard — Aegis{% endblock %}
 
@@ -84,6 +85,10 @@
                     {% if item.ci %}<span class="chip" data-tone="{{ item.ci.state | ci_tone }}" title="{{ item.ci.commit }}">CI {{ item.ci.state }}</span>{% endif %}
                 </div>
                 <span class="note-small">completed by {{ item.completed_by.name }} at {{ item.completed_at }} UTC{% if item.waited %} ({{ item.waited }} ago){% endif %}</span>
+                {% if item.ci_commits and item.ci_commits["items"]|length > 1 %}
+                <div>{% for commit in item.ci_commits["items"] %}<span class="chip" data-tone="{{ commit.state | ci_tone }}" title="{{ commit.commit }}">{{ commit.commit[:7] }} {{ commit.state }}</span>{% endfor %}{% if item.ci_commits.clipped %} <span class="note-small">the newest {{ item.ci_commits["items"]|length }} of {{ item.ci_commits.total }} commits</span>{% endif %}</div>
+                {% endif %}
+                {% if item.report %}{{ show_report(item.report) }}{% endif %}
             </li>
             {% endfor %}
         </ul>

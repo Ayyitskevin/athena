@@ -305,6 +305,10 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
         not_offered_limit=run_state.LANE_LIMIT,
     )
 
+    # Finished by another account and left open for you (E5.1), with what its
+    # check reads (M6).
+    to_check = ready_queue.build_to_check(conn, actor=actor, now=lease_now)
+
     # --- signals: what changed while I was away ------------------------------
     cursor = desk_cursors.get_cursor(conn, user_id=user_id, name=DESK_CURSOR)
     after_id = None if cursor is None else int(cursor["after_id"])
@@ -396,7 +400,7 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
                 conn, actor=actor, now=lease_now, not_offered=not_offered
             ),
             # Finished by another account and left open for you (E5.1).
-            "to_check": ready_queue.build_to_check(conn, actor=actor, now=lease_now),
+            "to_check": to_check,
             # Finished underneath, waiting on you to close (Q4.1).
             "sub_issues_done": work_progress.sub_issues_done(
                 conn, actor=actor, owner_id=user_id
@@ -452,6 +456,9 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
         "cursor": cursor,
     }
     _mark_authors(conn, desk, actor)
+    # Each to-check row's report, criteria and commits within its share of
+    # the lane (M6), counted as sent: with their authors.
+    ready_queue.fit_to_check(to_check)
     # The first moves, from this same snapshot (AD4), ahead of every lane.
     return {"schema": desk["schema"], "next": next_moves(desk, now=now), **desk}
 
@@ -648,20 +655,29 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         said = (
             "" if ci is None else f"; its CI says {ci['state']} on {ci['commit'][:12]}"
         )
+        # A row that carries its report whole is what the check reads (M6):
+        # the move is the check itself, a comment. In the measured run the
+        # operator read each finished issue with two calls before it.
+        whole = "report" in item and not item.get("clipped")
+        here = "; its report is in work.to_check" if whole else ""
         if item.get("closed"):
             # Closed by its completer, which is not a check of it (D85).
             what = (
                 f"another account completed and closed issue #{item['issue']['id']}"
-                f"{said}: check it, then comment that it is checked or reopen it "
-                "with what is missing"
+                f"{said}{here}: check it, then comment that it is checked or "
+                "reopen it with what is missing"
             )
         else:
             what = (
                 f"another account completed issue #{item['issue']['id']} and left "
-                f"it open for you{said}: check it, then close it or comment what "
-                "is missing"
+                f"it open for you{said}{here}: check it, then close it or comment "
+                "what is missing"
             )
-        add(what, "get_issue_work_context", {"issue_id": item["issue"]["id"]})
+        add(
+            what,
+            "comment_on_issue" if whole else "get_issue_work_context",
+            {"issue_id": item["issue"]["id"]},
+        )
     for item in work["sub_issues_done"]["items"]:
         add(
             f"every sub-issue of issue #{item['issue']['id']} is done; check it "
@@ -752,6 +768,22 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     )
     for item in sent_back:
         item[authorship.KEY] = deciders.get(item["decided_by"]["id"])
+    # A to-check row's report is its completer's words (M6): the report and
+    # each result and evidence item in it say so, as every desk object that
+    # holds another account's text does.
+    completers = authorship.accounts(
+        conn,
+        (item["completed_by"]["id"] for item in work["to_check"]["items"]),
+    )
+    for item in work["to_check"]["items"]:
+        report = item.get("report")
+        if report is None:
+            continue
+        author = completers.get(item["completed_by"]["id"])
+        report[authorship.KEY] = author
+        for name in ("results", "evidence"):
+            for entry in report.get(name, []):
+                entry[authorship.KEY] = author
     # An open control's payload is its requester's; nobody has settled it, so
     # its result_summary is still empty.
     authorship.stamp(conn, desk["asks"]["run_controls"]["items"], id_key="requested_by")

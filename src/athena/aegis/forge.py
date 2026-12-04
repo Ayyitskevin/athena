@@ -33,7 +33,8 @@ A CI result (a workflow run or a check suite, operator specification O6) is
 the one fact that is not history: it lands as the issue's newest result for
 that check on that commit (``forge_check_results``), because a run reports
 three times and a push starts a dozen checks. :func:`newest_ci` reads it back
-for the work context and the desk's to-check row. It is what the source says,
+for the work context, and :func:`commits_ci` for the desk's to-check row,
+every commit with what the source said of it (M6). It is what the source says,
 shown; nothing decides anything from it.
 
 Key resolution is where false positives die. ``extract_keys`` returns anything
@@ -260,6 +261,58 @@ def newest_ci(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, dict]
     for row in rows:
         by_issue.setdefault(int(row["issue_id"]), []).append(row)
     return {issue_id: _ci_block(found) for issue_id, found in by_issue.items()}
+
+
+#: How many of an issue's commits a to-check row lists, newest first (M6).
+COMMITS_LIMIT = 5
+
+
+def commits_ci(
+    conn: sqlite3.Connection, issue_ids: list[int], *, limit: int = COMMITS_LIMIT
+) -> dict[int, dict]:
+    """For each of ``issue_ids`` a forge reported CI for, every commit it
+    reported, newest first (the commit first reported last, as
+    :func:`newest_ci` orders them): its checks combined (:func:`combined`)
+    and counted by state, and the source that reported it last. At most
+    ``limit``, with the total; an issue with none is absent. Like
+    :class:`CiSummaryOut` it holds no text the forge wrote (D86): the checks'
+    names and links are the work context's. One grouped read of these issues'
+    own results, by their key. The caller has decided the issues are the
+    reader's to see."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    counts = ", ".join(f"SUM(state = '{state}') AS {state}" for state in CI_PRECEDENCE)
+    rows = conn.execute(
+        f"SELECT g.issue_id, g.sha, {', '.join(f'g.{s}' for s in CI_PRECEDENCE)}, "
+        "r.source_name FROM (SELECT issue_id, sha, MAX(id) AS newest, "
+        f"{counts} FROM forge_check_results WHERE issue_id IN ({placeholders}) "
+        "GROUP BY issue_id, sha) g JOIN forge_check_results r ON r.id = g.newest "
+        "ORDER BY g.issue_id, g.newest DESC",
+        issue_ids,
+    ).fetchall()
+    by_issue: dict[int, list[sqlite3.Row]] = {}
+    for row in rows:
+        by_issue.setdefault(int(row["issue_id"]), []).append(row)
+    found: dict[int, dict] = {}
+    for issue_id, commits in by_issue.items():
+        items = []
+        for row in commits[:limit]:
+            checks = {state: int(row[state]) for state in CI_PRECEDENCE if row[state]}
+            items.append(
+                {
+                    "commit": row["sha"],
+                    "state": combined(list(checks)),
+                    "checks": checks,
+                    "said_by": row["source_name"],
+                }
+            )
+        found[issue_id] = {
+            "items": items,
+            "total": len(commits),
+            "clipped": len(commits) > limit,
+        }
+    return found
 
 
 def _ci_block(rows: list[sqlite3.Row]) -> dict[str, Any]:
