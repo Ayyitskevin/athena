@@ -331,6 +331,12 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         ID,
         "the handoff's token",
     ),
+    # The opening carries its author (M1); the call that reads the rest of the
+    # body is the server's.
+    "desk:.work.ready.items[].opening.next.tool": (
+        SERVER,
+        "get_issue, the call that reads the rest of the body",
+    ),
     "desk:.work.ready.items[].back_to_you.by.name": (
         NAME,
         "the answering account's display name, whose id is beside it",
@@ -812,7 +818,13 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         back = ok(
             client.post(
                 "/issues",
-                json={"title": "came back", "project_id": project},
+                # A body past the ready lane's opening (M1), so Sol's ready
+                # item carries an opening that is cut and names the rest.
+                json={
+                    "title": "came back",
+                    "body": "Add the tests.\n" + "More detail. " * 40,
+                    "project_id": project,
+                },
                 headers=operator,
             ),
             201,
@@ -939,6 +951,14 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert blocked["issue"][AUTHOR] == {"id": 1, "is_agent": False}
     assert blocked["blocked_by"][0][AUTHOR] == {"id": 1, "is_agent": False}
     assert any(item.get("back_to_you") for item in sol["work"]["ready"]["items"])
+    # Each queued issue's opening names whose words it is (M1).
+    (opened,) = [
+        item["opening"]
+        for item in sol["work"]["ready"]["items"]
+        if item["opening"] is not None
+    ]
+    assert opened["clipped"] is True
+    assert opened[AUTHOR] == {"id": 1, "is_agent": False}
 
 
 def test_every_desk_classification_is_still_reached(tmp_path):

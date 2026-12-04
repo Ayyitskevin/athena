@@ -241,6 +241,13 @@ issue is blocked; when it claims nothing and the desk asks you for a review, its
 `review_request` names the request and the `claim_issue` call that takes it. See
 [DESK.md](DESK.md#the-ready-lane).
 
+Each issue in the desk's ready lane carries its `opening`, the start of its body
+(about 300 characters, cut at a line; `clipped` and `next` read the rest), and the
+session-start hook shows the same. Read them before you claim: what a queued issue
+needs from the operator, ask now (claim it, then `yield_claim` with the question),
+since the answer comes at the operator's next check-in, and work on the rest
+meanwhile.
+
 For a direct claim of an issue you chose and read, two values guard it:
 
 - **ETag (`issue_etag`)** names the version of the issue you read. Send it in the

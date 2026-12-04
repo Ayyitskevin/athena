@@ -176,7 +176,15 @@ Onboarding also prints `claude_code_settings`: two hooks for the project's
 
 At session start (and after a resume, `/clear` or compaction) the desk's gist
 goes into the session's context: who the token is, what it holds, and the
-desk's first three moves. When the agent is about to end its turn while it
+desk's first three moves. Then each issue queued for the seat (the desk's ready
+lane, in claim order) with the opening of its body, each line indented under
+its issue and marked as its author's words, a cut one with the `get_issue` call
+that reads the rest, and one sentence: what the queued issues need from the
+operator, ask now (claim the issue, then `yield_claim` with the question),
+since answers come at the operator's next check-in; then work on the rest
+([DESK.md](DESK.md#the-ready-lane)). The text stays under 4,000 characters:
+when the queue does not fit, its last openings give way first, each named and
+left to `my_desk`. When the agent is about to end its turn while it
 holds a claim, or the operator's run control is open, the stop hook tells it,
 once, the call that settles each (`complete_claim` or `yield_claim`;
 `acknowledge_run_control`, then `complete_run_control` or

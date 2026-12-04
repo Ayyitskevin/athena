@@ -71,6 +71,12 @@ SCHEMA = "athena.ready_queue.v1"
 READY_LIMIT = 20
 MAX_READY_LIMIT = 50
 
+#: How much of an issue's body each ready item opens with (M1, D89): about
+#: this many characters, cut at a line. Operators write "ask me before you
+#: build" in an issue's opening lines; a seat that saw titles alone learned an
+#: issue wanted the operator only when it reached the issue, a round later.
+OPENING_CHARS = 300
+
 #: What the ready lane means, and what the lane of work it holds back means.
 #: The answer glossary (aegis/answer_glossary.py) serves both once; a lean desk
 #: omits them.
@@ -81,6 +87,10 @@ READY_MEANING = (
     "you are the assignee, a delegated contributor or an admin, and not "
     "awaiting an answer (the desk's not_offered says why). `total` counts "
     "the same rule before `limit` and is what claim_next_ready can serve. "
+    "Each item's `opening` is the start of the issue's body, about 300 "
+    "characters cut at a line, in its author's words: `clipped` says there "
+    "is more and `next` reads the rest. What an issue needs from the operator, "
+    "ask before you build: claim it, then yield_claim with the question. "
     "A read, not a reservation: the claim command decides between two "
     "claimants."
 )
@@ -603,6 +613,7 @@ def _ready_lane(
     lapsed = _lapsed_leases(conn, ids)
     handoffs = claim_handoffs.open_handoffs_for_issues(conn, ids)
     back = _back_to_completer(conn, ids, actor=actor)
+    openings = _openings(conn, ids, actor=actor)
     items = []
     for row in rows:
         issue_id = int(row["id"])
@@ -620,6 +631,9 @@ def _ready_lane(
                     "priority": row["priority"],
                     "created_at": row["created_at"],
                 },
+                # What the issue asks, before it is claimed (M1, D89): null
+                # when the body is empty.
+                "opening": openings.get(issue_id),
                 "why": {
                     "delegated_to_you": bool(row["delegated_to_me"]),
                     "assigned_to_you": row["assignee_id"] == me,
@@ -646,6 +660,88 @@ def _ready_lane(
             conn, holder_id=me, now=current
         ),
         "meaning": READY_MEANING,
+    }
+
+
+def _openings(
+    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict
+) -> dict[int, dict]:
+    """Each issue's :func:`opening`, by id; an issue whose body is empty (or
+    blank) has none. One read of at most ``OPENING_CHARS`` + 1 characters per
+    issue past its leading blank space, by key, and one for the authors.
+
+    The issues are the lane's own rows, which the ready rule already limited
+    to what the actor may see, so this shows no body the actor could not read
+    with get_issue. The author is the account that wrote the issue's current
+    text, as the actor may see it (``authorship.issue_text_authors``)."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        "SELECT id, total, lead, substr(body, lead + 1, ?) AS head FROM ("
+        "SELECT id, body, length(body) AS total, "
+        "length(body) - length(ltrim(body, char(32, 9, 10, 13))) AS lead "
+        f"FROM issues WHERE id IN ({placeholders}))",
+        [OPENING_CHARS + 1, *issue_ids],
+    ).fetchall()
+    found = {
+        int(row["id"]): row
+        for row in rows
+        if row["head"] and row["total"] > row["lead"]
+    }
+    authors = authorship.issue_text_authors(conn, list(found), actor=actor)
+    return {
+        issue_id: opening(
+            row["head"],
+            issue_id=issue_id,
+            start=int(row["lead"]),
+            rest=int(row["total"]) - int(row["lead"]),
+            author=authors.get(issue_id),
+        )
+        for issue_id, row in found.items()
+    }
+
+
+def opening(
+    head: str, *, issue_id: int, start: int, rest: int, author: dict | None
+) -> dict:
+    """The opening of an issue's body (M1): ``text``, ``clipped``, the call
+    that reads the rest (``next``, null when nothing is cut) and the text's
+    ``authored_by``.
+
+    ``head`` is the body from ``start`` (past its leading blank space) on, at
+    least ``OPENING_CHARS`` + 1 characters of it when there are that many;
+    ``rest`` is how many characters the body has from ``start``. A body that
+    fits is whole. A longer one is cut after its last line within
+    ``OPENING_CHARS`` characters, so no line is shown in part; when that line
+    ends in the window's first half (a heading over one long paragraph), it is
+    cut at the last space instead, and failing that at the limit itself.
+    ``next`` is ``get_issue`` with ``body_offset`` at the first character not
+    shown, so it reads exactly the rest."""
+    if rest <= OPENING_CHARS:
+        return {
+            "text": head.rstrip(),
+            "clipped": False,
+            "next": None,
+            authorship.KEY: author,
+        }
+    window = head[: OPENING_CHARS + 1]
+    half = OPENING_CHARS // 2
+    cut = window.rfind("\n")
+    if cut < half:
+        cut = window.rfind(" ")
+    if cut < half:
+        shown, resume = OPENING_CHARS, OPENING_CHARS
+    else:
+        shown, resume = cut, cut + 1
+    return {
+        "text": head[:shown].rstrip(),
+        "clipped": True,
+        "next": {
+            "tool": "get_issue",
+            "arguments": {"issue_id": issue_id, "body_offset": start + resume},
+        },
+        authorship.KEY: author,
     }
 
 

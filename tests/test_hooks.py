@@ -105,7 +105,7 @@ def test_the_gist_is_bounded_whatever_the_desk_holds():
             "leases": {
                 "items": [
                     {"issue_id": n, "expires_at": "2026-12-01T10:00:00Z"}
-                    for n in range(1, 60)
+                    for n in range(1, 150)
                 ]
             }
         },
