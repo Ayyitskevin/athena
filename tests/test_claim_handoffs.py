@@ -463,14 +463,16 @@ def test_generation_fences_every_delayed_holder_mutation(tmp_path):
     )
     replacement = _claim(conn, 2, issue["id"])
     assert replacement["generation"] != first["generation"]
-    # The holder's own handoff: its claim resumed it, under the new generation
-    # (D91), so no delayed mutation below may touch it either.
-    assert replacement["open_claim_handoff"] is None
-    assert replacement["resumed_handoff"]["handoff_token"] == handoff["handoff_token"]
+    # The holder's own handoff, unanswered: its claim leaves it open (D91),
+    # and no delayed mutation below may touch it.
+    assert replacement["resumed"] is False and replacement["waiting"]
+    assert (
+        replacement["open_claim_handoff"]["handoff_token"] == handoff["handoff_token"]
+    )
     handoff_before = claim_handoffs.get_handoff(
         conn, issue_id=issue["id"], handoff_token=handoff["handoff_token"]
     )
-    assert handoff_before["resumed"]["lease_generation"] == replacement["generation"]
+    assert handoff_before["state"] == "awaiting_resume"
 
     lease_before = leases.get_lease(conn, issue["id"])
     contributors_before = conn.execute(
@@ -532,6 +534,14 @@ def test_generation_fences_every_delayed_holder_mutation(tmp_path):
             == handoff_before
         )
 
+    resumed = lease_commands.resume_claim_handoff(
+        conn,
+        actor=_actor(conn, 2),
+        issue_id=issue["id"],
+        handoff_token=handoff["handoff_token"],
+        generation=replacement["generation"],
+    )
+    assert resumed["state"] == "resumed"
     assert claim_handoffs.get_open_handoff(conn, issue["id"]) is None
     with pytest.raises(issue_commands.IssueCommandError, match="already resumed"):
         lease_commands.resume_claim_handoff(

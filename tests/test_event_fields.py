@@ -204,12 +204,15 @@ def test_a_handoff_resume_carries_the_handoff_and_the_new_generation(desk):
     issue_id = desk.delegated_issue()
     first = desk.claim(issue_id)
     handoff = desk.yield_claim(issue_id, first["generation"])
-    start = desk.latest()
-    # The seat's own handoff: its claim resumes it (D91), recording the event
-    # an explicit resume records.
     second = desk.claim(issue_id)
     assert second["generation"] != first["generation"]
-    assert second["resumed"] is True
+    start = desk.latest()
+    resumed = desk.client.post(
+        f"/issues/{issue_id}/claim-handoffs/{handoff['handoff_token']}/resume",
+        json={"generation": second["generation"]},
+        headers=desk.as_seat(),
+    )
+    assert resumed.status_code in (200, 201), resumed.text
     event = desk.only("claim_handoff_resumed", start)
     assert _facts(event) == {
         "generation": second["generation"],
@@ -364,14 +367,8 @@ def test_the_handoff_token_goes_exactly_where_the_handoff_itself_goes(tmp_path):
         start = desk.latest()
         handoff = desk.yield_claim(issue_id, lease["generation"])
         token = handoff["handoff_token"]
-        # The operator takes it over and holds the open handoff, which the
-        # lease read shows (the seat's own claim would resume it, D91).
-        read = client.get(f"/issues/{issue_id}", headers=ADMIN)
-        taken = client.post(
-            f"/issues/{issue_id}/claim",
-            headers={**ADMIN, "If-Match": read.headers["ETag"]},
-        )
-        assert taken.status_code == 201, taken.text
+        # The next claim holds the open handoff, which the lease read shows.
+        desk.claim(issue_id)
         for headers in (desk.as_seat(), ADMIN):
             event = desk.only("claim_yielded", start, headers=headers)
             assert event["handoff_token"] == token

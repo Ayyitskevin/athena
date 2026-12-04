@@ -471,10 +471,12 @@ def test_a_question_asked_again_unanswered_keeps_its_first_time(clock, tmp_path)
         asked_at = first["asked_at"]
 
         clock.advance(minutes=12)
-        # The asker picks its own question up again, which resumes it (D91),
-        # and yields it again.
+        # The asker picks its own question up again before any answer: the
+        # claim leaves it open on the operator's list (D91), and the yield
+        # that asks again replaces it.
         generation = _claim(client, sol, issue_id)
-        assert _questions(db_file) == []
+        (still,) = _questions(db_file)
+        assert still["handoff_token"] == first["handoff_token"]
         again = client.post(
             f"/issues/{issue_id}/yield",
             json={
@@ -501,7 +503,7 @@ def test_a_question_asked_again_unanswered_keeps_its_first_time(clock, tmp_path)
         )
         assert answer.status_code == 201, answer.text
         generation = _claim(client, sol, issue_id)
-        assert _questions(db_file) == []  # its claim resumed it
+        assert _questions(db_file) == []  # answered: its claim resumed it
         clock.advance(minutes=3)
         later = client.post(
             f"/issues/{issue_id}/yield",

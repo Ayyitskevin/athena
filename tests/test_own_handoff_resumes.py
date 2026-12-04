@@ -4,18 +4,26 @@ WHY: in the measured runs a question cost a seat a yield, a claim and a resume,
 and 6 of the 18 refusals the seats met were that order: `claim_required` for a
 resume made before the claim, and "resume the open claim handoff before
 completing" for a completion made before the resume. Claiming again is the
-asker's act of coming back to its question (D91), so a claim that acquires an
-issue whose open handoff the claimant itself wrote resumes it in the same
-transaction: the answer carries the handoff, the replies posted since the yield
-and ``resumed: true``, and the trail records the ``claim_handoff_resumed`` event
-an explicit resume records, by the same account, right after its claim.
+asker's act of coming back to its answer (D91), so a claim that acquires an
+issue whose open handoff the claimant itself wrote, once that handoff has been
+answered, resumes it in the same transaction: the answer carries the handoff,
+the replies posted since the yield and ``resumed: true``, and the trail records
+the ``claim_handoff_resumed`` event an explicit resume records, by the same
+account, right after its claim. "Answered" is the ready rule's: an act on the
+issue by another account since the yield.
+
+Unanswered, the question must stay with the operator: M1 gets questions to the
+operator early, and a fresh session that claims the issue only to look would
+otherwise withdraw one nobody has answered. So the claim acquires, the handoff
+stays open on the operator's list, and the answer says ``resumed: false`` with
+``waiting``: the question has no answer yet, yield again or finish without it.
+Finishing (``complete_claim``) and asking again (``yield_claim``) are the
+author's explicit acts, and resume it first, answered or not.
 
 The rule is the claim command's, so REST, MCP, pickup and the browser agree.
 Another account's handoff is someone else's state: it is offered as before and
-resumed explicitly, and a completion under it is still refused. A completion
-under an unresumed handoff its own holder wrote (a possession taken before this
-rule) resumes it first instead of refusing. A renewal takes nothing new and
-resumes nothing.
+resumed explicitly, and a completion under it is still refused. A renewal takes
+nothing new and resumes nothing.
 """
 
 from __future__ import annotations
@@ -28,7 +36,13 @@ from mcp.server.fastmcp.exceptions import ToolError
 import pytest
 from support import ADMIN, bootstrap, bearer, events, make_app, onboard_agent
 
-from athena.aegis import claim_handoffs, issue_commands, lease_commands, leases
+from athena.aegis import (
+    claim_handoffs,
+    issue_commands,
+    lease_commands,
+    leases,
+    run_state,
+)
 from athena.core import db, users
 from athena.mcp import server as mcp_server
 from athena.mcp.client import AthenaClient
@@ -169,19 +183,46 @@ def test_the_askers_pickup_resumes_its_question_with_the_answer(board):
         conn.close()
 
 
-def test_a_direct_claim_by_the_author_resumes_and_a_renewal_resumes_nothing(board):
+def _open_questions(db_file) -> dict[int, dict]:
+    """The operator's open questions, by issue (the attention and asks rows
+    read them from here)."""
+    conn = db.connect(db_file)
+    try:
+        rows = run_state.open_questions(conn, actor=None)["items"]
+    finally:
+        conn.close()
+    return {row["issue"]["id"]: row for row in rows}
+
+
+def test_an_unanswered_question_stays_open_when_its_asker_claims(board):
+    """A session that claims its own question's issue before anyone answers
+    (to look, or because it lost its context) withdraws nothing: the claim
+    acquires, the question stays on the operator's lists, and the answer says
+    it waits and what to do."""
     client, sol = board["client"], board["sol"]
-    issue_id = board["issue"]("Blocked on a fixture")
+    sol_id = sol["user"]["id"]
+    issue_id = board["issue"]("Asked and not yet answered")
     taken = board["claim"](sol, issue_id)
-    assert taken["resumed"] is False and taken["resumed_handoff"] is None
-    asked = board["yield"](sol, issue_id, taken["generation"], "blocked")
+    assert taken["resumed"] is False and taken["waiting"] is None
+    asked = board["yield"](sol, issue_id, taken["generation"], "needs_input")
+    first_asked = _open_questions(board["db"])[issue_id]["asked_at"]
 
     again = board["claim"](sol, issue_id)
-    assert again["resumed"] is True and again["open_claim_handoff"] is None
-    assert again["resumed_handoff"]["handoff_token"] == asked["handoff_token"]
-    # No reply yet: the resumed handoff says so by carrying none.
-    assert "replies" not in again["resumed_handoff"]
+    assert again["resumed"] is False and again["resumed_handoff"] is None
+    assert again["waiting"] == lease_commands.UNANSWERED_WAITING
+    assert again["open_claim_handoff"]["handoff_token"] == asked["handoff_token"]
+    assert again["open_claim_handoff"]["state"] == "awaiting_resume"
+    # Still the operator's: on the open questions, and on its desk's asks.
+    assert (
+        _open_questions(board["db"])[issue_id]["handoff_token"]
+        == (asked["handoff_token"])
+    )
+    desk = ok(client.get("/desk", headers=ADMIN))
+    asks = [row["issue"]["id"] for row in desk["asks"]["questions"]["items"]]
+    assert issue_id in asks
+    assert ("claim_handoff_resumed", sol_id) not in _trail(board["db"], issue_id)
 
+    # A renewal resumes nothing, and says nothing new.
     renewed = ok(
         client.post(
             f"/issues/{issue_id}/claim",
@@ -190,7 +231,48 @@ def test_a_direct_claim_by_the_author_resumes_and_a_renewal_resumes_nothing(boar
         ),
         201,
     )
-    assert renewed["resumed"] is False and renewed["resumed_handoff"] is None
+    assert renewed["resumed"] is False and renewed["waiting"] is None
+
+    # Yielding again asks again: the open handoff is resumed first and the
+    # new one replaces it, still asked since the first time.
+    replaced = board["yield"](sol, issue_id, again["generation"], "needs_input")
+    question = _open_questions(board["db"])[issue_id]
+    assert question["handoff_token"] == replaced["handoff_token"]
+    assert question["asked_at"] == first_asked
+    assert _trail(board["db"], issue_id)[-2:] == [
+        ("claim_handoff_resumed", sol_id),
+        ("claim_yielded", sol_id),
+    ]
+
+
+def test_an_answered_handoff_resumes_with_a_direct_claim(board):
+    sol = board["sol"]
+    issue_id = board["issue"]("Blocked on a fixture")
+    taken = board["claim"](sol, issue_id)
+    asked = board["yield"](sol, issue_id, taken["generation"], "blocked")
+    board["answer"](issue_id)
+
+    again = board["claim"](sol, issue_id)
+    assert again["resumed"] is True and again["waiting"] is None
+    assert again["open_claim_handoff"] is None
+    assert again["resumed_handoff"]["handoff_token"] == asked["handoff_token"]
+    assert again["resumed_handoff"]["replies"][0]["excerpt"] == ANSWER
+    assert issue_id not in _open_questions(board["db"])
+
+
+def test_a_pickup_of_your_own_unanswered_handoff_says_it_waits(board):
+    """A capacity or blocked yield is ready again at once, so its asker's
+    pickup can take it back before anyone answered: it stays open."""
+    client, sol = board["client"], board["sol"]
+    issue_id = board["issue"]("Handed back for capacity")
+    taken = board["claim"](sol, issue_id)
+    asked = board["yield"](sol, issue_id, taken["generation"], "capacity")
+    picked = ok(client.post("/issues/claim-next", json={}, headers=bearer(sol)))
+    assert picked["issue"]["id"] == issue_id
+    assert picked["resumed"] is False and picked["resumed_handoff"] is None
+    assert picked["waiting"] == lease_commands.UNANSWERED_WAITING
+    assert picked["open_handoff"]["handoff_token"] == asked["handoff_token"]
+    assert picked["lease"]["open_claim_handoff"]["state"] == "awaiting_resume"
 
 
 def test_another_accounts_handoff_is_offered_and_resumed_explicitly(board):
@@ -241,8 +323,8 @@ def test_the_ready_lane_offers_your_own_handoff_with_the_claim_as_its_next(board
         "tool": "claim_next_ready",
         "arguments": {},
         "hint": (
-            "yours: the claim that takes this issue resumes it, with these "
-            "replies; no resume_claim_handoff follows"
+            "yours: the claim that takes this issue resumes it once it is "
+            "answered; unanswered, it stays open for the operator"
         ),
     }
     assert offered(terra)["next"]["tool"] == "resume_claim_handoff"
@@ -349,6 +431,7 @@ def test_the_claim_and_the_resume_it_makes_commit_or_roll_back_together(
     issue_id = board["issue"]("A resume that cannot be stored")
     taken = board["claim"](sol, issue_id)
     asked = board["yield"](sol, issue_id, taken["generation"], "blocked")
+    board["answer"](issue_id)
     conn = db.connect(board["db"])
     try:
         before = _trail(board["db"], issue_id)
@@ -400,11 +483,12 @@ def test_over_mcp_the_resume_tool_is_for_another_accounts_handoff(board):
     done = call(terras, "complete_claim", issue_id=issue_id)
     assert done["released"] is True
 
-    # Sol takes its next yield back by claiming: nothing is left to resume, and
-    # the tool says where its own handoff went.
+    # Sol takes its next yield back by claiming once it is answered: nothing
+    # is left to resume, and the tool says where its own handoff went.
     sols = seat(sol)
     again = board["claim"](sol, issue_id)
     board["yield"](sol, issue_id, again["generation"], "blocked")
+    board["answer"](issue_id)
     mine = call(sols, "claim_next_ready")
     assert mine["resumed"] is True
     with pytest.raises(ToolError, match="a claim resumes your own"):

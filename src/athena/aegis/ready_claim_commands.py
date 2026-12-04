@@ -85,8 +85,9 @@ def claim_next_ready(
 
     The root tag is selected here, not an endorsement of a caller-reviewed
     revision. Workers still fetch full context and explicitly resume another
-    account's handoff; the claim resumes the caller's own (D91), and then the
-    answer carries it as ``resumed_handoff`` with ``open_handoff`` null.
+    account's handoff; the claim resumes the caller's own once it is answered
+    (D91), and then the answer carries it as ``resumed_handoff`` with
+    ``open_handoff`` null. Unanswered, it stays open and ``waiting`` says so.
     Returned observations can be historical when replayed by idempotency.
 
     ``paths`` are declared on the claim this makes, through the claim command's
@@ -202,6 +203,7 @@ def claim_next_ready(
             # offered is the one this claim resumed when the caller wrote it.
             resumed = lease.pop("resumed")
             resumed_handoff = lease.pop("resumed_handoff")
+            waiting = lease.pop("waiting")
             return {
                 **result,
                 "claimed": True,
@@ -215,6 +217,7 @@ def claim_next_ready(
                 "open_handoff": None if resumed else item["open_handoff"],
                 "resumed": resumed,
                 "resumed_handoff": resumed_handoff,
+                "waiting": waiting,
             }
         return {
             **result,

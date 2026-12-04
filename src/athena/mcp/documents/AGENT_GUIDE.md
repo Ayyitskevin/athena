@@ -543,14 +543,18 @@ question on issue #N has an answer"), and `work.waiting_on_operator` marks the
 question `answered`. The ready lane's `open_handoff`, and the answer of
 `claim_next_ready`, carry the `blocking_question` and the `replies` posted since.
 
-Your own handoff comes back with your claim. When you claim an issue whose open
-handoff you wrote, the claim resumes it in the same call: the answer carries
-`resumed: true` and the handoff as `resumed_handoff`, with the `replies` posted
-since, and `open_claim_handoff` (a pickup's `open_handoff`) is null. Claiming again
-is how you come back to your question; no `resume_claim_handoff` follows it, and
-completing needs none (D91 of [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)).
-A claim before anyone answered resumes it all the same: the question leaves the
-operator's list, so yield again to keep asking.
+Your own handoff comes back with your claim once it is answered. When you claim an
+issue whose open handoff you wrote, and another account has acted on the issue since
+(a comment, a status or assignment change, or a claim), the claim resumes it in the
+same call: the answer carries `resumed: true` and the handoff as `resumed_handoff`,
+with the `replies` posted since, and `open_claim_handoff` (a pickup's
+`open_handoff`) is null. No `resume_claim_handoff` follows it (D91 of
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). A claim before anyone answered
+leaves the question open on the operator's list: the answer says `resumed: false`
+and `waiting` says the question has no answer yet. Then yield again
+(`yield_claim`, which asks again and replaces your open handoff) to put the issue
+down until the answer, or finish without it: `complete_claim` resumes your own
+handoff first.
 
 Another account's handoff stays open for you to read: the next claimant sees it in
 the claim response, under `open_claim_handoff`. They read it, then resume it

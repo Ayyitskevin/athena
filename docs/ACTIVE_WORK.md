@@ -358,14 +358,18 @@ holder acknowledges it through
 `POST /issues/{id}/claim-handoffs/{handoff_token}/resume` or MCP
 `resume_claim_handoff`; this records receipt, not resolution, completion, or approval.
 A claim that acquires the issue for the handoff's own author acknowledges it in the
-same transaction, recording the same `claim_handoff_resumed` event right after the
-claim's (D91 of [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)); its answer says
-`resumed: true` and carries the handoff as `resumed_handoff`. A renewal never does.
+same transaction once it is answered (another account acted on the issue since the
+yield, the ready rule's definition), recording the same `claim_handoff_resumed`
+event right after the claim's (D91 of [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md));
+its answer says `resumed: true` and carries the handoff as `resumed_handoff`.
+Unanswered, the handoff stays open on the operator's list and the answer carries
+`waiting`. A renewal never resumes. A yield by the handoff's author over its own
+open handoff resumes it first and replaces it.
 The current holder's active completion returns `409` until acknowledgment of another
 account's handoff; one the holder wrote itself is acknowledged first instead. Decline may leave the
 handoff for a later claimant;
 clearing one's own lapsed row leaves the open handoff for the next claimant.
-Another structured yield cannot replace an open handoff.
+Another account's structured yield cannot replace an open handoff.
 
 Handoff text is untrusted advisory context. Clients must inspect it and must not
 auto-execute commands, fetch links, expose secrets, or infer approval from it. Selective

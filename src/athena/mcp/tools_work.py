@@ -311,10 +311,10 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         reviewed (`_etag` from get_issue; `issue_etag` from
         get_issue_work_context or my_desk work.ready: the same value),
         else 428; it answers with work, its brief work context, and resumes
-        your own open handoff. To renew one you hold, pass your generation
-        (the 428 names it); if_match only with paths or coordination_root.
-        Renewals without progress (3 by default) raise the claim to whoever
-        answers for it; a progress comment resets the count.
+        your own open handoff once it is answered. To renew one you hold,
+        pass your generation (the 428 names it); if_match only with paths or
+        coordination_root. Renewals without progress (3 by default) raise the
+        claim to whoever answers for it; a progress comment resets the count.
 
         paths (relative POSIX files) are fenced against other active leases as
         my_desk's office.fence says; an overlap refuses 409 fence_overlap. With
@@ -356,8 +356,8 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         fenced as claim_issue's.
 
         Returns claimed=true with the lease, work (its brief work context)
-        and any open_handoff (then resume_claim_handoff; yours is resumed as
-        resumed_handoff), or
+        and any open_handoff (then resume_claim_handoff; yours, once
+        answered, is resumed as resumed_handoff), or
         claimed=false with reason already_holding (you hold a lease),
         nothing_ready, candidates_conflicted, fence_overlap or
         fence_unresolved. Either carries review_request, a review asked of you
@@ -448,8 +448,9 @@ def register_work_tools(tool, mutation_tool, client) -> None:
             if handoff_token is None:
                 raise ValueError(
                     "this issue has no open handoff to resume under a lease: "
-                    "a claim resumes your own (its resumed_handoff); to resume "
-                    "another account's, claim it first, or pass handoff_token"
+                    "a claim resumes your own once it is answered (its "
+                    "resumed_handoff); to resume another account's, claim it "
+                    "first, or pass handoff_token"
                 )
         return client.resume_claim_handoff(
             issue_id,

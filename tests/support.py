@@ -294,13 +294,20 @@ def lease_facts(lease: Mapping[str, Any]) -> dict[str, Any]:
 
     `expires_in_seconds` falls every second (A13), so two reads of one
     unchanged lease differ in it whenever they straddle a second; `issue_etag`
-    (A12), `resumed` and `resumed_handoff` (D91) are beside the lease on a
-    claim answer only. What a test means by "the same lease" is everything
+    (A12), `resumed`, `resumed_handoff` and `waiting` (D91) are beside the
+    lease on a claim answer only. What a test means by "the same lease" is everything
     else: compare two lease answers through this, never with `==` directly."""
     return {
         key: value
         for key, value in lease.items()
-        if key not in ("expires_in_seconds", "issue_etag", "resumed", "resumed_handoff")
+        if key
+        not in (
+            "expires_in_seconds",
+            "issue_etag",
+            "resumed",
+            "resumed_handoff",
+            "waiting",
+        )
     }
 
 

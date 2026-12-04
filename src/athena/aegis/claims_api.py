@@ -158,14 +158,17 @@ class ClaimOut(LeaseOut):
     read does not carry it.
 
     ``resumed`` says the claim resumed the open handoff the claimant itself
-    wrote (D91 of docs/plans/MEASURED_SPEC.md): claiming again is the asker's
-    act of coming back to its question. ``resumed_handoff`` is that handoff,
-    resumed, with the replies posted since the yield; ``open_claim_handoff``
-    is then null. A renewal resumes nothing."""
+    wrote, once it was answered (D91 of docs/plans/MEASURED_SPEC.md): claiming
+    again is the asker's act of coming back to its answer. ``resumed_handoff``
+    is that handoff, resumed, with the replies posted since the yield;
+    ``open_claim_handoff`` is then null. Unanswered, the handoff stays open on
+    the operator's list and ``waiting`` says so, with the moves. A renewal
+    resumes nothing."""
 
     issue_etag: str
     resumed: bool = False
     resumed_handoff: ClaimHandoffOut | None = None
+    waiting: str | None = None
 
 
 class RenewOut(ClaimOut):
@@ -302,11 +305,13 @@ class ReadyClaimAcquired(ReadyClaimBase):
     issue_etag: str
     work_context_etag: str
     previous_lease: ReadyClaimPreviousLease | None
-    # Another account's open handoff, offered to resume; null when the claim
-    # resumed the caller's own (D91), which is then resumed_handoff.
+    # The issue's open handoff, offered to resume; null when the claim
+    # resumed the caller's own, once answered (D91), which is then
+    # resumed_handoff. Its own unanswered one stays open: waiting says so.
     open_handoff: ReadyClaimHandoff | None
     resumed: bool
     resumed_handoff: ClaimHandoffOut | None
+    waiting: str | None
 
 
 class ReadyClaimReviewCall(BaseModel):

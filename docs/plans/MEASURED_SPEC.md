@@ -193,9 +193,12 @@ change.
 
 ### M3. Your own question resumes with your claim
 
-When the caller claims an issue whose open claim handoff it wrote, the claim
-resumes the handoff in the same call (D91): the answer carries the handoff,
-the reply to its question and `resumed: true`. A handoff written by another
+When the caller claims an issue whose open claim handoff it wrote, and the
+handoff has been answered, the claim resumes the handoff in the same call
+(D91): the answer carries the handoff, the reply to its question and
+`resumed: true`. Unanswered, the claim still acquires, the handoff stays open
+on the operator's list, and the answer says `resumed: false` with what the
+question waits on. A handoff written by another
 account is offered as today and resumed explicitly. `complete_claim` under an
 unresumed handoff the caller wrote resumes it first instead of refusing.
 
@@ -307,9 +310,15 @@ turns, 46 → at most 30.
 - **D90. The claim's work context is fetched by `athena-mcp`,** not added to
   the REST claim answer. Agents reach Athena through MCP; REST clients keep
   today's contract.
-- **D91. A claim by the handoff's own author resumes it.** Claiming again is
-  the author's act of coming back to its question. Another account's handoff
-  is someone else's state, so it still needs reading and an explicit resume.
+- **D91. A claim by the handoff's author resumes it once it is answered.**
+  Claiming again is the author's act of coming back to its answer, by the
+  ready rule's definition of an answer (an act on the issue by another
+  account since the yield). A claim before any answer leaves the question
+  open on the operator's list: a session that claims the issue only to look
+  must not withdraw it. Finishing (`complete_claim`) or asking again
+  (`yield_claim`) is the author's explicit act, and resumes it answered or
+  not. Another account's handoff is someone else's state, so it still needs
+  reading and an explicit resume.
 - **D92. Read-once memory lives in the `athena-mcp` process,** never on the
   server. A session that lost the page (compaction, a restart) gets it back
   with the call the stub names; `repeat=true` is an argument, not a tool.

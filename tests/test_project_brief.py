@@ -631,14 +631,19 @@ def test_resumed_handoff_and_archived_report_are_excluded(board):
     issue = _issue(conn, project["id"])
     handoff = _handoff(conn, issue)
     actor = _actor(conn)
-    # The handoff's own author claims it again, which resumes it (D91).
     lease = lease_commands.claim_issue(
         conn,
         actor=actor,
         issue_id=issue["id"],
         if_match=[issue_etags.current_etag(conn, issue)],
     )
-    assert lease["resumed_handoff"]["handoff_token"] == handoff["handoff_token"]
+    lease_commands.resume_claim_handoff(
+        conn,
+        actor=actor,
+        issue_id=issue["id"],
+        handoff_token=handoff["handoff_token"],
+        generation=lease["generation"],
+    )
     _report(conn, issue, {"verdict": "PASS"})
     assert _brief(conn, project, member)["open_handoffs"]["visible_total"] == 0
     conn.execute(

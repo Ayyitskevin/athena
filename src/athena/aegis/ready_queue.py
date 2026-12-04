@@ -760,8 +760,8 @@ def _offered_handoff(handoff: dict, issue_id: int, reader: int) -> dict:
     and not only a token to go and resume. The question and each reply are
     another account's words: ``authored_by`` names whose.
 
-    The reader's own handoff is resumed by the claim that takes it (D91), so
-    its ``next`` is that claim, never a resume the claim leaves nothing for."""
+    The reader's own handoff is resumed by the claim that takes it once it
+    is answered (D91), so its ``next`` is that claim."""
     author = handoff[authorship.KEY]
     offered = {
         "handoff_token": handoff["handoff_token"],
@@ -772,8 +772,8 @@ def _offered_handoff(handoff: dict, issue_id: int, reader: int) -> dict:
         authorship.KEY: author,
         "next": next_call.call(
             "claim_next_ready",
-            "yours: the claim that takes this issue resumes it, with these "
-            "replies; no resume_claim_handoff follows",
+            "yours: the claim that takes this issue resumes it once it is "
+            "answered; unanswered, it stays open for the operator",
         )
         if author is not None and author["id"] == reader
         else next_call.call(

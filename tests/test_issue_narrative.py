@@ -148,9 +148,14 @@ def test_full_lifecycle_orders_newest_first_and_cites_every_source(tmp_path):
         issue_id=issue["id"],
         **_handoff_payload(lease["generation"]),
     )
-    # The handoff's own author claims it again, which resumes it (D91).
     lease = _claim(conn, 2, issue["id"], run_id=RUN_ID)
-    assert lease["resumed_handoff"]["handoff_token"] == handoff["handoff_token"]
+    lease_commands.resume_claim_handoff(
+        conn,
+        actor=_actor(conn, 2),
+        issue_id=issue["id"],
+        handoff_token=handoff["handoff_token"],
+        generation=lease["generation"],
+    )
     lease_commands.complete_claim(
         conn,
         actor=_actor(conn, 2),
