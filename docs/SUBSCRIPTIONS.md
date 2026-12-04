@@ -110,7 +110,10 @@ specification M9). `GET /notifications` is unchanged. The desk's grouped
 preview (`GET /desk?group=issue`, the MCP desk's default) is the same groups
 with each newest row compact: `verb`, `by`, `at`, and `detail` with its
 `authored_by` when the event has a detail (a comment's event does not: its
-words stay on the issue) (M5), since the group already names the target.
+words stay on the issue) (M5), since the group already names the target. A
+detail over 200 characters is cut at a word, and a completion's is one line
+(its verdict, and that the report is on the issue), each with `clipped: true`
+and the `wait_for_events` call that reads the event whole.
 
 ## Visibility
 

@@ -17,13 +17,21 @@ both: each scan counts the rows it read.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
-from athena.aegis import notification_state
+from athena.aegis import issue_activity, lease_commands, notification_state
 from athena.core import authorship, notification_commands, notifications
 
 #: How many rows one grouped read scans: the row inbox's own largest page.
 SCAN_ROWS = 200
+
+#: How much of an event's detail the desk's compact newest event shows: about
+#: this many characters, cut at a word. A completion's detail is its whole
+#: report (up to 8,000 characters of JSON); with five unread completions the
+#: operator's desk reached 38 KB of notification groups, and the budget's
+#: structural cut dropped a To check row, which carries each report itself.
+DETAIL_CHARS = 200
 
 
 def grouped_inbox(
@@ -93,10 +101,62 @@ def compact_event(row: dict) -> dict:
     ``authored_by`` stays with the detail, which is the actor's words (A10),
     and goes with it when there is none: an empty detail (a comment's event
     keeps its words on the issue, not in the trail) is no text to attribute.
+
+    A detail longer than :data:`DETAIL_CHARS` is cut at a word; a completion's
+    (its lease generation and its whole report as JSON) is said in one line,
+    its verdict and where the report is. Either way ``clipped`` is true and
+    ``next`` is the call that reads the event whole: ``wait_for_events`` from
+    just before it, on its target, one event, without waiting.
     ``GET /notifications/grouped`` and ``list_notifications`` keep the whole
     row."""
     event = {"verb": row["verb"], "by": row["actor_name"], "at": row["event_at"]}
-    if row.get("detail"):
-        event["detail"] = row["detail"]
-        event[authorship.KEY] = row.get(authorship.KEY)
+    detail = row.get("detail")
+    if not detail:
+        return event
+    shown = (
+        _completion_line(detail)
+        if row["verb"] == "claim_completed"
+        else _excerpt(detail, DETAIL_CHARS)
+    )
+    event["detail"] = shown
+    if shown != detail:
+        event["clipped"] = True
+        event["next"] = {
+            "tool": "wait_for_events",
+            "arguments": {
+                "kind": row["target_kind"],
+                "target": int(row["target_id"]),
+                "after": int(row["event_id"]) - 1,
+                "limit": 1,
+                "wait": 0,
+            },
+        }
+    event[authorship.KEY] = row.get(authorship.KEY)
     return event
+
+
+def _excerpt(text: str, limit: int) -> str:
+    """``text`` whole when it fits, else its first ``limit`` characters cut
+    back to the last space in their second half (at ``limit`` failing that)."""
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(" ", 0, limit + 1)
+    return text[: cut if cut >= limit // 2 else limit].rstrip()
+
+
+def _completion_line(detail: str) -> str:
+    """A completion's detail in one line: the reporter's verdict, when it gave
+    one of the closed set, and that the report is on the issue. The detail is
+    ``generation <tag>`` and, when a report was given, the report as JSON; the
+    lease generation is no business of the reader's and the JSON is the To
+    check lane's and the work context's to show."""
+    _head, marker, payload = detail.partition(issue_activity.COMPLETION_REPORT_MARKER)
+    if not marker:
+        return "completed without a report"
+    try:
+        verdict = json.loads(payload).get("verdict")
+    except (ValueError, AttributeError, RecursionError):
+        verdict = None
+    if verdict in lease_commands.COMPLETION_VERDICTS:
+        return f"completed, verdict {verdict}; the report is on the issue"
+    return "completed with a report; the report is on the issue"

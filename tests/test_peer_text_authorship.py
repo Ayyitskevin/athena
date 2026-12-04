@@ -266,6 +266,15 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         "authored_by beside it",
     ),
     "desk:.signals.notifications[].newest.at": (TIME, "server clock"),
+    # A clipped detail names the call that reads the event whole (M5).
+    "desk:.signals.notifications[].newest.next.tool": (
+        SERVER,
+        "wait_for_events, the call that reads the event whole",
+    ),
+    "desk:.signals.notifications[].newest.next.arguments.kind": (
+        CLOSED,
+        "the event's target kind (issue, page or space)",
+    ),
     "desk:.next[].tool": (SERVER, "the tool a first move names (AD4)"),
     "desk:.next[].arguments.generation": (ID, "a lease generation the server minted"),
     "desk:.next[].arguments.handoff_token": (ID, "a handoff token the server minted"),

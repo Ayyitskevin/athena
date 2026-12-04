@@ -18,9 +18,22 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 import pytest
-from support import ADMIN, add_user, as_user, bootstrap, make_app
+from support import (
+    ADMIN,
+    add_user,
+    as_user,
+    bootstrap,
+    client_as,
+    make_app,
+    mcp_server_for,
+    mcp_sessions,
+    mint_token,
+    onboard_agent,
+    run_agents,
+)
 
 from athena.aegis import notification_groups
+from athena.mcp import server as mcp_server
 
 OWNER = as_user(2)
 
@@ -181,3 +194,210 @@ def test_an_event_without_detail_is_compact_without_an_author():
     assert notification_groups.compact_event({**row, "detail": ""}) == (
         notification_groups.compact_event(row)
     )
+
+
+# --- a long detail is clipped, a completion said in one line -----------------------
+
+#: The operator's desk preview of five unread completions, each with a report
+#: of about 2,500 characters: the measured bytes of `signals.notifications` in
+#: the lean grouped desk, held as the agent-day ceilings are, with no headroom.
+#: The same five groups are 16,201 bytes whole (GET /notifications/grouped),
+#: each repeating its report as JSON; in Lane C's run with longer reports the
+#: desk's preview reached 38 KB and the budget cut a To check row.
+COMPLETIONS = 5
+COMPLETED_PREVIEW_BYTES = 2_074
+
+
+def _report(n: int) -> dict:
+    return {
+        "verdict": "PASS",
+        "results": [
+            {
+                "condition": f"condition {k} of slice {n}",
+                "state": "met",
+                "note": f"checked by hand and by test {k}: " + "detail " * 50,
+            }
+            for k in range(6)
+        ],
+    }
+
+
+@pytest.fixture
+def completions(tmp_path) -> Any:
+    """A seat completes five issues the operator created, each with a long
+    report; the operator has read none of it."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        seat = onboard_agent(client, email="terra@e.com", name="Terra")
+        terra = client_as(app, token=seat)
+        issues = []
+        for n in range(COMPLETIONS):
+            made = client.post(
+                "/issues",
+                json={"title": f"slice {n}", "assignee_id": seat["user"]["id"]},
+                headers=ADMIN,
+            )
+            assert made.status_code == 201, made.text
+            issue_id = made.json()["id"]
+            tag = terra.get(f"/issues/{issue_id}").headers["etag"]
+            lease = terra.post(
+                f"/issues/{issue_id}/claim", json={}, headers={"If-Match": tag}
+            )
+            assert lease.status_code == 201, lease.text
+            done = terra.post(
+                f"/issues/{issue_id}/complete",
+                json={"generation": lease.json()["generation"], **_report(n)},
+            )
+            assert done.status_code == 200, done.text
+            issues.append(issue_id)
+        yield {"app": app, "client": client, "issues": issues}
+
+
+def test_five_unread_completions_preview_in_one_line_each(completions):
+    client = completions["client"]
+    desk = client.get(
+        "/desk", params={"group": "issue", "lean": "true"}, headers=ADMIN
+    ).json()
+    groups = desk["signals"]["notifications"]
+    assert sorted(group["target_id"] for group in groups) == completions["issues"]
+    for group in groups:
+        newest = group["newest"]
+        assert newest["verb"] == "claim_completed"
+        assert newest["detail"] == (
+            "completed, verdict PASS; the report is on the issue"
+        )
+        assert newest["clipped"] is True
+        assert newest["authored_by"]["is_agent"] is True
+        assert "reported_completion_v1" not in json.dumps(group)
+        assert newest["next"] == {
+            "tool": "wait_for_events",
+            "arguments": {
+                "kind": "issue",
+                "target": group["target_id"],
+                "after": newest["next"]["arguments"]["after"],
+                "limit": 1,
+                "wait": 0,
+            },
+        }
+    preview = _size(groups)
+    whole = _size(
+        client.get(
+            "/notifications/grouped", params={"unread": True}, headers=ADMIN
+        ).json()["items"]
+    )
+    assert whole > 5 * preview, (whole, preview)
+    assert preview <= COMPLETED_PREVIEW_BYTES, preview
+
+
+def test_the_call_a_clipped_detail_names_reads_the_event_whole(completions):
+    """Over MCP, as the operator: following `next` answers the completion
+    event itself, its report whole."""
+    token = mint_token(completions["client"], scopes=["admin"], name="operator")
+    operator = {
+        "user": {"id": 1},
+        "mcp_config": {
+            "mcpServers": {
+                "athena": {
+                    "env": {
+                        "ATHENA_TOKEN": token["token"],
+                        mcp_server.PROFILE_ENV: "operator",
+                    }
+                }
+            }
+        },
+    }
+    server = mcp_server_for(completions["app"], operator, run_id="clipped")
+
+    async def scene() -> tuple[dict, dict]:
+        async with mcp_sessions(server) as (session,):
+
+            async def call(tool: str, **arguments: Any) -> dict:
+                result = await session.call_tool(tool, arguments)
+                assert not result.isError, result.content
+                return json.loads(result.content[0].text)
+
+            desk = await call("my_desk")
+            group = desk["signals"]["notifications"][0]
+            named = group["newest"]["next"]
+            return group, await call(named["tool"], **named["arguments"])
+
+    group, read = run_agents(scene())
+    (event,) = read["events"]
+    assert event["verb"] == "claim_completed"
+    assert event["target_id"] == group["target_id"]
+    n = completions["issues"].index(group["target_id"])
+    head, _, payload = event["detail"].partition("; reported_completion_v1 ")
+    assert head.startswith("generation ")
+    assert json.loads(payload) == _report(n)
+
+
+def test_a_long_detail_is_cut_at_a_word_and_names_the_whole_event():
+    row = {
+        "id": 9,
+        "event_id": 40,
+        "actor_name": "Terra",
+        "verb": "renamed",
+        "target_kind": "issue",
+        "target_id": 7,
+        "detail": " ".join(f"word{n}" for n in range(200)),
+        "event_at": "2026-12-04T10:00:00Z",
+        "authored_by": {"id": 3, "is_agent": True},
+    }
+    event = notification_groups.compact_event(row)
+    assert len(event["detail"]) <= notification_groups.DETAIL_CHARS
+    assert row["detail"].startswith(event["detail"] + " ")
+    assert event["clipped"] is True and event["authored_by"] == row["authored_by"]
+    assert event["next"] == {
+        "tool": "wait_for_events",
+        "arguments": {
+            "kind": "issue",
+            "target": 7,
+            "after": 39,
+            "limit": 1,
+            "wait": 0,
+        },
+    }
+    # One that fits is whole and names nothing.
+    short = notification_groups.compact_event({**row, "detail": "open → done"})
+    assert short["detail"] == "open → done"
+    assert "clipped" not in short and "next" not in short
+
+
+GENERATION = "generation " + "a" * 32
+
+
+@pytest.mark.parametrize(
+    ("detail", "said"),
+    [
+        (GENERATION, "completed without a report"),
+        (
+            GENERATION + '; reported_completion_v1 {"verdict":"HOLD"}',
+            "completed, verdict HOLD; the report is on the issue",
+        ),
+        (
+            GENERATION + '; reported_completion_v1 {"verdict":"maybe"}',
+            "completed with a report; the report is on the issue",
+        ),
+        (
+            GENERATION + "; reported_completion_v1 [not json",
+            "completed with a report; the report is on the issue",
+        ),
+    ],
+)
+def test_a_completion_is_said_in_one_line_with_only_a_known_verdict(detail, said):
+    """The lease generation is not shown, nor the report's JSON; a verdict
+    outside the closed set is not repeated."""
+    row = {
+        "id": 1,
+        "event_id": 2,
+        "actor_name": "Terra",
+        "verb": "claim_completed",
+        "target_kind": "issue",
+        "target_id": 3,
+        "detail": detail,
+        "event_at": "2026-12-04T10:00:00Z",
+        "authored_by": {"id": 3, "is_agent": True},
+    }
+    event = notification_groups.compact_event(row)
+    assert event["detail"] == said and event["clipped"] is True
