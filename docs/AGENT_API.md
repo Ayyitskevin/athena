@@ -132,7 +132,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `assign_issue_to_seat` | `POST /issues/{issue_id}/assign-seat` | additive | Hand an issue to a fleet seat by slug: its agent is delegated the … |
 | `attach_label` | `POST /issues/{issue_id}/labels` | idempotent | Attach a label (id from list_labels) to an issue. Returns the issue. |
 | `bulk_update_issues` | `POST /issues/bulk` | idempotent | Apply the same change to MANY issues at once (one call instead of N). |
-| `claim_issue` | `POST /issues/{issue_id}/claim` | additive | Claim or renew an issue's lease (30 minutes unless lease_seconds). |
+| `claim_issue` | `POST /issues/{issue_id}/claim` | additive | Claim or renew an issue's lease (30 minutes, or lease_seconds). |
 | `claim_next_ready` | `POST /issues/claim-next` | additive | Atomically claim the next ready issue: delegated first, then … |
 | `comment_on_issue` | `POST /issues/{issue_id}/comments` | additive | Add a comment to an issue, authored by the token's user. |
 | `complete_claim` | `POST /issues/{issue_id}/complete` | idempotent | Finish your claim. With close_status the issue is set to it too … |
