@@ -106,7 +106,10 @@ whether that was the whole inbox. When it was not, `has_more` is true and
 oldest one scanned: a target may appear again there, counted from those rows.
 `list_notifications` names that cursor as its `next`, where it used to answer
 `truncated` with no way on once an inbox passed 200 rows (measured
-specification M9). `GET /notifications` is unchanged.
+specification M9). `GET /notifications` is unchanged. The desk's grouped
+preview (`GET /desk?group=issue`, the MCP desk's default) is the same groups
+with each newest row compact: `verb`, `by`, `at` and `detail` with its
+`authored_by` (M5), since the group already names the target.
 
 ## Visibility
 

@@ -2,9 +2,10 @@
 
 In docs/plans/reports/agent-day-2026-11-26.md (DAY-10) one closed slice left
 the conductor nine unread rows, most of them on one issue. Grouped, that is
-one row: the target, how many rows it holds, the newest of them in full, and
-the ids that acknowledge exactly that group. Grouping is a read over the
-existing rows: nothing is stored, merged or marked.
+one row: the target, how many rows it holds, the newest of them (in full here,
+compactly in the desk's preview: M5), and the ids that acknowledge exactly that
+group. Grouping is a read over the existing rows: nothing is stored, merged or
+marked.
 
 The read scans the newest ``SCAN_ROWS`` rows (the inbox's own maximum page),
 then groups them in order of each target's newest row. ``complete`` says
@@ -19,7 +20,7 @@ from __future__ import annotations
 import sqlite3
 
 from athena.aegis import notification_state
-from athena.core import notification_commands, notifications
+from athena.core import authorship, notification_commands, notifications
 
 #: How many rows one grouped read scans: the row inbox's own largest page.
 SCAN_ROWS = 200
@@ -50,10 +51,12 @@ def grouped_inbox(
     }
 
 
-def group_rows(rows: list[dict]) -> list[dict]:
+def group_rows(rows: list[dict], *, compact: bool = False) -> list[dict]:
     """``rows`` (newest first) one per target, in order of each target's
-    newest row: its count, unread, verbs, the newest row whole and the unread
-    ids that acknowledge just that group. Also the desk's grouped preview."""
+    newest row: its count, unread, verbs, the newest row and the unread ids
+    that acknowledge just that group. Also the desk's grouped preview, which
+    passes ``compact`` to carry the newest row as :func:`compact_event` says;
+    the grouped inbox carries it whole."""
     groups: dict[tuple[str, int], dict] = {}
     for row in rows:
         key = (row["target_kind"], int(row["target_id"]))
@@ -65,7 +68,7 @@ def group_rows(rows: list[dict]) -> list[dict]:
                 "count": 0,
                 "unread": 0,
                 "verbs": [],
-                "newest": row,
+                "newest": compact_event(row) if compact else row,
                 "unread_ids": [],
             }
         group["count"] += 1
@@ -76,3 +79,22 @@ def group_rows(rows: list[dict]) -> list[dict]:
             if len(group["unread_ids"]) < notification_commands.MAX_ACKNOWLEDGE_IDS:
                 group["unread_ids"].append(int(row["id"]))
     return list(groups.values())
+
+
+def compact_event(row: dict) -> dict:
+    """A group's newest row as the desk previews it (M5): what happened
+    (``verb``), who did it (``by``, the actor's display name), when (``at``)
+    and the event's ``detail`` text with that text's ``authored_by``.
+
+    The group around it already names the target and holds the ids that
+    acknowledge it, so the row's own ids, its repeated target and its second
+    timestamp are left out: in the measured runs a seat's desk was 3.9 KB,
+    half of it notification groups each repeating a whole event envelope.
+    ``authored_by`` stays with the detail, which is the actor's words (A10),
+    and goes with it when there is none. ``GET /notifications/grouped`` and
+    ``list_notifications`` keep the whole row."""
+    event = {"verb": row["verb"], "by": row["actor_name"], "at": row["event_at"]}
+    if row.get("detail") is not None:
+        event["detail"] = row["detail"]
+        event[authorship.KEY] = row.get(authorship.KEY)
+    return event

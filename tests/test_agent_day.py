@@ -653,14 +653,15 @@ def test_ad2_explain_answers_the_full_answer_and_the_default_is_its_lean_shape(d
         assert default["schema"] == shape.lean_schema, name
         if name == "desk":
             # The MCP desk also folds its notification preview one row per
-            # target (AD12), as GET /desk?group=issue does.
+            # target (AD12), each group's newest event compact (M5), as GET
+            # /desk?group=issue does.
             signals = explained["signals"]
             explained = {
                 **explained,
                 "signals": {
                     **signals,
                     "notifications": notification_groups.group_rows(
-                        signals["notifications"]
+                        signals["notifications"], compact=True
                     ),
                 },
             }

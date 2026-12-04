@@ -254,6 +254,10 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     ),
     "desk:.asks.claim_handoffs.meaning": (SERVER, "fixed lane text"),
     "desk:.next[].why": (SERVER, "fixed words, ids and closed vocabulary (AD4)"),
+    # The grouped preview (?group=issue, the MCP desk's): a group names its
+    # target and verbs; its newest event carries authored_by with its detail.
+    "desk:.signals.notifications[].target_kind": (CLOSED, "issue, page or space"),
+    "desk:.signals.notifications[].verbs": (CLOSED, "the group's event verbs"),
     "desk:.next[].tool": (SERVER, "the tool a first move names (AD4)"),
     "desk:.next[].arguments.generation": (ID, "a lease generation the server minted"),
     "desk:.next[].arguments.handoff_token": (ID, "a handoff token the server minted"),
@@ -875,14 +879,15 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             conn.commit()
         finally:
             conn.close()
-        return {
-            name: ok(client.get("/desk", headers=headers))
-            for name, headers in (
-                ("operator", operator),
-                ("sol", sol),
-                ("terra", terra),
+        desks = {}
+        for name, headers in (("operator", operator), ("sol", sol), ("terra", terra)):
+            desks[name] = ok(client.get("/desk", headers=headers))
+            # The MCP desk's preview: one group per target, each newest event
+            # compact (AD12, M5).
+            desks[f"{name} grouped"] = ok(
+                client.get("/desk", params={"group": "issue"}, headers=headers)
             )
-        }
+        return desks
 
 
 def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
@@ -909,6 +914,9 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
         "is_agent": False,
     }
     assert all(row[AUTHOR] for row in sol["signals"]["notifications"])
+    # The grouped preview's compact newest event keeps its detail's author (M5).
+    grouped = desks["sol grouped"]["signals"]["notifications"]
+    assert grouped and all(group["newest"][AUTHOR] for group in grouped)
     question = terra["work"]["waiting_on_operator"]["items"][0]
     assert question["kind"] == "question"
     assert question[AUTHOR] == {"id": 3, "is_agent": True}
