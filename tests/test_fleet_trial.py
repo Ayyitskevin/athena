@@ -468,13 +468,20 @@ async def design_resumes(fleet: Fleet, design: FleetAgent) -> None:
     )
     generation = picked["lease"]["generation"]
     await design.call("get_issue_work_context", issue_id=issue_id)
-    handoff = picked["lease"].get("open_claim_handoff")
-    design.expect(bool(handoff), "the pickup returned no open handoff to resume")
-    await design.call(
-        "resume_claim_handoff",
-        issue_id=issue_id,
-        handoff_token=handoff["handoff_token"],
-        generation=generation,
+    # The recipe: the claim resumes the seat's own handoff (D91 of
+    # docs/plans/MEASURED_SPEC.md); another account's is resumed explicitly.
+    if not picked.get("resumed"):
+        handoff = picked["lease"].get("open_claim_handoff")
+        design.expect(bool(handoff), "the pickup returned no open handoff to resume")
+        await design.call(
+            "resume_claim_handoff",
+            issue_id=issue_id,
+            handoff_token=handoff["handoff_token"],
+            generation=generation,
+        )
+    design.expect(
+        bool(picked.get("resumed_handoff") or picked["lease"]["open_claim_handoff"]),
+        f"the pickup carried no handoff with the answer: {picked}",
     )
     await design.call(
         "comment_on_issue",

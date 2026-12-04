@@ -1674,9 +1674,11 @@ curl -fsS -X POST \
   }'
 ```
 
-MCP callers use `resume_claim_handoff`. At most one handoff may remain open per
-issue, and another yield cannot replace it. Completion returns `409` until it is
-acknowledged; decline may leave it for a later claimant. Work Context carries exact
+MCP callers use `resume_claim_handoff`. A claim by the handoff's own author resumes
+it in the same transaction (D91), with the same audit event. At most one handoff may
+remain open per issue, and another yield cannot replace it. Completion under another
+account's handoff returns `409` until it is acknowledged, and under the holder's own
+acknowledges it first; decline may leave it for a later claimant. Work Context carries exact
 `claim_handoffs.open` plus bounded history, while delegation, issue-detail, and
 Active Work views surface the open question.
 

@@ -420,7 +420,9 @@ def test_a_needs_input_yield_is_ready_again_after_an_operator_answer(setup):
         assert ready == [work["id"]] and waiting == []
     again = pickup(client, sol)
     assert again["issue"]["id"] == work["id"]
-    assert again["open_handoff"]["handoff_token"] == handoff["handoff_token"]
+    # Sol's own question: the pickup resumed it with the answer (D91).
+    assert again["open_handoff"] is None
+    assert again["resumed_handoff"]["handoff_token"] == handoff["handoff_token"]
 
 
 @pytest.mark.parametrize("reason", ["blocked", "capacity"])

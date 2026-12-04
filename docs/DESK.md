@@ -241,8 +241,9 @@ The lane never offers work a claim would refuse. Three rules worth knowing:
 - **A blocker you cannot see still blocks.** The lane does not say what it is.
 - **A lapsed lease makes the issue ready again.** The row shows who held it
   last. Nothing is swept: the next claim is the deliberate re-acquisition.
-- **A yielded issue carries its open handoff.** After claiming it, resume the
-  handoff with `resume_claim_handoff`.
+- **A yielded issue carries its open handoff.** After claiming another account's,
+  resume the handoff with `resume_claim_handoff`. Your own is resumed by the claim
+  that takes it (D91), so its `next` is that claim.
 - **Held-back work is listed, not hidden.** An issue kept out only by the
   awaiting-answer rule appears in `work.waiting_on_operator.not_offered` with its
   reason, so the lane's `total` is exactly what `claim_next_ready` can serve you.
@@ -291,7 +292,10 @@ The response has `schema: athena.ready_claim.v1`, `observed_at`, `claimed` and
 top-level ETag. Over MCP a successful acquisition also carries `work`, the
 issue's brief work context (the packet `get_issue_work_context(issue_id=...,
 brief=true)` answers), read by `athena-mcp` after the claim (D90 of
-[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)); a replayed receipt reads none. No caller `If-Match` is accepted on this selection route; a direct
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)); a replayed receipt reads none.
+Every acquisition also carries `resumed` and `resumed_handoff`: when the issue's
+open handoff is the caller's own, the claim resumed it (D91), `open_handoff` is
+null and `resumed_handoff` is the handoff with the replies posted since. No caller `If-Match` is accepted on this selection route; a direct
 `claim_issue` against a revision you chose still requires that revision's tag.
 No-acquisition outcomes are:
 

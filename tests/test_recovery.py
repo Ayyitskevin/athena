@@ -471,14 +471,10 @@ def test_a_question_asked_again_unanswered_keeps_its_first_time(clock, tmp_path)
         asked_at = first["asked_at"]
 
         clock.advance(minutes=12)
-        # The asker picks its own question up again and yields it again.
+        # The asker picks its own question up again, which resumes it (D91),
+        # and yields it again.
         generation = _claim(client, sol, issue_id)
-        resumed = client.post(
-            f"/issues/{issue_id}/claim-handoffs/{first['handoff_token']}/resume",
-            json={"generation": generation},
-            headers=bearer(sol),
-        )
-        assert resumed.status_code in (200, 201), resumed.text
+        assert _questions(db_file) == []
         again = client.post(
             f"/issues/{issue_id}/yield",
             json={
@@ -505,13 +501,7 @@ def test_a_question_asked_again_unanswered_keeps_its_first_time(clock, tmp_path)
         )
         assert answer.status_code == 201, answer.text
         generation = _claim(client, sol, issue_id)
-        (open_now,) = _questions(db_file)
-        picked_up = client.post(
-            f"/issues/{issue_id}/claim-handoffs/{open_now['handoff_token']}/resume",
-            json={"generation": generation},
-            headers=bearer(sol),
-        )
-        assert picked_up.status_code in (200, 201), picked_up.text
+        assert _questions(db_file) == []  # its claim resumed it
         clock.advance(minutes=3)
         later = client.post(
             f"/issues/{issue_id}/yield",

@@ -242,7 +242,8 @@ The other no-acquisition outcomes are `nothing_ready` and `candidates_conflicted
 the latter replaces the former client-only `lost_race` result. The answer carries
 `work`, the issue's brief work context: its body, ETag, dependencies and work
 order. Fetch the full work context when you need its comments or an open handoff,
-and resume any open handoff explicitly.
+and resume another account's open handoff explicitly; your own comes back resumed
+with the claim (`resumed_handoff`).
 
 For an uncertain retry, reuse the exact key, credential and request. The run
 may differ: a restarted session has a new run id, and its retry still replays.

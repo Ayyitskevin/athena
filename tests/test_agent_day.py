@@ -297,6 +297,24 @@ async def work_of(agent: DayAgent, picked: dict) -> dict:
     )
 
 
+async def resumed_with_the_claim(agent: DayAgent, picked: dict, issue_id: int) -> dict:
+    """The handoff the seat picked its own question back up with: resumed by
+    the claim when it says so (M3, D91 of docs/plans/MEASURED_SPEC.md), else
+    open on the lease and resumed by hand."""
+    if picked.get("resumed"):
+        return picked["resumed_handoff"]
+    handoff = picked["lease"]["open_claim_handoff"]
+    await agent.call(
+        "resume_claim_handoff",
+        issue_id=issue_id,
+        handoff_token=handoff["handoff_token"],
+        generation=picked["lease"]["generation"],
+        resume_note="Going with 15 minutes.",
+        idempotency_key="day-resume-1",
+    )
+    return handoff
+
+
 async def contract_of(agent: DayAgent, packet: dict) -> dict:
     """The acceptance criteria the slice is held to: its own work order, else
     the one it inherits (AD7), else the parent's body read by hand."""
@@ -448,18 +466,10 @@ async def seat_resumes_and_closes(day: Day, seat: DayAgent) -> None:
     picked = await seat.call("claim_next_ready", idempotency_key="day-next-2")
     slice_id = day.facts["slice"]["id"]
     assert picked["claimed"] and picked["issue"]["id"] == slice_id, picked
-    handoff = picked["lease"]["open_claim_handoff"]
+    handoff = await resumed_with_the_claim(seat, picked, slice_id)
     day.facts["reclaimed_handoff"] = handoff
     reply = await reply_to_my_question(seat, handoff, slice_id)
     assert reply.startswith("15 minutes"), reply
-    await seat.call(
-        "resume_claim_handoff",
-        issue_id=slice_id,
-        handoff_token=handoff["handoff_token"],
-        generation=picked["lease"]["generation"],
-        resume_note="Going with 15 minutes.",
-        idempotency_key="day-resume-1",
-    )
     await seat.call(
         "complete_claim",
         issue_id=slice_id,
@@ -713,10 +723,13 @@ def test_ad5_a_delegates_question_is_on_the_delegators_desk(day):
 
 
 def test_ad6_the_reply_comes_back_with_the_handoff(day):
-    """AD6: the open handoff Sol reclaims carries Nova's reply, by its author,
-    and nothing Sol wrote itself."""
+    """AD6: the handoff Sol reclaims carries Nova's reply, by its author, and
+    nothing Sol wrote itself. Sol's own, it comes back resumed by the claim
+    (M3)."""
     play(day, the_day)
     handoff = day.facts["reclaimed_handoff"]
+    assert handoff["state"] == "resumed"
+    assert handoff["resumed"]["actor_id"] == day.user_id("seat")
     (reply,) = handoff["replies"]
     assert handoff["replies_total"] == 1
     assert reply["excerpt"].startswith("15 minutes"), reply

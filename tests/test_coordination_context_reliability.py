@@ -56,6 +56,25 @@ def _held(
     issue = _issue(conn, project_id=project_id, title=title)
     issue = issues.set_assignee(conn, issue["id"], actor["id"], commit=True)
     tag = issue_etags.current_etag(conn, issue)
+    if handoff:
+        # Another account hands the work over: a handoff the holder wrote
+        # itself would be resumed by its own claim (D91), and these leases
+        # are held under an open one.
+        yielder = _yielder(conn)
+        handed = lease_commands.claim_issue(
+            conn, actor=yielder, issue_id=issue["id"], if_match=[tag]
+        )
+        lease_commands.yield_claim(
+            conn,
+            actor=yielder,
+            issue_id=issue["id"],
+            generation=handed["generation"],
+            reason="needs_input",
+            attempted_work="Synthetic attempted work",
+            evidence=[],
+            blocking_question="Synthetic private question?",
+            resume_instructions="Read the answer before continuing.",
+        )
     held = lease_commands.claim_issue(
         conn,
         actor=actor,
@@ -64,22 +83,22 @@ def _held(
         paths=paths,
         lease_seconds=lease_seconds,
     )
-    if handoff:
-        lease_commands.yield_claim(
-            conn,
-            actor=actor,
-            issue_id=issue["id"],
-            generation=held["generation"],
-            reason="needs_input",
-            attempted_work="Synthetic attempted work",
-            evidence=[],
-            blocking_question="Synthetic private question?",
-            resume_instructions="Read the answer before continuing.",
-        )
-        held = lease_commands.claim_issue(
-            conn, actor=actor, issue_id=issue["id"], if_match=[tag], paths=paths
-        )
     return issue, held
+
+
+def _yielder(conn):
+    """The account that hands work over to a holder (an admin, which may
+    claim any issue), made on first use."""
+    email = "yielder@example.invalid"
+    if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO users (email, name, role) VALUES (?, 'Yielder', 'admin')",
+            (email,),
+        )
+        conn.commit()
+    return dict(
+        conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    )
 
 
 def _write(path, statement, params=()):

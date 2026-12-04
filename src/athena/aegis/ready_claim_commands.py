@@ -84,7 +84,9 @@ def claim_next_ready(
     """Select and acquire under one writer reservation, on a clean connection.
 
     The root tag is selected here, not an endorsement of a caller-reviewed
-    revision. Workers still fetch full context and explicitly resume handoffs.
+    revision. Workers still fetch full context and explicitly resume another
+    account's handoff; the claim resumes the caller's own (D91), and then the
+    answer carries it as ``resumed_handoff`` with ``open_handoff`` null.
     Returned observations can be historical when replayed by idempotency.
 
     ``paths`` are declared on the claim this makes, through the claim command's
@@ -196,6 +198,10 @@ def claim_next_ready(
             context = work_context.build_work_context(conn, str(issue_id), actor=actor)
             if context is None:
                 raise RuntimeError("selected issue disappeared inside ready pickup")
+            # Beside the lease, as on a claim's answer: the handoff the lane
+            # offered is the one this claim resumed when the caller wrote it.
+            resumed = lease.pop("resumed")
+            resumed_handoff = lease.pop("resumed_handoff")
             return {
                 **result,
                 "claimed": True,
@@ -206,7 +212,9 @@ def claim_next_ready(
                     work_context.agent_packet(context)
                 ),
                 "previous_lease": item["previous_lease"],
-                "open_handoff": item["open_handoff"],
+                "open_handoff": None if resumed else item["open_handoff"],
+                "resumed": resumed,
+                "resumed_handoff": resumed_handoff,
             }
         return {
             **result,

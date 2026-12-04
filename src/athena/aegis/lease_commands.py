@@ -660,7 +660,25 @@ def claim_issue(
         else:
             # Taking the issue reads what the claimant was told of it (D93).
             notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
-        lease["open_claim_handoff"] = claim_handoffs.get_open_handoff(conn, issue_id)
+        open_handoff = claim_handoffs.get_open_handoff(conn, issue_id)
+        # A claim by the handoff's own author is its act of coming back to its
+        # question (D91): resumed here, after the claim, as a resume would. A
+        # renewal takes nothing new and resumes nothing.
+        resumed = (
+            None
+            if renewed
+            else _resume_own_handoff(
+                conn,
+                actor=actor,
+                issue_id=issue_id,
+                generation=lease["generation"],
+                handoff=open_handoff,
+            )
+        )
+        # At most one handoff is open on an issue: the one resumed was it.
+        lease["open_claim_handoff"] = None if resumed is not None else open_handoff
+        lease["resumed"] = resumed is not None
+        lease["resumed_handoff"] = resumed
         # The issue's current ETag, read in this transaction, so a holder that
         # only renews (no If-Match, A12) still sees that the issue changed:
         # closed, archived, re-scoped. Beside the lease, not part of it: GET
@@ -1463,6 +1481,83 @@ def yield_claim(
         return handoff
 
 
+def _resume(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    issue_id: int,
+    handoff_token: str,
+    generation: str,
+    resume_note: str | None,
+) -> dict | None:
+    """Record the resume event and close the handoff under it, in the caller's
+    transaction: the one transition an explicit resume makes and a claim or a
+    completion by the handoff's own author makes for it (D91). None when the
+    handoff was resumed first."""
+    event = issue_activity.record_claim_handoff_resumed(
+        conn,
+        actor_id=actor["id"],
+        issue_id=issue_id,
+        handoff_token=handoff_token,
+        generation=generation,
+        commit=False,
+    )
+    return claim_handoffs.resume_handoff(
+        conn,
+        issue_id=issue_id,
+        handoff_token=handoff_token,
+        resume_event_id=event["id"],
+        lease_generation=generation,
+        resume_note=resume_note,
+    )
+
+
+def _wrote_handoff(handoff: dict, actor: dict) -> bool:
+    """Whether ``actor``'s own native yield opened ``handoff``. An imported
+    yield names no author (``authored_by`` is null), so it is nobody's own."""
+    author = handoff.get("authored_by")
+    return author is not None and author["id"] == actor["id"]
+
+
+def _resume_own_handoff(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    issue_id: int,
+    generation: str,
+    handoff: dict | None,
+) -> dict | None:
+    """Resume the open ``handoff`` when ``actor`` wrote it (D91 of
+    docs/plans/MEASURED_SPEC.md), under the possession ``generation`` the
+    caller holds, and return it as resumed with the replies it was read with;
+    None, and nothing written, for another account's handoff or none.
+
+    Claiming again is the asker's act of coming back to its question. In the
+    measured runs a question cost a yield, a claim and a resume, and 6 of 18
+    refusals were that order (a resume before the claim, a completion before
+    the resume). Another account's handoff is someone else's state: it is
+    still read, and resumed explicitly. The event is the explicit resume's,
+    by the same account, so the trail reads claim, then resume."""
+    if handoff is None or not _wrote_handoff(handoff, actor):
+        return None
+    resumed = _resume(
+        conn,
+        actor=actor,
+        issue_id=issue_id,
+        handoff_token=handoff["handoff_token"],
+        generation=generation,
+        resume_note=None,
+    )
+    # The caller holds the writer reservation it read the open handoff under.
+    assert resumed is not None
+    # The replies to its question were read while it was open (AD6); a
+    # resumed handoff is read without them.
+    for key in ("replies", "replies_total"):
+        if key in handoff:
+            resumed[key] = handoff[key]
+    return resumed
+
+
 def resume_claim_handoff(
     conn: sqlite3.Connection,
     *,
@@ -1511,20 +1606,12 @@ def resume_claim_handoff(
             raise IssueCommandError("not_found", "claim handoff not found")
         if handoff["state"] != "awaiting_resume":
             raise IssueCommandError("conflict", "claim handoff was already resumed")
-        event = issue_activity.record_claim_handoff_resumed(
+        resumed = _resume(
             conn,
-            actor_id=actor["id"],
+            actor=actor,
             issue_id=issue_id,
             handoff_token=normalized_token,
             generation=current_generation,
-            commit=False,
-        )
-        resumed = claim_handoffs.resume_handoff(
-            conn,
-            issue_id=issue_id,
-            handoff_token=normalized_token,
-            resume_event_id=event["id"],
-            lease_generation=current_generation,
             resume_note=normalized_note,
         )
         if resumed is None:
@@ -1646,15 +1733,27 @@ def complete_claim(
             current_generation = _matching_lease_generation(
                 existing, generation, actor=actor
             )
-        if (
-            mine
-            and not lapsed
-            and claim_handoffs.get_open_handoff(conn, issue_id) is not None
+        open_handoff = (
+            claim_handoffs.get_open_handoff(conn, issue_id)
+            if mine and not lapsed
+            else None
+        )
+        # Only an ACTIVE possession owes the handshake. resume_claim_handoff
+        # itself requires an active claim, so demanding it of a lapsed row
+        # would be a refusal whose remedy is unreachable. The handoff stays
+        # open either way and still gates whoever claims next. A handoff the
+        # holder wrote itself is resumed first (D91): there is nothing in it
+        # its own author has not read.
+        if open_handoff is not None and (
+            _resume_own_handoff(
+                conn,
+                actor=actor,
+                issue_id=issue_id,
+                generation=current_generation,
+                handoff=open_handoff,
+            )
+            is None
         ):
-            # Only an ACTIVE possession owes the handshake. resume_claim_handoff
-            # itself requires an active claim, so demanding it of a lapsed row
-            # would be a refusal whose remedy is unreachable. The handoff stays
-            # open either way and still gates whoever claims next.
             raise IssueCommandError(
                 "conflict",
                 "resume the open claim handoff before completing this possession",

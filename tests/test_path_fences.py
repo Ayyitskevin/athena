@@ -324,6 +324,9 @@ def test_a_claim_without_paths_is_unchanged_beside_a_fence(world):
         "open_claim_handoff",
         # The issue's ETag beside the lease, on every claim answer (A12).
         "issue_etag",
+        # Whether the claim resumed the claimant's own handoff, and which (D91).
+        "resumed",
+        "resumed_handoff",
     }
 
 

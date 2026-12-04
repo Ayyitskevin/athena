@@ -329,12 +329,14 @@ def test_handoff_database_binds_audit_payload_and_is_durable(tmp_path):
         )
     conn.rollback()
 
-    replacement = _claim(conn, 2, issue["id"])
+    # Another account takes the issue over: a claim by the handoff's own
+    # author would resume it (D91), and this test needs it open.
+    replacement = _claim(conn, 3, issue["id"])
     second_token = "d" * 32
     second_question = "A second open question"
     second_event = activity.record(
         conn,
-        actor_id=2,
+        actor_id=3,
         verb="claim_yielded",
         target_kind="issue",
         target_id=issue["id"],
@@ -358,7 +360,7 @@ def test_handoff_database_binds_audit_payload_and_is_durable(tmp_path):
 
     wrong_resume_event = activity.record(
         conn,
-        actor_id=2,
+        actor_id=3,
         verb="claim_handoff_resumed",
         target_kind="issue",
         target_id=issue["id"],
@@ -379,7 +381,7 @@ def test_handoff_database_binds_audit_payload_and_is_durable(tmp_path):
 
     resumed = lease_commands.resume_claim_handoff(
         conn,
-        actor=_actor(conn, 2),
+        actor=_actor(conn, 3),
         issue_id=issue["id"],
         handoff_token=handoff["handoff_token"],
         generation=replacement["generation"],
@@ -461,9 +463,14 @@ def test_generation_fences_every_delayed_holder_mutation(tmp_path):
     )
     replacement = _claim(conn, 2, issue["id"])
     assert replacement["generation"] != first["generation"]
-    assert (
-        replacement["open_claim_handoff"]["handoff_token"] == handoff["handoff_token"]
+    # The holder's own handoff: its claim resumed it, under the new generation
+    # (D91), so no delayed mutation below may touch it either.
+    assert replacement["open_claim_handoff"] is None
+    assert replacement["resumed_handoff"]["handoff_token"] == handoff["handoff_token"]
+    handoff_before = claim_handoffs.get_handoff(
+        conn, issue_id=issue["id"], handoff_token=handoff["handoff_token"]
     )
+    assert handoff_before["resumed"]["lease_generation"] == replacement["generation"]
 
     lease_before = leases.get_lease(conn, issue["id"])
     contributors_before = conn.execute(
@@ -519,25 +526,12 @@ def test_generation_fences_every_delayed_holder_mutation(tmp_path):
             == events_before
         )
         assert (
-            claim_handoffs.get_open_handoff(conn, issue["id"])["handoff_token"]
-            == handoff["handoff_token"]
+            claim_handoffs.get_handoff(
+                conn, issue_id=issue["id"], handoff_token=handoff["handoff_token"]
+            )
+            == handoff_before
         )
 
-    with pytest.raises(issue_commands.IssueCommandError, match="resume the open"):
-        lease_commands.complete_claim(
-            conn,
-            actor=_actor(conn, 2),
-            issue_id=issue["id"],
-            generation=replacement["generation"],
-        )
-    resumed = lease_commands.resume_claim_handoff(
-        conn,
-        actor=_actor(conn, 2),
-        issue_id=issue["id"],
-        handoff_token=handoff["handoff_token"],
-        generation=replacement["generation"],
-    )
-    assert resumed["state"] == "resumed"
     assert claim_handoffs.get_open_handoff(conn, issue["id"]) is None
     with pytest.raises(issue_commands.IssueCommandError, match="already resumed"):
         lease_commands.resume_claim_handoff(
@@ -610,7 +604,7 @@ def test_handoff_writes_roll_back_as_one_unit(tmp_path, monkeypatch):
         issue_id=issue["id"],
         **_handoff_payload(lease["generation"]),
     )
-    replacement = _claim(conn, 2, issue["id"])
+    replacement = _claim(conn, 3, issue["id"])
     events_before = activity.list_activity(
         conn, target_kind="issue", target_id=issue["id"]
     )
@@ -623,7 +617,7 @@ def test_handoff_writes_roll_back_as_one_unit(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match="handoff update unavailable"):
             lease_commands.resume_claim_handoff(
                 conn,
-                actor=_actor(conn, 2),
+                actor=_actor(conn, 3),
                 issue_id=issue["id"],
                 handoff_token=handoff["handoff_token"],
                 generation=replacement["generation"],
@@ -652,7 +646,8 @@ def test_concurrent_resume_records_exactly_one_acknowledgment(tmp_path):
         issue_id=issue["id"],
         **_handoff_payload(first["generation"]),
     )
-    replacement = _claim(setup, 2, issue["id"])
+    # Another account takes it over: its author's claim would resume it (D91).
+    replacement = _claim(setup, 3, issue["id"])
     setup.close()
     barrier = threading.Barrier(2)
 
@@ -663,7 +658,7 @@ def test_concurrent_resume_records_exactly_one_acknowledgment(tmp_path):
             try:
                 lease_commands.resume_claim_handoff(
                     conn,
-                    actor=_actor(conn, 2),
+                    actor=_actor(conn, 3),
                     issue_id=issue["id"],
                     handoff_token=handoff["handoff_token"],
                     generation=replacement["generation"],

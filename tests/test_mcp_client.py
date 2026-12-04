@@ -2517,27 +2517,25 @@ def test_mcp_guarded_claim_and_yield_reach_shared_command(tmp_path):
         open_handoff = ath.get_issue_work_context(str(issue["id"]))["claim_handoffs"][
             "open"
         ]
-        asyncio.run(
+        content, _ = asyncio.run(
             server.call_tool(
                 "claim_issue",
                 {"issue_id": issue["id"], "if_match": reviewed["_etag"]},
             )
         )
-        replacement = ath.get_issue_lease(issue["id"])
+        # The claimant's own handoff: its claim resumed it (D91 of
+        # docs/plans/MEASURED_SPEC.md), so no resume_claim_handoff follows.
+        reclaimed = json.loads(content[0].text)
+        assert reclaimed["resumed"] is True
         assert (
-            replacement["open_claim_handoff"]["handoff_token"]
-            == (open_handoff["handoff_token"])
+            reclaimed["resumed_handoff"]["handoff_token"]
+            == open_handoff["handoff_token"]
         )
-        asyncio.run(
-            server.call_tool(
-                "resume_claim_handoff",
-                {
-                    "issue_id": issue["id"],
-                    "handoff_token": open_handoff["handoff_token"],
-                    "generation": replacement["generation"],
-                    "resume_note": "context received",
-                },
-            )
+        replacement = ath.get_issue_lease(issue["id"])
+        assert replacement["open_claim_handoff"] is None
+        assert (
+            reclaimed["resumed_handoff"]["resumed"]["lease_generation"]
+            == replacement["generation"]
         )
         assert (
             ath.get_issue_work_context(str(issue["id"]))["claim_handoffs"]["open"]

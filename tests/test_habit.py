@@ -303,9 +303,12 @@ def test_a_question_is_asked_with_its_text_and_nothing_else(tmp_path):
         assert answered.status_code == 201, answered.text
 
         tag = _ok(server, "get_issue", issue_id=number)["_etag"]
-        _ok(server, "claim_issue", issue_id=number, if_match=tag)
-        resumed = _ok(server, "resume_claim_handoff", issue_id=number)
-        assert resumed["state"] == "resumed"
+        reclaimed = _ok(server, "claim_issue", issue_id=number, if_match=tag)
+        # Its own question: the claim resumed it (D91 of
+        # docs/plans/MEASURED_SPEC.md), so the resume, once refused for a
+        # missing generation, is no call at all.
+        assert reclaimed["resumed"] is True
+        assert reclaimed["resumed_handoff"]["state"] == "resumed"
         done = _ok(server, "complete_claim", issue_id=number, close_status="done")
         assert done["released"] is True and done["close"]["applied"] is True
 

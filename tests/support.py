@@ -289,17 +289,18 @@ def replayed_fields(answer: Any) -> dict[str, Any]:
 
 
 def lease_facts(lease: Mapping[str, Any]) -> dict[str, Any]:
-    """A lease answer without its countdown or the claim answer's issue ETag.
+    """A lease answer without its countdown or what a claim answer carries
+    beside the lease.
 
     `expires_in_seconds` falls every second (A13), so two reads of one
     unchanged lease differ in it whenever they straddle a second; `issue_etag`
-    is beside the lease on a claim answer only (A12). What a test means by
-    "the same lease" is everything else: compare two lease answers through
-    this, never with `==` directly."""
+    (A12), `resumed` and `resumed_handoff` (D91) are beside the lease on a
+    claim answer only. What a test means by "the same lease" is everything
+    else: compare two lease answers through this, never with `==` directly."""
     return {
         key: value
         for key, value in lease.items()
-        if key not in ("expires_in_seconds", "issue_etag")
+        if key not in ("expires_in_seconds", "issue_etag", "resumed", "resumed_handoff")
     }
 
 

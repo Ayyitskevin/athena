@@ -651,7 +651,7 @@ def _ready_lane(
                 "previous_lease": lapsed.get(issue_id),
                 "open_handoff": None
                 if handoff is None
-                else _offered_handoff(handoff, issue_id),
+                else _offered_handoff(handoff, issue_id, me),
                 # You completed this and another account answered (E5.3): who,
                 # when and how, so "ready" reads as "came back", not as new.
                 "back_to_you": back.get(issue_id),
@@ -753,20 +753,30 @@ def opening(
     }
 
 
-def _offered_handoff(handoff: dict, issue_id: int) -> dict:
+def _offered_handoff(handoff: dict, issue_id: int, reader: int) -> dict:
     """An open handoff as the ready lane and the pickup offer it (Q5.1): who
     yielded and why, the blocking question, and what other accounts have said
     on the issue since, so whoever claims reads the answer with the question
     and not only a token to go and resume. The question and each reply are
-    another account's words: ``authored_by`` names whose."""
+    another account's words: ``authored_by`` names whose.
+
+    The reader's own handoff is resumed by the claim that takes it (D91), so
+    its ``next`` is that claim, never a resume the claim leaves nothing for."""
+    author = handoff[authorship.KEY]
     offered = {
         "handoff_token": handoff["handoff_token"],
         "reason": handoff["reason"],
         "yielded_by": handoff["yielded"]["actor_name"],
         "yielded_at": handoff["yielded"]["created_at"],
         "blocking_question": handoff["blocking_question"],
-        authorship.KEY: handoff[authorship.KEY],
+        authorship.KEY: author,
         "next": next_call.call(
+            "claim_next_ready",
+            "yours: the claim that takes this issue resumes it, with these "
+            "replies; no resume_claim_handoff follows",
+        )
+        if author is not None and author["id"] == reader
+        else next_call.call(
             "resume_claim_handoff",
             "after claiming, with the generation the claim answers",
             issue_id=issue_id,
