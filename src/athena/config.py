@@ -181,7 +181,8 @@ _DECLARED: tuple[Setting, ...] = (
         "ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT",
         1000,
         "Durable check-in row ceiling per agent. Existing ids remain refreshable "
-        "at the ceiling; new ids receive `409`.",
+        "at the ceiling; a new id replaces the agent's oldest check-ins of runs "
+        "holding no live lease, and receives `409` only when none is left.",
         "server",
     ),
     Setting(
@@ -795,8 +796,9 @@ AGENT_RUN_STALE_SECONDS = _int_env("ATHENA_AGENT_RUN_STALE_SECONDS", minimum=1)
 NO_PROGRESS_RENEWALS = _int_env("ATHENA_NO_PROGRESS_RENEWALS", minimum=0)
 
 # Cooperative check-ins are operational state, not an unbounded run archive. A
-# compromised or looping token may refresh existing ids indefinitely, but cannot
-# create more durable rows for one agent after this ceiling is reached.
+# compromised or looping token may refresh existing ids indefinitely, but never
+# holds more durable rows for one agent than this ceiling: at it, a new run
+# replaces the oldest check-ins of runs that hold no live lease (D94).
 AGENT_RUN_MAX_CHECKINS_PER_AGENT = _int_env(
     "ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT", minimum=1
 )

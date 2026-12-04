@@ -105,7 +105,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_TOKEN_RATE_LIMIT_PER_MINUTE` | `120` | no | Per-bearer-token request ceiling for API/agent traffic. `0` disables it and is refused in tailnet mode. |
 | `ATHENA_AGENT_RUN_STALE_SECONDS` | `90` | no | Maximum check-in age still labeled `reporting_recently`; older reports are `stale`. |
 | `ATHENA_NO_PROGRESS_RENEWALS` | `3` | no | Renewals of one lease with no recorded work by its holder before the claim is raised as `no_progress`. `0` never raises it. |
-| `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` | `1000` | no | Durable check-in row ceiling per agent. Existing ids remain refreshable at the ceiling; new ids receive `409`. |
+| `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` | `1000` | no | Durable check-in row ceiling per agent. Existing ids remain refreshable at the ceiling; a new id replaces the agent's oldest check-ins of runs holding no live lease, and receives `409` only when none is left. |
 | `ATHENA_WORKER_STALE_SECONDS` | `90` | no | Maximum worker-heartbeat age still labeled `reporting_recently`; older workers are `stale`. Cooperative presence, never process liveness. |
 | `ATHENA_WORKER_MAX_PER_AGENT` | `50` | no | Worker-registry ceiling per agent. Existing workers stay refreshable at the ceiling; a new one is refused. |
 | `ATHENA_RUN_CONTROL_TTL_SECONDS` | `3600` | no | Lifetime of a run control when the operator names none (at least `60`). Expiry is derived at read time; nothing sweeps or writes. |
@@ -1758,11 +1758,21 @@ durable-idempotency replays; do not attach an `Idempotency-Key`. A heartbeat is
 `ATHENA_AGENT_RUN_STALE_SECONDS` (90 seconds by default), then it is `stale`.
 Client clock values cannot extend that window.
 
-To bound durable operational state, each agent may create at most
+To bound durable operational state, each agent keeps at most
 `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` distinct check-in rows (1,000 by
-default). Reaching the ceiling returns `409` for a new run id; refreshes of an
-existing id continue to work. Use stable run identifiers rather than minting a
-new id for every heartbeat.
+default). At the ceiling a new run id makes room (D94): in the same transaction,
+Athena deletes that agent's oldest check-ins (least recently reported first)
+among runs that hold no live lease, then records the new one. A run holds a
+lease when a native `claimed` or `lease_renewed` event under it names the
+current generation of a lease its agent still holds. Only when every row that
+could make room belongs to such a run is the new id refused `409`
+(`capacity_reached`, with the `limit`); refreshes of an existing id always
+work. A deleted check-in is a finished session's last report: the activity log
+keeps everything the run did, and a run that only ever checked in is no longer
+found by a run control. `athena-mcp` mints a run id per session, so a seat
+that works daily reaches the ceiling in about a year; nothing else prunes the
+table. Use stable run identifiers rather than minting a new id for every
+heartbeat.
 
 Check-ins are cooperative status only. They do not prove an OS process is alive,
 do not add activity-log events (avoiding heartbeat log spam), and do not

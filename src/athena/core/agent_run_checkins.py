@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import sqlite3
 
 from athena import config
+from athena.core import clock
 
 _TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 _MAX_RECENT_LIMIT = 500
@@ -36,6 +37,56 @@ def upsert_checkin(
         "last_seen_at = datetime('now'), last_token_id = excluded.last_token_id",
         (agent_id, run_id, token_id),
     )
+
+
+def evict_unleased(
+    conn: sqlite3.Connection,
+    *,
+    agent_id: int,
+    count: int,
+    now: datetime | None = None,
+) -> int | None:
+    """Delete ``count`` of this agent's check-in rows, oldest report first,
+    among runs that hold no live lease, without committing the caller's
+    transaction (D94). Returns how many rows went, or None when fewer than
+    ``count`` rows may go: then nothing is deleted.
+
+    A check-in is the last word of a run; the activity log keeps what the run
+    did. A run that holds a live lease keeps its row, so the operator's claim
+    card never reads a healthy holder as ``checkin_missing`` because of it."""
+    if count < 1:
+        return 0
+    # Liveness is the lease's own verdict, so it reads the app's one clock.
+    stamp = _utc_now(clock.now() if now is None else now).strftime(_TS_FORMAT)
+    # The runs this agent holds a live lease under: the run of each native
+    # `claimed` or `lease_renewed` event by the holder that names the lease's
+    # current generation, the association every lease reader makes (the
+    # fleet's claim row, a run's state). Any run of a possession counts, so a
+    # run that claimed and another that renewed are both kept. The read starts
+    # from the agent's leases, which are few, and seeks each issue's own trail:
+    # left to itself the planner walks every issue event in the workspace.
+    rows = conn.execute(
+        "WITH held(run_id) AS ("
+        "SELECT DISTINCT a.run_id FROM issue_leases l "
+        "INDEXED BY idx_issue_leases_holder "
+        "CROSS JOIN activity a INDEXED BY idx_activity_target "
+        "ON a.target_kind = 'issue' AND a.target_id = l.issue_id "
+        "WHERE l.holder_id = ? AND l.expires_at > ? "
+        "AND a.actor_id = l.holder_id AND a.imported_at IS NULL "
+        "AND a.verb IN ('claimed', 'lease_renewed') AND a.run_id IS NOT NULL "
+        "AND a.detail GLOB ('generation ' || l.generation || '; *')) "
+        "SELECT c.run_id FROM agent_run_checkins c WHERE c.agent_id = ? "
+        "AND c.run_id NOT IN (SELECT run_id FROM held) "
+        "ORDER BY c.last_seen_at, c.run_id LIMIT ?",
+        (agent_id, stamp, agent_id, count),
+    ).fetchall()
+    if len(rows) < count:
+        return None
+    conn.executemany(
+        "DELETE FROM agent_run_checkins WHERE agent_id = ? AND run_id = ?",
+        [(agent_id, row["run_id"]) for row in rows],
+    )
+    return len(rows)
 
 
 def get_checkin(

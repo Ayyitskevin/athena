@@ -187,11 +187,23 @@ def heartbeat(
                 "SELECT COUNT(*) AS n FROM agent_run_checkins WHERE agent_id = ?",
                 (agent_id,),
             ).fetchone()["n"]
-            if row_count >= config.AGENT_RUN_MAX_CHECKINS_PER_AGENT:
+            limit = config.AGENT_RUN_MAX_CHECKINS_PER_AGENT
+            # At the ceiling a new run makes room (D94): the oldest reports of
+            # runs that hold no live lease go, in this transaction. Only rows
+            # of lease-holding runs are kept at any cost, so a refusal means
+            # every row the new one would displace is such a run's.
+            if row_count >= limit and (
+                agent_run_checkins.evict_unleased(
+                    conn, agent_id=agent_id, count=row_count - limit + 1
+                )
+                is None
+            ):
                 raise AgentRunCommandError(
                     "capacity",
-                    "agent run check-in capacity reached; refresh an existing run_id",
-                    extra={"limit": config.AGENT_RUN_MAX_CHECKINS_PER_AGENT},
+                    "agent run check-in capacity reached, and too few "
+                    "check-ins of runs without a live lease remain to make "
+                    "room; refresh an existing run_id",
+                    extra={"limit": limit},
                 )
         agent_run_checkins.upsert_checkin(
             conn, agent_id=agent_id, run_id=normalized_run_id, token_id=token_id

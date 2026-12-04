@@ -124,6 +124,17 @@ why = """\
     exists precisely to report what the chain does not claim, so filtering \
     here would misstate the chain's own boundary"""
 
+# --- agent_run_checkins.py ---------------------------------------------------
+
+[[guarded]]
+module = "agent_run_checkins.py"
+function = "evict_unleased"
+pattern = 'a\.imported_at IS NULL'
+why = """\
+    the runs that keep their check-in hold a live lease, read as every \
+    lease reader does, from this instance's own claim and renewal events: \
+    an imported claim is foreign history, not a possession of this instance"""
+
 # --- agents.py ---------------------------------------------------------------
 
 [[exempt]]
