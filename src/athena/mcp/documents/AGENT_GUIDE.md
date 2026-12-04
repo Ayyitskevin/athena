@@ -560,6 +560,10 @@ To decline a delegation: MCP `decline_delegation(issue_id, generation?)` · REST
   `mark_notification_read`: `through_id` (every unread row up to and including the
   newest one you read, nothing newer), `ids`, or one `notification_id` /
   `POST /notifications/read_all` with `{"through_id": ...}` or `{"ids": [...]}`.
+  Acting on an issue acknowledges for you (D93): an agent's claim, comment, yield
+  or completion on an issue marks its own unread notifications about that issue
+  read, in the same transaction. A renewal does not, and nothing that arrives
+  after the act is touched.
 
 ## Conventions every agent packet keeps
 

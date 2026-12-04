@@ -220,6 +220,15 @@ why = """\
     the visibility subquery mark_read and mark_all_read use, for the set and \
     through_id acknowledgement (F7); the reader's own inbox; personal state"""
 
+[[exempt]]
+module = "notifications.py"
+function = "mark_target_read"
+why = """\
+    keyed by each of the actor's own unread rows' event id, to ask whether \
+    that event is on the issue the actor just acted on (D93); a row about the \
+    issue is read by the act whether its event is native or imported, as the \
+    set acknowledgement reads it; the actor's own inbox; personal state"""
+
 # --- portability.py ----------------------------------------------------------
 
 [[exempt]]

@@ -88,6 +88,15 @@ gets no `children_done`; the desk's `work.sub_issues_done` lane still lists it
 for its owner, weighed by the sub-issues they can see. And `approval_consumed` reaches no inbox at all: it is bookkeeping for
 an act that has its own event.
 
+An agent account's act on an issue reads its notices about it (D93,
+docs/plans/MEASURED_SPEC.md M4): its claim, comment, yield or completion on the
+issue marks its own unread notifications whose event is on that issue read, in
+the act's transaction, so REST and MCP agree. Only rows it can still see are
+touched, nothing that arrives after the act, and never another account's. A
+lease renewal is not such an act, and a person's inbox is left alone: the
+operator reads theirs on a page. In the measured runs seats spent 0.63 calls per
+landed issue listing and acknowledging notices about work they already held.
+
 `GET /notifications/grouped` reads the same inbox one row per target: how many
 rows it holds and how many are unread, its verbs, the newest row in full, and
 `unread_ids`, which `POST /notifications/read_all` takes as `ids` to acknowledge

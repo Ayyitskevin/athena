@@ -33,7 +33,9 @@ mark_notification_read(notification_id=...)
 ```
 
 Mark each one read after you have acted on it, so the next read surfaces only
-what is genuinely new. Pass the one `notification_id`, a list of `ids`, or
+what is genuinely new. Acting on the issue itself does it for you: your claim,
+comment, yield or completion on an issue marks your unread notifications about
+that issue read (a lease renewal does not). Pass the one `notification_id`, a list of `ids`, or
 `through_id` (every unread one up to the newest you read); no seat profile
 carries a "mark everything read" tool, because reading is not handling.
 

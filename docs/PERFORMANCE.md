@@ -97,6 +97,7 @@ makes a hot statement stop reading history adds its row here, with the test.
 | The lapsed leases the event feed's observers record | `GET /events` | `tests/test_lease_lapsed.py` |
 | The newest event the caller can see (`desk.latest_visible_event_id`), one visibility arm at a time | `GET /desk`, `POST /desk/cursor` | `tests/test_desk_trail_reads.py` |
 | The oldest events after the desk cursor (`operator_since._events_after`), one arm at a time | `GET /desk/since` | `tests/test_desk_trail_reads.py` |
+| An agent's act reading its notices about the issue (`notifications.mark_target_read`, D93): the actor's unread rows through `idx_notifications_unread`, each row's event asked by its key, never the issue's trail | `POST /issues/{id}/claim`, `/comments`, `/yield`, `/complete`, `POST /issues/claim-next` | `tests/test_notices_read_on_act.py` |
 | The ready rule (`ready_queue._evaluate`), over open candidates, once per desk read | `GET /desk`, `GET /desk/ready`, `POST /issues/claim-next` | `tests/test_ready_open_candidates.py` |
 | The `is:ready` query atom (`ready_queue.ready_clause`), over the same open candidates | `GET /issues?q=is:ready`, saved filters | `tests/test_ready_open_candidates.py` (its work; its plan is the calling query's) |
 | The project brief's latest completion per issue (`project_brief._build`), one seek of each issue's own trail down `idx_activity_target` | `GET /projects/{id}/brief` | `tests/test_history_bounded_reads.py` (its plan, and its work as other projects' history grows) |

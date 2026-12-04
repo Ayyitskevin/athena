@@ -51,6 +51,7 @@ from athena.core import (
     db,
     identity,
     next_call,
+    notification_commands,
     notifications,
     packet_time,
     reported_usage,
@@ -656,6 +657,9 @@ def claim_issue(
         )
         if renewed:
             _count_renewal(conn, actor=actor, issue_id=issue_id, lease=lease)
+        else:
+            # Taking the issue reads what the claimant was told of it (D93).
+            notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
         lease["open_claim_handoff"] = claim_handoffs.get_open_handoff(conn, issue_id)
         # The issue's current ETag, read in this transaction, so a holder that
         # only renews (no If-Match, A12) still sees that the issue changed:
@@ -1455,6 +1459,7 @@ def yield_claim(
                 "lease_generation_mismatch",
                 "lease generation changed before release",
             )
+        notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
         return handoff
 
 
@@ -1687,6 +1692,7 @@ def complete_claim(
                 reported=report,
                 commit=False,
             )
+            notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
         elif report:
             raise IssueCommandError(
                 "invalid",

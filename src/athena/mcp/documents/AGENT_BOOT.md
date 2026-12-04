@@ -86,7 +86,9 @@ file's section census.
   `mark_notification_read` with `through_id` set to the newest id you read
   (nothing newer is touched), with `ids`, or with one `notification_id`.
   There is no bulk acknowledgement.
-  A desk preview, cursor advance, or claim completion is not acknowledgment.
+  A desk preview or a cursor advance is not acknowledgment. Your claim,
+  comment, yield or completion on an issue is, for your notifications about
+  that issue (D93); a lease renewal is not.
 - Escape hatch: reading `athena.db` directly is last-resort triage — say so
   out loud when you do it. Writing to it directly is NEVER allowed: it
   bypasses scopes, the activity trail, undo, and the hash chain.
