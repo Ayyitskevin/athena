@@ -197,7 +197,10 @@ Take `issue_etag` from this packet. It is the same value as the `ETag` header on
 When the issue's project has a description, the packet carries it as `project`,
 with the pages the description links inline: that is where an operator writes how
 work is done there (where the repository is, how to test). Read it before you
-start ([WORK_CONTEXT.md](WORK_CONTEXT.md#the-projects-own-rules)).
+start ([WORK_CONTEXT.md](WORK_CONTEXT.md#the-projects-own-rules)). A page this
+session was already sent whole comes back as a stub, `unchanged: true`, whose
+`next` sends it again (`repeat=true`;
+[WORK_CONTEXT.md](WORK_CONTEXT.md#read-once-a-session)).
 
 `work_order` says, before you claim, whether the issue says what done means. The
 issue template writes the body as six Markdown headings (`## Goal`, `## Context`,

@@ -54,15 +54,40 @@ _BUDGET: ContextVar[int | None] = ContextVar("athena_mcp_budget", default=None)
 #: Where an object records what the budget cut: ``{path: {total, next}}``.
 TRUNCATED_KEY = "_truncated"
 
+#: What the tool call in progress asked to be shown of its answer as it is
+#: sent (``when_sent``); None outside a tool call.
+_SENT: ContextVar[list[Callable[[dict[str, Any]], None]] | None] = ContextVar(
+    "athena_mcp_sent", default=None
+)
+
 
 @contextmanager
 def budget(chars: int | None) -> Iterator[None]:
     """Hold the helpers below to ``chars`` for the duration of one tool call."""
     token = _BUDGET.set(chars)
+    shown = _SENT.set([])
     try:
         yield
     finally:
+        _SENT.reset(shown)
         _BUDGET.reset(token)
+
+
+def when_sent(callback: Callable[[dict[str, Any]], None]) -> None:
+    """Show ``callback`` this tool call's answer as it is sent: after the
+    budget cut it, so what a session remembers it was given (M5's read-once
+    memory) is what it was given, not what the tool built."""
+    shown = _SENT.get()
+    if shown is None:
+        raise RuntimeError("when_sent is for a tool call in progress")
+    shown.append(callback)
+
+
+def sent(answer: dict[str, Any]) -> dict[str, Any]:
+    """``answer``, shown first to whatever the tool call asked (``when_sent``)."""
+    for callback in _SENT.get() or ():
+        callback(answer)
+    return answer
 
 
 def answer_text(value: Any) -> str:

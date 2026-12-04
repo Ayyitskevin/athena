@@ -2243,11 +2243,13 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         work_context_tool = tools["get_issue_work_context"]
         # One name for the issue, its number or its key (tests/test_habit.py);
         # brief is the compact packet (tests/test_work_context_brief.py);
-        # explain restores the fixed texts (tests/test_answer_glossary.py).
+        # explain restores the fixed texts (tests/test_answer_glossary.py);
+        # repeat sends again a page sent earlier (tests/test_read_once.py).
         assert set(work_context_tool.inputSchema["properties"]) == {
             "issue_id",
             "brief",
             "explain",
+            "repeat",
         }
         assert "ref" not in work_context_tool.inputSchema.get("required", [])
         work_context_description = work_context_tool.description.lower()

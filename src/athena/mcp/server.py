@@ -1651,13 +1651,13 @@ def _one_object(function, *, read_only: bool, budget: int | None = None):
                     "not its declared result shape"
                 )
             if shape is ObjectShape and budget is not None:
-                return results.fit_object(
+                result = results.fit_object(
                     result,
                     _budget_cuts(name, result, kwargs),
                     rest=_budget_rest(name, result, kwargs),
                     keep=_budget_keep(name),
                 )
-            return result
+            return results.sent(result)
 
     shaped.__signature__ = signature.replace(  # type: ignore[attr-defined]
         return_annotation=shape

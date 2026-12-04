@@ -4,12 +4,14 @@ Registered by mcp.server.build_server."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+import hashlib
+import json
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from athena.aegis import fleet_attention, fleet_metrics, fleet_work, issue_narrative
-from athena.core import tokens
+from athena.core import authorship, next_call, tokens
 from athena.core.notification_commands import MAX_ACKNOWLEDGE_IDS
 from athena.mcp import results
 from athena.mcp.results import ListResult, listing, paged, window
@@ -102,6 +104,99 @@ def as_answered(packet, *, explain: bool):
     return packet
 
 
+#: What a project page sent earlier says in its place (M5, D92): where it
+#: went and the call that sends it again, for an agent that never saw it.
+PAGE_SENT_HINT = (
+    "this page was sent whole earlier in this session and has not changed "
+    "since; this call sends it again"
+)
+
+
+def _project_pages(packet: Any) -> list | None:
+    """The work context's project pages (``project.pages.items``), or None."""
+    if not isinstance(packet, dict):
+        return None
+    pages = ((packet.get("project") or {}).get("pages") or {}).get("items")
+    return pages if isinstance(pages, list) else None
+
+
+def _page_digest(page: dict) -> str:
+    """One page as it was sent, by content: any change to it, a cut
+    included, is a different page."""
+    text = json.dumps(page, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _sent_whole(page: Any) -> bool:
+    """Whether a page item carries its whole body: not clipped by the packet,
+    nor by this answer's budget."""
+    body = page.get("body") if isinstance(page, dict) else None
+    return (
+        isinstance(body, dict)
+        and body.get("truncated") is False
+        and isinstance(body.get("text"), str)
+        and len(body["text"]) == body.get("total_chars")
+        and not page.get("unchanged")
+    )
+
+
+def read_once(packet: Any, sent: dict[int, str], *, again: bool) -> Any:
+    """The work context with each project page this session was already sent
+    whole, and that has not changed since, as a stub that names the call that
+    sends it again (M5 of docs/plans/MEASURED_SPEC.md, D92).
+
+    A project's conventions page travels with every work context of its
+    issues: about a quarter of a 6.6 KB packet, read 1.73 times per issue in
+    the measured runs. ``sent`` is this athena-mcp process's memory, by page
+    id, of the page as it was sent; the server keeps nothing, so a new session
+    (or a restart) is sent every page whole. A page is remembered only as the
+    answer carried it after its budget, and only whole; a changed page differs
+    from what was remembered and is sent whole again. ``again`` (repeat=true,
+    or explain=true, which answers what REST answers) sends every page whole."""
+    pages = _project_pages(packet)
+    if pages is None:
+        return packet
+    if not again:
+        issue_id = packet["issue"]["id"]
+        packet["project"]["pages"]["items"] = [
+            _shorter(page, _page_stub(page, issue_id))
+            if isinstance(page, dict)
+            and page.get("id") in sent
+            and sent[page["id"]] == _page_digest(page)
+            else page
+            for page in pages
+        ]
+
+    def remember(answer: dict[str, Any]) -> None:
+        for page in _project_pages(answer) or ():
+            if _sent_whole(page):
+                sent[page["id"]] = _page_digest(page)
+
+    results.when_sent(remember)
+    return packet
+
+
+def _shorter(page: dict, stub: dict) -> dict:
+    """The stub, where it is shorter than the page it stands for: a page of a
+    line or two is cheaper sent again than named."""
+    return (
+        stub if results.serialized_size(stub) < results.serialized_size(page) else page
+    )
+
+
+def _page_stub(page: dict, issue_id: int) -> dict:
+    """A project page sent earlier, in place: what names it, who wrote its
+    title, that it is unchanged, and the call that sends it again."""
+    stub = {"kind": "page", "id": page["id"], "title": page.get("title")}
+    if authorship.KEY in page:
+        stub[authorship.KEY] = page[authorship.KEY]
+    stub["unchanged"] = True
+    stub["next"] = next_call.call(
+        "get_issue_work_context", PAGE_SENT_HINT, issue_id=issue_id, repeat=True
+    )
+    return stub
+
+
 def _comment_row(row: dict, include_body: bool, max_chars: int) -> dict:
     """A comment as a list row: an excerpt by default, or its body up to
     ``max_chars``, marked when cut and naming the call that reads the rest of
@@ -133,6 +228,9 @@ def register_read_tools(tool, mutation_tool, client) -> None:
     #: Where this session's waits have read to, by the filters of the read
     #: (habit E4.1). One server is one session, so this is the session's.
     wait_places: dict[tuple, int] = {}
+    #: The project pages this session was sent whole, as they were sent, by
+    #: page id (M5, D92): process memory, never the server's.
+    pages_sent: dict[int, str] = {}
 
     # --- search & read ------------------------------------------------------
 
@@ -361,6 +459,7 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         issue_id: int | None = None,
         brief: bool = False,
         explain: bool = False,
+        repeat: bool = False,
     ) -> dict:
         """A bounded, current packet: one visible issue (issue_id: its number
         or key) and its visible supporting docs. brief=true keeps
@@ -374,7 +473,11 @@ def register_read_tools(tool, mutation_tool, client) -> None:
             _issue_ref(ref, issue_id),
             **work_context_read(brief=brief, explain=explain),
         )
-        return as_answered(packet, explain=explain)
+        return read_once(
+            as_answered(packet, explain=explain),
+            pages_sent,
+            again=repeat or explain,
+        )
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_history(

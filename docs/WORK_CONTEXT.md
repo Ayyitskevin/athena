@@ -493,6 +493,31 @@ The key is absent when the issue has no project or the project has no
 description, so such a packet is the one it always was. The brief packet does
 not carry it.
 
+### Read once a session
+
+Over MCP a project page is sent whole once a session (M5 of
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). Within one `athena-mcp`
+process, a page in `project.pages.items` that the process already sent whole, and
+that has not changed since, comes back as a stub (unless the page is shorter than
+its stub: a page of a line is cheaper sent again than named):
+
+```json
+{"kind": "page", "id": 4, "title": "How we work",
+ "authored_by": {"id": 1, "is_agent": false}, "unchanged": true,
+ "next": {"tool": "get_issue_work_context",
+          "arguments": {"issue_id": 7, "repeat": true},
+          "hint": "this page was sent whole earlier in this session and has not changed since; this call sends it again"}}
+```
+
+`get_issue_work_context(issue_id=..., repeat=true)` sends every page whole again:
+a session that lost the page (a compacted context, say) gets it back with the
+call the stub names. A page whose text, title or author changed is sent whole and
+remembered as it is now. The memory is the process's, never the server's (D92): a
+new process, such as a restarted session, is sent every page whole, and REST
+always answers the whole packet. A page is remembered only as the answer carried
+it, after the tool's budget, and only whole, so a page the packet or the budget
+cut is never a stub. `explain=true` answers what REST answers, whole.
+
 ## Definition of done
 
 A project may keep a checklist as an ordinary Mentor page carrying the label
