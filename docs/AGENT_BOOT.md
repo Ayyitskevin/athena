@@ -151,8 +151,9 @@ an admin token.
 it does not replace desk boot or full issue work context for claims and recovery.
 `claim_next_ready(project_id=..., idempotency_key=...)` uses one atomic server
 pickup; omitted project means all eligible projects plus backlog. It refuses while
-that account holds any active lease. Its receipts may be historical on replay, so
-read current full context before work. See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md).
+that account holds any active lease. It answers with `work`, the claimed issue's
+brief work context; its receipts may be historical on replay, so read current full
+context before work. See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md).
 
 ## Read less per issue: `brief=true`
 

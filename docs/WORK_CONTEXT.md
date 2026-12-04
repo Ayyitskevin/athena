@@ -84,7 +84,13 @@ null. `how_to_claim.claimant_prerequisite` keeps `satisfied_at_read` and
 texts, so lean it only drops its null keys.
 
 - MCP: `get_issue_work_context` answers lean, full or brief;
-  `explain=true` answers the full packet, exactly as before.
+  `explain=true` answers the full packet, exactly as before. A claim that
+  acquires (`claim_issue` without a generation, a successful
+  `claim_next_ready`) answers with the lean brief packet as `work`, the same
+  object, so no read of the issue follows a claim (M2 of
+  [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). Over the tool's budget it
+  gives up its dependency rows first and its description last, each cut naming
+  the call that reads it on.
 - REST: `GET /issues/{ref}/work-context` answers the full packet unless you
   send `?lean=true` (with or without `brief=true`). Both carry the same `ETag`:
   the tag is the snapshot's, not the shape's.

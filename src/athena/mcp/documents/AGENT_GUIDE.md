@@ -221,9 +221,15 @@ REST `POST /issues/claim-next`. Omit project for all eligible projects and backl
 It atomically checks readiness and acquires one issue, refusing queue pickup while
 your account holds any active lease. The bound 1–5 controls candidate attempts.
 No caller `If-Match` is accepted on that route: the server selects the revision.
-Read the returned issue's full context before work and resume an open handoff.
+Over MCP the answer carries `work`: the issue's brief work context, the packet
+`get_issue_work_context(issue_id=..., brief=true)` answers, with its body, ETag,
+dependencies, warnings, work order and the generation you now hold. So no
+`get_issue` follows a claim. Read the full context when you need its comments,
+activity or an open handoff, and resume an open handoff. The REST answer does
+not carry `work`.
 Keyed responses, including no-work outcomes, are historical receipts; replay never
-renews or reacquires. A new poll needs a new key, after reconciling uncertain work.
+renews or reacquires, and reads no `work`. A new poll needs a new key, after
+reconciling uncertain work.
 See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md) for receipt expiry and the
 `already_holding`, `nothing_ready`, and `candidates_conflicted` outcomes; optional
 `paths` are declared on the claim it makes (below).
@@ -300,7 +306,8 @@ HTTP 428. A stale ETag returns `412 precondition_failed`. Read the issue again, 
 decide.
 
 A free issue, claimed with a correct ETag and no generation, returns a new
-`generation` with HTTP 201.
+`generation` with HTTP 201. Over MCP that answer also carries `work`, the issue's
+brief work context, as a pickup's does; a renewal's does not.
 
 **Declared paths.** `claim_issue(issue_id, if_match, paths=...)` and
 `claim_next_ready(paths=...)` fence the relative POSIX files you will touch.

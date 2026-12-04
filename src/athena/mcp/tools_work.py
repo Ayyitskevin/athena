@@ -4,16 +4,20 @@ Registered by mcp.server.build_server."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any
 
+import httpx
 from pydantic import Field, SkipValidation, ValidationError, WithJsonSchema
 
 from athena.aegis import issue_commands, lease_commands
 from athena.aegis.review_models import CandidateSubmission, ReviewCandidateId
-from athena.core import tokens
+from athena.core import next_call, tokens
 from athena.core.request_models import CoordinationRootSelector
 from athena.mcp import results
+from athena.mcp.client import AthenaError
 from athena.mcp.results import ListResult, listing
+from athena.mcp.tools_read import BRIEF_WORK, as_answered
 from athena.mcp.server import (
     ADDS,
     CONDUCTOR,
@@ -59,6 +63,31 @@ _REPORT_ITEMS = lease_commands.report_item_schemas()
 # empty, and an operator reading it sees why they say so little.
 QUESTION_ONLY_WORK = "Nothing is handed back: this yield only asks a question."
 QUESTION_ONLY_RESUME = "Read the answer, then go on from where the issue stands."
+
+
+def with_work(answer: dict, issue_id: int, read: Callable[[], Any]) -> dict:
+    """A claim's answer with the claimed issue's brief work context as
+    ``work`` (M2): ``read`` makes the read get_issue_work_context(brief=true)
+    makes, here, so the REST claim answer stays as it was (D90), and the two
+    answer one object. Of the issues an Athena seat landed, 14 of 29 get_issue
+    reads came straight after a claim that answered with the lease alone.
+
+    The claim stands whatever this read meets: a refused or failed read is
+    said in ``work``, with the call that makes it, never raised over a lease
+    the seat now holds."""
+    try:
+        work = as_answered(read(), explain=False)
+    except (AthenaError, httpx.HTTPError) as exc:
+        work = {
+            "unread": getattr(exc, "code", None) or type(exc).__name__,
+            "next": next_call.call(
+                "get_issue_work_context",
+                "the claim stands; this reads its work",
+                issue_id=issue_id,
+                brief=True,
+            ),
+        }
+    return {**answer, "work": work}
 
 
 def _report_list(name: str, maximum: int) -> WithJsonSchema:
@@ -281,17 +310,18 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         To acquire, omit generation and pass as if_match the issue ETag you
         reviewed (`_etag` from get_issue; `issue_etag` from
         get_issue_work_context or my_desk work.ready: the same value),
-        else 428. To renew one you hold, pass your generation (the 428 names
-        it); if_match only with paths or coordination_root. Renewals without
-        progress (3 by default) raise the claim to whoever answers for it; a
-        comment on where the work stands resets the count.
+        else 428; the claim answers with work, its brief work context. To
+        renew one you hold, pass your generation (the 428 names it); if_match
+        only with paths or coordination_root. Renewals without progress (3 by
+        default) raise the claim to whoever answers for it; a comment on
+        where the work stands resets the count.
 
         paths (relative POSIX files) are fenced against other active leases as
         my_desk's office.fence says; an overlap refuses 409 fence_overlap. With
         a root catalog, pass the operator's coordination_root. No selector
         leaves the fence unresolved; a stale explicit selector refuses and
         never falls back."""
-        return client.claim_issue(
+        claimed = client.claim_issue(
             issue_id,
             if_match=if_match,
             generation=generation,
@@ -301,6 +331,15 @@ def register_work_tools(tool, mutation_tool, client) -> None:
                 None if coordination_root is None else coordination_root.model_dump()
             ),
             idempotency_key=idempotency_key,
+        )
+        # A renewal takes nothing new: the work it holds was read with the
+        # claim that took it. A replay is a receipt, and reads nothing now.
+        if generation is not None or claimed.get("_replayed"):
+            return claimed
+        return with_work(
+            claimed,
+            issue_id,
+            lambda: client.get_issue_work_context(str(issue_id), **BRIEF_WORK),
         )
 
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
@@ -316,20 +355,29 @@ def register_work_tools(tool, mutation_tool, client) -> None:
         backlog. limit (1-5) bounds candidates, not acquisitions; paths are
         fenced as claim_issue's.
 
-        Returns claimed=true with the lease generation, tags and any
-        open_handoff (read the work context, then resume_claim_handoff), or
+        Returns claimed=true with the lease, work (its brief work context)
+        and any open_handoff (then resume_claim_handoff), or
         claimed=false with reason already_holding (you hold a lease),
         nothing_ready, candidates_conflicted, fence_overlap or
         fence_unresolved. Either carries review_request, a review asked of you
         with its claim_issue call, or null. An issue you completed and a
         needs_input yield wait until someone else acts. A replay answers the
         historical receipt; a fresh poll needs a new key."""
-        return client.claim_next_ready(
+        picked = client.claim_next_ready(
             limit=limit,
             lease_seconds=lease_seconds,
             project_id=project_id,
             paths=paths,
             idempotency_key=idempotency_key,
+        )
+        # A replay is a historical receipt: it reads no current context.
+        if picked.get("claimed") is not True or picked.get("_replayed"):
+            return picked
+        taken = picked["issue"]["id"]
+        return with_work(
+            picked,
+            taken,
+            lambda: client.get_issue_work_context(str(taken), **BRIEF_WORK),
         )
 
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)

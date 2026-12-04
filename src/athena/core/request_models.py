@@ -25,12 +25,14 @@ class RequestBody(BaseModel):
 
 
 class CoordinationRootSelector(BaseModel):
-    """A ``coordination_root`` selector: one root of this instance's root
-    catalog, named by the catalog's digest and the root's key. The operator
-    hands it out through the qualification workflow (docs/ACTIVE_WORK.md); no
-    read returns it. The claim command validates it again and resolves it; this
-    model only closes the shape an agent may send."""
+    """One root of this instance's root catalog, by the catalog's digest and
+    the root's key. The operator hands it out (docs/ACTIVE_WORK.md); no read
+    returns it."""
 
+    # The schema's description is listed to every agent that carries
+    # claim_issue, so it says what decides a call. The claim command validates
+    # the selector again and resolves it; this model only closes the shape an
+    # agent may send.
     model_config = ConfigDict(extra="forbid", strict=True)
 
     catalog_sha256: str = Field(

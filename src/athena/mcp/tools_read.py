@@ -73,6 +73,35 @@ def _issue_ref(ref: str | None, issue_id: int | None) -> str:
     return ref if ref is not None else str(issue_id)
 
 
+def work_context_read(*, brief: bool, explain: bool) -> dict[str, bool]:
+    """The options get_issue_work_context reads its packet with: lean unless
+    ``explain`` (AD2), which makes exactly the call this tool made before AD2."""
+    options = {"brief": True} if brief else {}
+    if not explain:
+        options["lean"] = True
+    return options
+
+
+#: The packet a claim that acquires answers with as ``work`` (M2): the one
+#: get_issue_work_context(brief=true) reads, so the two are one object.
+BRIEF_WORK = work_context_read(brief=True, explain=False)
+
+
+def as_answered(packet, *, explain: bool):
+    """A work-context packet as this session is answered it: without the
+    packet's own tag, which only the explained packet carries, as
+    ``work_context_etag``."""
+    # Beside an issue, `_etag` is the issue's (habit E3.1): a conductor took
+    # the last `_etag` it saw here to claim_issue, and was refused 412. The
+    # packet's own tag goes by the name claim_next_ready gives it, and only
+    # the explained packet carries it: no tool takes it.
+    if isinstance(packet, dict) and "_etag" in packet:
+        own = packet.pop("_etag")
+        if explain:
+            packet["work_context_etag"] = own
+    return packet
+
+
 def _comment_row(row: dict, include_body: bool, max_chars: int) -> dict:
     """A comment as a list row: an excerpt by default, or its body up to
     ``max_chars``, marked when cut and naming the call that reads the rest of
@@ -341,20 +370,11 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         Not a claim or lease; it does not guarantee readiness, unblocked
         status, liveness or replayability. explain=true inlines
         athena://answers/glossary."""
-        # explain=true makes exactly the call this tool made before AD2.
-        options = {"brief": True} if brief else {}
-        if not explain:
-            options["lean"] = True
-        packet = client.get_issue_work_context(_issue_ref(ref, issue_id), **options)
-        # Beside an issue, `_etag` is the issue's (habit E3.1): a conductor took
-        # the last `_etag` it saw here to claim_issue, and was refused 412. The
-        # packet's own tag goes by the name claim_next_ready gives it, and only
-        # the explained packet carries it: no tool takes it.
-        if isinstance(packet, dict) and "_etag" in packet:
-            own = packet.pop("_etag")
-            if explain:
-                packet["work_context_etag"] = own
-        return packet
+        packet = client.get_issue_work_context(
+            _issue_ref(ref, issue_id),
+            **work_context_read(brief=brief, explain=explain),
+        )
+        return as_answered(packet, explain=explain)
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_history(

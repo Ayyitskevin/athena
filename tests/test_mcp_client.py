@@ -1728,6 +1728,18 @@ def test_error_surfaces_status_and_detail(tmp_path):
 
 # --- MCP wiring (requires the `mcp` extra; installed by the dev group, so these
 # fail on an incomplete environment rather than skipping) -------------------------
+
+
+def _mutation_call(client: _MCPRecordingAthenaClient, tool_name: str) -> tuple:
+    """The one recorded call the tool made to its own client method, and the
+    record cleared. A claim that acquires reads its work after it (M2 of
+    docs/plans/MEASURED_SPEC.md), so the mutation is not always the last call."""
+    made = [call for call in client.calls if call[0] == tool_name]
+    client.calls.clear()
+    assert len(made) == 1, made
+    return made[0]
+
+
 @pytest.mark.parametrize(
     ("tool_name", "arguments"),
     MCP_MUTATION_CASES,
@@ -1747,7 +1759,7 @@ def test_every_mcp_mutation_forwards_the_optional_key(tool_name, arguments):
             tool_arguments["idempotency_key"] = key
         asyncio.run(server.call_tool(tool_name, tool_arguments))
 
-        called_name, _, kwargs = client.calls.pop()
+        called_name, _, kwargs = _mutation_call(client, tool_name)
         assert called_name == tool_name
         assert kwargs["idempotency_key"] == key
 
@@ -1767,7 +1779,7 @@ def test_guarded_mcp_issue_mutations_forward_if_match(tool_name, arguments):
 
     asyncio.run(server.call_tool(tool_name, {**arguments, "if_match": '"current"'}))
 
-    called_name, _, kwargs = client.calls.pop()
+    called_name, _, kwargs = _mutation_call(client, tool_name)
     assert called_name == tool_name
     assert kwargs["if_match"] == '"current"'
 

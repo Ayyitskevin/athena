@@ -606,6 +606,9 @@ def test_nothing_the_budget_cut_is_cut_silently(budget_run):
         "get_issue_work_context",
         "list_issue_comments",
         "get_issue_prior_text",
+        # The claim answers with the large issue's brief work context (M2),
+        # whose description gives way to the lease, and get_issue reads on.
+        "claim_issue",
     ):
         assert name in cut, sorted(cut)
     # With every desk lane at its maximum, the desk and a project floor are cut

@@ -797,6 +797,10 @@ def _budget_cuts(
         ]
     if name == "get_issue_work_context" and isinstance(result.get("issue"), dict):
         return _work_context_cuts(result)
+    if name in _CLAIMS_WITH_WORK and isinstance(
+        (result.get("work") or {}).get("issue"), dict
+    ):
+        return _claim_work_cuts(result["work"])
     if name == "list_my_delegated_work":
         offset = int(arguments.get("offset") or 0)
         return [
@@ -892,6 +896,46 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
     ]
 
 
+# The claims that answer with the claimed issue's brief work context (M2).
+_CLAIMS_WITH_WORK = frozenset({"claim_issue", "claim_next_ready"})
+# Its dependency groups, least valuable first: the open blockers go last.
+_WORK_DEPENDENCY_CUTS = ("relates", "blocks", "blocked_by", "open_blockers")
+
+
+def _claim_work_cuts(work: dict[str, Any]) -> list[results.Cut]:
+    """A claim's ``work`` gives up its dependency rows first, each group read
+    whole again by the brief work context, and its description last, down to
+    ``results.TEXT_FLOOR``, read on by get_issue. The lease and any handoff
+    beside it are the claim itself: no declared cut gives them up for the
+    work, and what is still over budget is cut by shape."""
+    issue_id = work["issue"]["id"]
+    again = {
+        "tool": "get_issue_work_context",
+        "arguments": {"issue_id": issue_id, "brief": True},
+    }
+
+    def group_cut(group: str) -> results.Cut:
+        def clipped(fitted: dict[str, Any], kept: int) -> None:
+            fitted["work"]["dependencies"][group]["clipped"] = True
+
+        return results.Cut(
+            ("work", "dependencies", group, "items"), lambda kept: again, clipped
+        )
+
+    def description_cut(fitted: dict[str, Any], kept: int) -> None:
+        fitted["work"]["issue"]["description"]["truncated"] = True
+
+    return [
+        *(group_cut(group) for group in _WORK_DEPENDENCY_CUTS),
+        results.Cut(
+            ("work", "issue", "description", "text"),
+            lambda kept: _issue_reader(issue_id, kept),
+            description_cut,
+            floor=results.TEXT_FLOOR,
+        ),
+    ]
+
+
 # The desk's lanes that a seat tool pages on its own: the structural cut names
 # that tool; every other place in the desk is read on by my_desk(section=...).
 _DESK_LANE_READERS: Mapping[tuple[str, ...], Callable[[int], dict[str, Any]]] = (
@@ -937,7 +981,22 @@ def _budget_rest(
 ) -> results.Reader | None:
     """The call that reads on from a structural cut (results.shrink), or None
     for a tool no call reads on. A sectioned tool reads every place of its
-    answer by `section`; the desk reads three lanes by their own paging tool."""
+    answer by `section`; the desk reads three lanes by their own paging tool.
+    A claim's work, cut by shape, is read again by the brief work context."""
+    if name in _CLAIMS_WITH_WORK and isinstance(
+        (result.get("work") or {}).get("issue"), dict
+    ):
+        issue_id = result["work"]["issue"]["id"]
+
+        def work_again(path: results.Path, kept: int) -> dict[str, Any] | None:
+            if path[:1] != ("work",):
+                return None
+            return {
+                "tool": "get_issue_work_context",
+                "arguments": {"issue_id": issue_id, "brief": True},
+            }
+
+        return work_again
     if name not in _SECTIONED:
         return None
     fixed = {key: arguments[key] for key in _SECTIONED[name]}

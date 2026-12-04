@@ -239,8 +239,10 @@ For server-selected work, call
 acquisition are atomic, and any active possession by the account returns
 `already_holding`. Ordinary direct claims retain their multiple-possession policy.
 The other no-acquisition outcomes are `nothing_ready` and `candidates_conflicted`;
-the latter replaces the former client-only `lost_race` result. Fetch full work
-context before working and resume any open handoff explicitly.
+the latter replaces the former client-only `lost_race` result. The answer carries
+`work`, the issue's brief work context: its body, ETag, dependencies and work
+order. Fetch the full work context when you need its comments or an open handoff,
+and resume any open handoff explicitly.
 
 For an uncertain retry, reuse the exact key, credential and request. The run
 may differ: a restarted session has a new run id, and its retry still replays.

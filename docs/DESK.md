@@ -288,7 +288,10 @@ its attempt records only the visible issue ID and generic `conflict` outcome.
 The response has `schema: athena.ready_claim.v1`, `observed_at`, `claimed` and
 `attempts`. A successful acquisition includes the lease (with `generation`),
 `issue_etag`, `work_context_etag`, `previous_lease` and `open_handoff`. It has no
-top-level ETag. No caller `If-Match` is accepted on this selection route; a direct
+top-level ETag. Over MCP a successful acquisition also carries `work`, the
+issue's brief work context (the packet `get_issue_work_context(issue_id=...,
+brief=true)` answers), read by `athena-mcp` after the claim (D90 of
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)); a replayed receipt reads none. No caller `If-Match` is accepted on this selection route; a direct
 `claim_issue` against a revision you chose still requires that revision's tag.
 No-acquisition outcomes are:
 

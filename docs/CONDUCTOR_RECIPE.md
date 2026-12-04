@@ -128,8 +128,10 @@ The empty outcomes are `already_holding`, `nothing_ready`, or
 Choose an `idempotency_key` before a retryable pickup and preserve its credential
 and arguments; a restarted session may retry under its new run id. Success and
 empty outcomes both replay as historical
-receipts; a replay never renews or reacquires. Read current full work context before
-work and explicitly resume an open handoff. A new poll uses a new key; an uncertain
+receipts; a replay never renews or reacquires. Over MCP a claim that acquires
+answers with `work`, the issue's brief work context (its body, ETag, dependencies and
+work order), so no read of the issue follows it. Read current full work context
+before work for its comments and handoff, and explicitly resume an open handoff. A new poll uses a new key; an uncertain
 outcome needs reconciliation first. See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md)
 for finite receipt retention and fail-closed retry boundaries.
 
