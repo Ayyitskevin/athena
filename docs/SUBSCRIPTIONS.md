@@ -92,7 +92,12 @@ an act that has its own event.
 rows it holds and how many are unread, its verbs, the newest row in full, and
 `unread_ids`, which `POST /notifications/read_all` takes as `ids` to acknowledge
 that group and nothing else. It scans the newest 200 rows; `complete` says
-whether that was the whole inbox. `GET /notifications` is unchanged.
+whether that was the whole inbox. When it was not, `has_more` is true and
+`next_cursor`, sent back as `cursor` (D2), groups the next 200 rows below the
+oldest one scanned: a target may appear again there, counted from those rows.
+`list_notifications` names that cursor as its `next`, where it used to answer
+`truncated` with no way on once an inbox passed 200 rows (measured
+specification M9). `GET /notifications` is unchanged.
 
 ## Visibility
 

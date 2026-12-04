@@ -440,12 +440,15 @@ class AthenaClient:
             )
         return self._result(self._client.get(f"/issues/{ref}/work-context"))
 
-    def get_issue_history(self, issue_id: int, *, limit: int | None = None) -> Any:
-        """Read one issue's bounded operator run narrative."""
+    def get_issue_history(
+        self, issue_id: int, *, limit: int | None = None, cursor: str | None = None
+    ) -> Any:
+        """Read one issue's bounded operator run narrative, from the previous
+        page's ``next_cursor`` when given."""
         return self._result(
             self._client.get(
                 f"/issues/{issue_id}/history",
-                params=self._params(limit=limit),
+                params=self._params(limit=limit, cursor=cursor),
             )
         )
 
@@ -1411,11 +1414,16 @@ class AthenaClient:
             params["unread"] = True
         return self._result(self._client.get("/notifications", params=params))
 
-    def list_notification_groups(self, *, unread: bool = False, limit: int = 50) -> Any:
-        """The inbox one row per target (AD12): ``GET /notifications/grouped``."""
+    def list_notification_groups(
+        self, *, unread: bool = False, limit: int = 50, cursor: str | None = None
+    ) -> Any:
+        """The inbox one row per target (AD12): ``GET /notifications/grouped``,
+        from the previous scan's ``next_cursor`` when given."""
         params: dict[str, Any] = {"limit": limit}
         if unread:
             params["unread"] = True
+        if cursor is not None:
+            params["cursor"] = cursor
         return self._result(self._client.get("/notifications/grouped", params=params))
 
     def mark_notification_read(

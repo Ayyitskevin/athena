@@ -158,6 +158,13 @@ why = """\
     completion; an imported one is another instance's history and must not \
     raise an attention row here, and an imported claim must not close one"""
 
+# --- issue_narrative.py ------------------------------------------------------
+
+[[exempt]]
+module = "issue_narrative.py"
+function = "_trail_runs"
+why = "run-scoped; imported rows carry NULL run coordinates"
+
 # --- lease_progress.py -------------------------------------------------------
 
 [[guarded]]

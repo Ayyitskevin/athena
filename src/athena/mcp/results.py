@@ -177,6 +177,48 @@ def cursor_page(fetch: Callable[[int], CursorPage], *, limit: int) -> ListResult
         rows, next_cursor, has_more = fetch(asked)
 
 
+def cursor_object(
+    fetch: Callable[[int], dict[str, Any]],
+    *,
+    limit: int,
+    field: str,
+    reader: Callable[[dict[str, Any], int], dict[str, Any] | None],
+) -> dict[str, Any]:
+    """An object answer whose list ``field`` pages by the route's own cursor,
+    as :func:`cursor_page` pages a list: ``fetch(n)`` reads ``n`` rows, and
+    ``reader(answer, n)`` names the call that reads on from that answer (None
+    when nothing is left), recorded under ``_truncated[field]``.
+
+    Over the call's budget the route is asked again for the rows that fit, so
+    the cursor named is always one the route handed out for the rows shown."""
+    asked = limit
+    while True:
+        answer = fetch(asked)
+        continuation = reader(answer, asked)
+        if continuation is not None:
+            marks = dict(answer.get(TRUNCATED_KEY) or {})
+            marks[field] = {"next": continuation}
+            answer = {**answer, TRUNCATED_KEY: marks}
+        cap = _BUDGET.get()
+        rows = answer.get(field)
+        if (
+            cap is None
+            or not isinstance(rows, list)
+            or len(rows) < 2
+            or serialized_size(answer) <= cap
+        ):
+            return answer
+        shown = rows  # narrowed to a list for the closure below
+        kept = _largest_fitting(
+            lambda n: serialized_size({**answer, field: shown[:n]}) <= cap,
+            1,
+            len(rows) - 1,
+        )
+        asked = min(kept, asked - 1)
+        if asked < 1:
+            return answer
+
+
 def _rows_within(items: list[Any], next_cursor: str | None, cap: int) -> int:
     """How many of ``items`` a truncated envelope holds within ``cap`` (at least
     one). The shorter page's cursor is not known until it is read; this page's

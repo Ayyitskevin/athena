@@ -30,6 +30,19 @@ FAIL CLOSED, twice over:
 ONE CLOCK: everything derived from the current time — check-in reporting
 state, control open/expired — is computed from a single per-request
 ``observed_at`` so freshness comparisons inside one response are honest.
+
+PAGED BY EVENT (measured specification M9). Items are told newest first in the
+order of the events they belong to: an activity item at its event, a handoff
+and its evidence at the yield event, and a run control or check-in with the
+first event at or after its moment (the ones newer than every event lead the
+newest page). ``before`` (an event id) reads the story of the events below
+it, and a page that leaves anything older out names the ``before`` that reads
+on in ``next_before``. A page ends where one event's items end, so reading on
+skips nothing; only when one event's items alone pass ``limit`` does the page
+end inside them, after the event's own item, and its evidence or lane items
+past the limit are not repeated. Consecutive renewals of one holder's lease
+are one item, "lease renewed N times, last at T": on a long issue they were
+most of the story.
 """
 
 from __future__ import annotations
@@ -47,10 +60,12 @@ from athena.aegis import (
     lease_commands,
 )
 from athena.core import (
+    access,
     activity,
     agent_run_checkins,
     db,
     identity,
+    packet_time,
     run_control_commands,
     run_controls,
 )
@@ -134,6 +149,94 @@ def _reported_completion_summary(actor_name: str, report: dict) -> str:
     )
 
 
+#: Where an item sits in the story, kept beside it while the page is built
+#: and dropped before it is answered: the event it belongs to (``_ANCHOR``),
+#: the oldest event it covers (``_FLOOR``: a collapsed run of renewals covers
+#: several), and what it is to that event (``_KIND``): the event's own item
+#: first, then a handoff's evidence, then the lane items that happened up to
+#: it. A claim item also keeps its verb and detail, which the renewal
+#: collapse reads.
+_ANCHOR = "_anchor"
+_FLOOR = "_floor"
+_KIND = "_kind"
+_VERB = "_verb"
+_DETAIL = "_detail"
+_PRIVATE = (_ANCHOR, _FLOOR, _KIND, _VERB, _DETAIL)
+_OWN = 2
+_EVIDENCE = 1
+_LANE = 0
+_RENEWED = "lease_renewed"
+
+
+def _collapse_renewals(items: list[dict]) -> list[dict]:
+    """Consecutive renewals by one holder as one item: "lease renewed N times,
+    last at T". It cites the newest renewal and covers down to the oldest."""
+    out: list[dict] = []
+    index = 0
+    while index < len(items):
+        item = items[index]
+        end = index + 1
+        if item.get(_VERB) == _RENEWED:
+            while (
+                end < len(items)
+                and items[end].get(_VERB) == _RENEWED
+                and items[end]["actor"] == item["actor"]
+            ):
+                end += 1
+        run = items[index:end]
+        if len(run) == 1:
+            out.append(item)
+        else:
+            oldest = run[-1]
+            name = item["actor"]["name"] if item["actor"] is not None else None
+            out.append(
+                {
+                    **item,
+                    "summary": f"{name} lease renewed {len(run)} times, last at "
+                    f"{packet_time.rfc3339(item['at'])} ({item[_DETAIL]})",
+                    "renewals": len(run),
+                    "first_at": oldest["at"],
+                    _FLOOR: oldest[_FLOOR],
+                }
+            )
+        index = end
+    return out
+
+
+def _page_end(items: list[dict], limit: int) -> int:
+    """How many of ``items`` one page shows: ``limit``, moved back to where
+    one event's items end, so the next page's ``before`` never splits a
+    handoff from its evidence or an event from the lane items told with it.
+    When one event's items alone pass ``limit``, the page is ``limit`` of
+    them: the event's own item comes first, and what follows it is cut."""
+    if len(items) <= limit:
+        return len(items)
+    end = limit
+    while end > 0 and items[end - 1][_FLOOR] == items[end][_ANCHOR]:
+        end -= 1
+    return end or limit
+
+
+def _trail_runs(
+    conn: sqlite3.Connection, issue_id: int, *, actor: dict | None
+) -> set[str]:
+    """The run ids of the issue's events ``actor`` may see. Every page reads
+    the same set: a run's control or check-in is told with the event at or
+    after its moment, on whichever page that is, which need not hold one of
+    the run's own events."""
+    gate, params = access.event_visibility_clause(conn, actor, alias="a")
+    clauses = ["a.target_kind = 'issue'", "a.target_id = ?", "a.run_id IS NOT NULL"]
+    values: list[object] = [issue_id]
+    if gate:
+        clauses.append(f"({gate})")
+        values.extend(params)
+    rows = conn.execute(
+        "SELECT DISTINCT a.run_id FROM activity a WHERE " + " AND ".join(clauses),
+        values,
+    ).fetchall()
+    return {str(row["run_id"]) for row in rows}
+
+
 def _bounded_limit(limit: int) -> int:
     if isinstance(limit, bool) or not isinstance(limit, int):
         raise ValueError("limit must be an integer")
@@ -184,6 +287,8 @@ def build_issue_narrative(
     *,
     actor: dict | None,
     limit: int = DEFAULT_LIMIT,
+    before: int | None = None,
+    collapse_renewals: bool = True,
     now: datetime | None = None,
 ) -> dict | None:
     """One run narrative for one issue, or None when no such issue exists.
@@ -192,10 +297,27 @@ def build_issue_narrative(
     snapshot, and takes one injectable clock so every derived freshness in the
     response agrees with ``observed_at``. The actor gates visibility exactly as
     the owning surfaces do — this projection adds no read authority of its own.
+
+    ``before`` (an event id) tells the story of the visible events below it;
+    ``next_before`` names the next page's, or is null when nothing older is
+    left. ``collapse_renewals=False`` keeps each renewal its own item, for the
+    browser timeline, where each event is a checkpoint of its own.
     """
     bounded = _bounded_limit(limit)
+    if before is not None and (
+        isinstance(before, bool) or not isinstance(before, int) or before < 1
+    ):
+        raise ValueError("before must be a positive event id")
     with db.transaction(conn):
-        return _build(conn, issue_id, actor=actor, limit=bounded, now=now)
+        return _build(
+            conn,
+            issue_id,
+            actor=actor,
+            limit=bounded,
+            before=before,
+            collapse=collapse_renewals,
+            now=now,
+        )
 
 
 def _build(
@@ -204,6 +326,8 @@ def _build(
     *,
     actor: dict | None,
     limit: int,
+    before: int | None,
+    collapse: bool,
     now: datetime | None,
 ) -> dict | None:
     issue = issues.get_issue(conn, issue_id)
@@ -217,14 +341,38 @@ def _build(
         conn,
         target_kind="issue",
         target_id=issue_id,
+        before_id=before,
         limit=EVENT_WINDOW + 1,
         actor=actor,
     )
     events_clipped = len(rows) > EVENT_WINDOW
     events = rows[:EVENT_WINDOW]
+    # The oldest event this page reads, when older ones are left for the next
+    # (0: the window reaches the first visible event).
+    floor = int(events[-1]["id"]) if events_clipped else 0
+    stamps = [(str(event["created_at"]), int(event["id"])) for event in events]
+    # The newest visible event below the window: a lane item at or before its
+    # moment is told with an older event, on an older page.
+    below_at = str(rows[EVENT_WINDOW]["created_at"]) if events_clipped else None
+    # A lane item newer than every event leads the newest page, just above its
+    # newest event; a page below `before` tells none (a newer page did).
+    top = max((eid for _, eid in stamps), default=0) + 1
+
+    def lane_anchor(at: object) -> int | None:
+        """The event a run control or check-in is told with: the first of this
+        page at or after its moment. None: another page tells it."""
+        moment = str(at)
+        later = [eid for when, eid in stamps if when >= moment]
+        if not later:
+            return top if before is None else None
+        if below_at is not None and moment <= below_at:
+            return None
+        return min(later)
 
     # --- the handoff lane: the owning record for yields that carried one ----
-    handoff_history = claim_handoffs.list_handoffs(conn, issue_id, limit=HANDOFF_WINDOW)
+    handoff_history = claim_handoffs.list_handoffs(
+        conn, issue_id, limit=HANDOFF_WINDOW, before_event_id=before
+    )
     handoffs = handoff_history["items"]
     handoff_by_yield_event = {h["yielded"]["event_id"]: h for h in handoffs}
     handoff_by_resume_event = {
@@ -233,7 +381,9 @@ def _build(
 
     items: list[dict] = []
     unclassified = 0
-    run_ids: set[str] = set()
+    # The runs whose controls and check-ins a page may tell: every run on the
+    # visible trail (a page keeps those told with its own events).
+    run_ids = _trail_runs(conn, issue_id, actor=actor)
     for event in events:
         if event["run_id"]:
             run_ids.add(str(event["run_id"]))
@@ -253,6 +403,8 @@ def _build(
                     "state": None,
                     "summary": f"{event['actor_name']} {verb.replace('_', ' ')} "
                     f"({event['detail']})",
+                    _VERB: verb,
+                    _DETAIL: event["detail"],
                 }
             )
         elif verb == _RELEASE_VERB:
@@ -323,8 +475,17 @@ def _build(
         else:
             unclassified += 1
 
+    for item in items:
+        # Every item so far is its event's own.
+        item[_ANCHOR] = item[_FLOOR] = int(item["source"]["id"])
+        item[_KIND] = _OWN
+
     for handoff in handoffs:
         yielded = handoff["yielded"]
+        at_yield = {
+            _ANCHOR: int(yielded["event_id"]),
+            _FLOOR: int(yielded["event_id"]),
+        }
         items.append(
             {
                 "signal": SIGNAL_HANDOFF,
@@ -346,6 +507,8 @@ def _build(
                     if handoff["resumed"] is None
                     else handoff["resumed"]["event_id"]
                 ),
+                **at_yield,
+                _KIND: _OWN,
             }
         )
         for ref in handoff["evidence"]:
@@ -362,6 +525,8 @@ def _build(
                         "id": handoff["handoff_token"],
                     },
                     "via": f"GET /issues/{issue_id}/work-context",
+                    **at_yield,
+                    _KIND: _EVIDENCE,
                 }
             )
 
@@ -383,6 +548,9 @@ def _build(
                 len(controls) > CONTROLS_PER_RUN_LIMIT
             )
             for control in controls[:CONTROLS_PER_RUN_LIMIT]:
+                anchor = lane_anchor(control["created_at"])
+                if anchor is None:
+                    continue
                 open_ask = control["state"] in _ASK_STATES
                 items.append(
                     {
@@ -399,6 +567,9 @@ def _build(
                         ),
                         "source": {"kind": "run_control", "id": control["id"]},
                         "via": f"GET /run-controls/{control['id']}",
+                        _ANCHOR: anchor,
+                        _FLOOR: anchor,
+                        _KIND: _LANE,
                     }
                 )
 
@@ -410,6 +581,9 @@ def _build(
         )
         for run_id in sorted(checkins):
             for checkin in checkins[run_id]:
+                anchor = lane_anchor(checkin["last_seen_at"])
+                if anchor is None:
+                    continue
                 items.append(
                     {
                         "signal": SIGNAL_CHECKIN,
@@ -428,26 +602,49 @@ def _build(
                             "agent_id": checkin["agent_id"],
                         },
                         "via": "GET /activity/agent-runs",
+                        _ANCHOR: anchor,
+                        _FLOOR: anchor,
+                        _KIND: _LANE,
                     }
                 )
 
+    # Newest first, in the order of the events the items belong to; within one
+    # event its own item, then evidence, then the lane items up to it, each by
+    # moment, then the fixed signal rank, then the source.
     items.sort(
         key=lambda item: (
+            item[_ANCHOR],
+            item[_KIND],
             str(item["at"]),
             _SIGNAL_RANK[item["signal"]],
             str(item["source"]["id"]),
         ),
         reverse=True,
     )
-    clipped = len(items) > limit
+    if collapse:
+        items = _collapse_renewals(items)
+    shown = _page_end(items, limit)
+    page, rest = items[:shown], items[shown:]
+    # Read on below the page's oldest event. A handoff older than the window
+    # is still told here (its own record), so a page that reached it reads on
+    # below the window's oldest event instead, skipping none of those between.
+    next_before = (
+        max(page[-1][_FLOOR], floor) if rest and page else floor if floor else None
+    )
+    if next_before == 0:
+        next_before = None
+    for item in items:
+        for key in _PRIVATE:
+            item.pop(key, None)
     return {
         "schema": SCHEMA,
         "issue_id": issue_id,
         # The single clock every derived freshness in this response used.
         "observed_at": observed_at,
-        "items": items[:limit],
+        "items": page,
         "limit": limit,
-        "clipped": clipped,
+        "clipped": bool(rest),
+        "next_before": next_before,
         "window": {
             "event_limit": EVENT_WINDOW,
             "events_clipped": events_clipped,

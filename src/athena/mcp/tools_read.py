@@ -360,10 +360,28 @@ def register_read_tools(tool, mutation_tool, client) -> None:
     def get_issue_history(
         issue_id: int,
         limit: IssueHistoryLimit = issue_narrative.DEFAULT_LIMIT,
+        cursor: str | None = None,
     ) -> dict:
-        """One issue's bounded run narrative; each item cites its source and a
-        clipped lane says so."""
-        return client.get_issue_history(issue_id, limit=limit)
+        """An issue's run narrative; each item cites its source."""
+        older = {} if cursor is None else {"cursor": cursor}
+
+        # A page that leaves older events out names the read that goes on
+        # below it (M9): before, the budget cut it with no way back.
+        def read_on(answer: dict, asked: int) -> dict | None:
+            below = answer.get("next_cursor")
+            if below is None:
+                return None
+            arguments = {"issue_id": issue_id, "cursor": below}
+            if asked != issue_narrative.DEFAULT_LIMIT:
+                arguments["limit"] = asked
+            return {"tool": "get_issue_history", "arguments": arguments}
+
+        return results.cursor_object(
+            lambda rows: client.get_issue_history(issue_id, limit=rows, **older),
+            limit=limit,
+            field="items",
+            reader=read_on,
+        )
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_prior_text(
@@ -533,22 +551,47 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         limit: int = 50,
         offset: ListOffset = 0,
         group: Literal["issue", "none"] = "issue",
+        # Plain text in the listing: the route bounds it, and every byte of a
+        # seat's listing is paid each session (M9 holds the listing ceiling).
+        cursor: str | None = None,
     ) -> ListResult:
-        """Your notifications (mentions, watched changes, delegations, lapsed
-        leases); unread=true for the unseen. Default: one row per target with
-        count, unread, verbs, newest row and unread_ids (ids for
-        mark_notification_read); group="none" lists rows. target_state
-        "completed_by_you": you completed a claim on it since."""
+        """Your inbox: mentions, watched changes, delegations, lapsed
+        leases. Default: one row per target with count, unread, verbs, newest
+        row and unread_ids (ids for mark_notification_read); group="none"
+        lists rows. target_state "completed_by_you": you completed a claim on
+        it since."""
+
+        def resume(kept: int) -> dict[str, object]:
+            return {"offset": offset + kept}
+
         if group == "issue":
+            # One grouped read scans the newest 200 rows (from `cursor`). Past
+            # them, `next` names the cursor that groups the following 200 (M9):
+            # it used to say truncated with no next on every inbox over 200.
             answer = client.list_notification_groups(
-                unread=unread, limit=min(offset + limit, NOTIFICATION_LIST_CAP)
+                unread=unread,
+                limit=min(offset + limit + 1, NOTIFICATION_LIST_CAP),
+                cursor=cursor,
             )
-            page = results.sliced(answer["items"][: offset + limit], offset=offset)
-            if answer.get("complete") is False and not page["truncated"]:
-                # The grouped read scans the newest rows only: older rows of a
-                # listed target are not counted, and group="none" reads them.
-                return listing(page["items"], truncated=True)
-            return page
+            groups = answer["items"]
+            page = groups[offset : offset + limit]
+            if len(groups) > offset + limit:
+                # More groups in this scan than the page holds.
+                return listing(
+                    page, truncated=True, next=resume(len(page)), resume=resume
+                )
+            if answer.get("has_more") and answer.get("next_cursor"):
+                # Older rows of a listed target are not counted here; the next
+                # scan counts them.
+                below: dict[str, object] = {"cursor": answer["next_cursor"]}
+                if offset:
+                    below["offset"] = 0
+                return listing(page, truncated=True, next=below, resume=resume)
+            return listing(page, resume=resume)
+        if cursor is not None:
+            raise ValueError(
+                'cursor pages the grouped inbox; with group="none" use offset'
+            )
         return window(
             lambda rows: client.list_notifications(unread=unread, limit=rows),
             limit=limit,

@@ -169,11 +169,13 @@ skip_empty = false
 # branch floor alone was raised again on 2026-11-29, from 86.53, when the local
 # product gate measured 94.83119/87.03230/93.03633, and again on 2026-12-01,
 # from 86.78, when hosted CI's combined shards measured
-# 94.90799/87.28477/93.13962 (operator specification O6, #521).
+# 94.90799/87.28477/93.13962 (operator specification O6, #521). The combined
+# floor alone was raised on 2026-12-04, from 92.66, when the local product gate
+# measured 94.93222/87.32671/93.16470 (measured specification M7 and M9).
 [tool.athena.coverage]
 line_floor = 94.49
 branch_floor = 87.03
-combined_floor = 92.66
+combined_floor = 92.91
 excluded_line_count = 2
 
 # The command-migration debts are a ratchet too, the other way up

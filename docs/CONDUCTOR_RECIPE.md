@@ -312,7 +312,11 @@ visibility, ordering and packet contract.
 
 Use `get_project_floor(project_id=...)` for visible open issues, occupants and
 blockers, `get_attention_ranking()` for actor-filtered questions/signals, and
-`get_issue_history(issue_id=...)` for the source-cited narrative. The floor reserves
+`get_issue_history(issue_id=...)` for the source-cited narrative, newest first. A
+holder's consecutive lease renewals are one item ("lease renewed N times, last at
+T", with `renewals` and `first_at`), and a page that leaves older events out names
+the call that reads on under `_truncated.items.next` (the narrative's `cursor`),
+so a long issue reads back to its start. The floor reserves
 nothing and drops done issues; retain known issue IDs to inspect completed work.
 Without admin authority, attention exposes visible issue blockers, your own
 claim/control signals, and the claims on issues you can see and answer for: you are

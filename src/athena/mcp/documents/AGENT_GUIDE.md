@@ -596,7 +596,9 @@ does not carry it.
   `GET /issues/{id}/eligible-accounts` was the first. The issue list
   (`GET /issues`, default 50 a call, at most 100), a space's page list
   (`GET /spaces/{id}/pages`, default 100, at most 200, rows without bodies) and an
-  issue's comment list (`GET /issues/{id}/comments`, default 50, at most 200) page
+  issue's comment list (`GET /issues/{id}/comments`, default 50, at most 200), the
+  grouped inbox (`GET /notifications/grouped`, 200 rows a scan) and an issue's run
+  narrative (`GET /issues/{id}/history`, by event) page
   this way too; `GET /pages/{id}` and `GET /issues/{id}/comments/{comment_id}` read
   one page or comment whole. The other existing lists keep the styles they have
   (`offset`, `after`, `after_id`, `before_id`, and the review queue's `cursor` with

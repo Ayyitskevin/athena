@@ -906,7 +906,10 @@ def issue_history_view(
         conn, target_kind="issue", target_id=issue["id"], actor=user
     )
     # The operator run narrative: claim/handoff/control/check-in story, read-only.
-    narrative = issue_narrative.build_issue_narrative(conn, issue["id"], actor=user)
+    # Each event is a checkpoint here, so renewals stay one item each.
+    narrative = issue_narrative.build_issue_narrative(
+        conn, issue["id"], actor=user, collapse_renewals=False
+    )
     if narrative is None:  # issue was read above; keep the projection fail-closed
         return BrowserRefusal("Issue not found", status_code=404)
     narrative_event_ids = {

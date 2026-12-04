@@ -9,7 +9,9 @@ existing rows: nothing is stored, merged or marked.
 The read scans the newest ``SCAN_ROWS`` rows (the inbox's own maximum page),
 then groups them in order of each target's newest row. ``complete`` says
 whether the scan reached the end of the inbox; when it did not, older rows of a
-listed target are not in its count (the row inbox reads them).
+listed target are not in its count, and a scan from ``before`` (the oldest id
+this one scanned) groups the next ``SCAN_ROWS``. A target may then appear in
+both: each scan counts the rows it read.
 """
 
 from __future__ import annotations
@@ -29,9 +31,15 @@ def grouped_inbox(
     *,
     unread_only: bool,
     limit: int,
+    before: int | None = None,
 ) -> dict:
     rows = notifications.list_notifications(
-        conn, actor["id"], unread_only=unread_only, limit=SCAN_ROWS, actor=actor
+        conn,
+        actor["id"],
+        unread_only=unread_only,
+        limit=SCAN_ROWS,
+        actor=actor,
+        before_id=before,
     )
     rows = notification_state.annotate_inbox(conn, actor["id"], rows)
     return {

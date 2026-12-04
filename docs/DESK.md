@@ -57,7 +57,14 @@ a half-second wake bound).
 **Over MCP a wait remembers where you are.** The session keeps its place in
 each read (a read is its filters: `kind`, `target`, `project_id`, `mine` and
 the rest). `wait_for_events` with no `after` goes on from the session's last
-answer to that read; the first one starts at the first event. A wait
+answer to that read; the first one starts at the first event, and says how
+far behind that is: its `behind` holds `events` (the visible events from
+there to now, counted to 500, `capped` past it), `oldest_at` (when the first
+happened) and `from_now`, the `after` that reads only what happens next (the
+newest event you may see, `signals.latest_visible_event_id`). On a year-old
+workspace that is about 1,400 reads at the default limit, or one with
+`from_now`; `next_after` still goes on from the batch. `GET /events` without
+`after` answers with the same `behind`. A wait
 (`wait` above 0) whose `after` is behind that place goes on from the place
 too and says so with `continued_from`: a loop that sends the same cursor
 again parks until something new lands, where it used to be answered at once

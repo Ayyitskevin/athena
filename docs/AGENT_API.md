@@ -81,7 +81,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `get_idempotency_key` | `GET /idempotency/{quote(key, safe='')}` | read-only | After a keyed write timed out or was refused idempotency_in_progress … |
 | `get_issue` | `GET /issues/{ref}` | read-only | Get one issue; issue_id is its number or its key ('ATH-12'). Its … |
 | `get_issue_comment` | `GET /issues/{issue_id}/comments/{comment_id}` | read-only | One comment whole; a long body is cut and body_offset reads on. |
-| `get_issue_history` | `GET /issues/{issue_id}/history` | read-only | One issue's bounded run narrative; each item cites its source and a … |
+| `get_issue_history` | `GET /issues/{issue_id}/history` | read-only | An issue's run narrative; each item cites its source. |
 | `get_issue_lease` | `GET /issues/{issue_id}/lease` | read-only | Who holds this issue's lease (generation, expiry, … |
 | `get_issue_prior_text` | `GET /issues/{issue_id}/prior-texts/{event_id}` | read-only | The title and body one edit replaced, as they were. event_id is the … |
 | `get_issue_runbook` | `GET /issues/{issue_id}/runbook` | read-only | The issue's runbook page of earlier runs' learnings, or {found: |
@@ -103,7 +103,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `list_issue_links` | `GET /issues/{issue_id}/links` | read-only | Read an issue's dependency links — what it blocks, what blocks it, and … |
 | `list_labels` | `GET /labels` | read-only | List the shared label vocabulary (id, name, color). |
 | `list_my_delegated_work` | `GET /delegations/me` | read-only | Issues delegated to you, without archived or done work unless … |
-| `list_notifications` | `GET /notifications/grouped`<br>`GET /notifications` | read-only | Your notifications (mentions, watched changes, delegations, lapsed … |
+| `list_notifications` | `GET /notifications/grouped`<br>`GET /notifications` | read-only | Your inbox: mentions, watched changes, delegations, lapsed … |
 | `list_page_versions` | `GET /pages/{page_id}/versions` | read-only | The page's superseded revisions, newest first (the live page is NOT one of … |
 | `list_pages` | `GET /spaces/{space_id}/pages` | read-only | A space's pages by title, without bodies; archived ones only with … |
 | `list_projects` | `GET /projects` | read-only | List Aegis projects (id, key, name). |

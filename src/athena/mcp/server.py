@@ -830,6 +830,24 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
     (each down to an excerpt), and its description last: that is the task."""
     issue_id = packet["issue"]["id"]
     shown = (packet.get("comments") or {}).get("items") or []
+    events = (packet.get("recent_activity") or {}).get("items") or []
+
+    def activity_reader(kept: int) -> dict[str, Any]:
+        # The activity is newest first and the cut keeps the newest: the events
+        # cut are the oldest shown, which wait_for_events (ascending) returns
+        # from just below the oldest of them, exactly as many as were cut (M9).
+        # With no `after` it read from the issue's first event.
+        cut = events[kept:]
+        return {
+            "tool": "wait_for_events",
+            "arguments": {
+                "kind": "issue",
+                "target": issue_id,
+                "after": int(cut[-1]["id"]) - 1,
+                "limit": len(cut),
+                "wait": 0,
+            },
+        }
 
     def comment_reader(kept: int) -> dict[str, Any]:
         # Each cut comment is marked `truncated` and read whole by its id; the
@@ -855,10 +873,7 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
     return [
         results.Cut(
             ("recent_activity", "items"),
-            lambda kept: {
-                "tool": "wait_for_events",
-                "arguments": {"kind": "issue", "target": issue_id, "wait": 0},
-            },
+            activity_reader,
             activity_clipped,
             floor=3,
         ),

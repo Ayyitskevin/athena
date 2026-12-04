@@ -17,12 +17,17 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from athena.aegis import notification_groups, notification_state
-from athena.core import notifications
+from athena.core import list_cursor, notifications
 from athena.core.deps import get_conn
 from athena.core.identity import current_actor
 from athena.core.notifications_api import NotificationOut
+from athena.core.refusals import Refusal
 
 router = APIRouter(tags=["core"])
+
+#: The grouped inbox's cursor (D2): the oldest notification id the previous
+#: scan read; the next scan reads the rows below it.
+_GROUPED_CURSOR = "notification_groups"
 
 
 @router.get("/notifications", response_model=list[NotificationOut])
@@ -59,18 +64,47 @@ class NotificationGroupsOut(BaseModel):
     )
     rows_scanned: int
     oldest_id_scanned: int | None
+    next_cursor: str | None = Field(
+        description="when the scan stopped before the end of the inbox: send it "
+        "back as `cursor` to group the rows below the oldest one scanned"
+    )
+    has_more: bool = Field(description="rows below this scan remain")
 
 
 @router.get("/notifications/grouped", response_model=NotificationGroupsOut)
 def grouped_inbox(
     unread: bool = Query(False, description="only unread notifications"),
     limit: int = Query(50, ge=1, le=200, description="at most this many groups"),
+    cursor: str | None = Query(
+        None,
+        max_length=list_cursor.MAX_CURSOR_CHARS,
+        description="the previous page's next_cursor, unchanged; omit for the first page",
+    ),
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> dict:
     """The inbox one row per target (AD12): its row count, unread count, verbs,
     newest row in full, and the unread ids that acknowledge just that group.
-    Scans the newest 200 rows; `complete` says whether that was all of them."""
-    return notification_groups.grouped_inbox(
-        conn, actor, unread_only=unread, limit=limit
+    Scans the newest 200 rows; `complete` says whether that was all of them.
+    While `has_more` is true, send `next_cursor` back as `cursor` to group the
+    next 200 (D2): a target may then appear again, counted from those rows."""
+    before = None
+    if cursor is not None:
+        try:
+            (before,) = list_cursor.decode(cursor, _GROUPED_CURSOR, (int,))
+        except list_cursor.CursorError as exc:
+            raise Refusal(
+                status_code=422, detail=str(exc), code="validation_error"
+            ) from exc
+    grouped = notification_groups.grouped_inbox(
+        conn, actor, unread_only=unread, limit=limit, before=before
     )
+    oldest = grouped["oldest_id_scanned"]
+    has_more = not grouped["complete"] and oldest is not None
+    return {
+        **grouped,
+        "next_cursor": (
+            list_cursor.encode(_GROUPED_CURSOR, [oldest]) if has_more else None
+        ),
+        "has_more": has_more,
+    }
