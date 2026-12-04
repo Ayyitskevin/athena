@@ -258,6 +258,14 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     # target and verbs; its newest event carries authored_by with its detail.
     "desk:.signals.notifications[].target_kind": (CLOSED, "issue, page or space"),
     "desk:.signals.notifications[].verbs": (CLOSED, "the group's event verbs"),
+    # A compact newest event with no detail (M5): no text of the actor's.
+    "desk:.signals.notifications[].newest.verb": (CLOSED, "the event's verb"),
+    "desk:.signals.notifications[].newest.by": (
+        NAME,
+        "the actor's display name; a detail, when there is one, carries "
+        "authored_by beside it",
+    ),
+    "desk:.signals.notifications[].newest.at": (TIME, "server clock"),
     "desk:.next[].tool": (SERVER, "the tool a first move names (AD4)"),
     "desk:.next[].arguments.generation": (ID, "a lease generation the server minted"),
     "desk:.next[].arguments.handoff_token": (ID, "a handoff token the server minted"),
@@ -928,7 +936,8 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert all(row[AUTHOR] for row in sol["signals"]["notifications"])
     # The grouped preview's compact newest event keeps its detail's author (M5).
     grouped = desks["sol grouped"]["signals"]["notifications"]
-    assert grouped and all(group["newest"][AUTHOR] for group in grouped)
+    detailed = [group["newest"] for group in grouped if "detail" in group["newest"]]
+    assert detailed and all(newest[AUTHOR] for newest in detailed)
     question = terra["work"]["waiting_on_operator"]["items"][0]
     assert question["kind"] == "question"
     assert question[AUTHOR] == {"id": 3, "is_agent": True}

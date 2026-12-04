@@ -24,8 +24,10 @@ from athena.aegis import notification_groups
 
 OWNER = as_user(2)
 
-#: What the compact newest event holds when the event has a detail.
-COMPACT_KEYS = {"verb", "by", "at", "detail", "authored_by"}
+#: What the compact newest event holds: always what, who and when; the detail
+#: and its author when the event has a detail.
+BARE_KEYS = {"verb", "by", "at"}
+COMPACT_KEYS = BARE_KEYS | {"detail", "authored_by"}
 #: The envelope's own keys, which the group around it already says or which
 #: name rows the reader never acts on.
 ENVELOPE_KEYS = {
@@ -48,8 +50,11 @@ def _size(value: Any) -> int:
 
 @pytest.fixture
 def inbox(tmp_path) -> Any:
-    """The owner of two issues; the admin comments three times on one and once
-    on the other, so the owner's inbox holds two groups."""
+    """The owner of two issues; the admin comments three times on one, and
+    comments on the other and then starts it, so the owner's inbox holds two
+    groups: one whose newest event is a comment (its words stay on the issue:
+    the event's detail is empty) and one whose newest is a status change (its
+    detail says from what to what)."""
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:
         bootstrap(client)
@@ -72,6 +77,10 @@ def inbox(tmp_path) -> Any:
                     headers=ADMIN,
                 )
                 assert said.status_code == 201, said.text
+        started = client.patch(
+            f"/issues/{quiet}", json={"status": "in_progress"}, headers=ADMIN
+        )
+        assert started.status_code == 200, started.text
         yield {"client": client, "busy": busy, "quiet": quiet}
 
 
@@ -96,20 +105,28 @@ def test_the_desk_carries_the_newest_event_as_verb_by_at_and_detail(inbox):
     assert [group["target_id"] for group in desk] == [
         group["target_id"] for group in rows
     ]
+    shapes = set()
     for compact, whole in zip(desk, rows, strict=True):
         newest, row = compact["newest"], whole["newest"]
-        assert set(newest) == COMPACT_KEYS
-        assert newest == {
-            "verb": row["verb"],
-            "by": row["actor_name"],
-            "at": row["event_at"],
-            "detail": row["detail"],
-            "authored_by": row["authored_by"],
-        }
+        expected = {"verb": row["verb"], "by": row["actor_name"], "at": row["event_at"]}
+        if row["detail"]:
+            # The detail is the actor's words: it keeps its author (A10).
+            expected |= {"detail": row["detail"], "authored_by": row["authored_by"]}
+        assert newest == expected
+        shapes.add(frozenset(newest))
         # The group around it is the grouped inbox's group, ids and all.
         assert {key: value for key, value in compact.items() if key != "newest"} == {
             key: value for key, value in whole.items() if key != "newest"
         }
+    # Both kinds are here: a status change says what changed and who said it;
+    # a comment's event has no words to carry, nor an author for them.
+    assert shapes == {frozenset(COMPACT_KEYS), frozenset(BARE_KEYS)}
+    assert desk[0]["newest"]["verb"] == "changed_status"
+    assert desk[1]["newest"] == {
+        "verb": "commented",
+        "by": "Ann",
+        "at": rows[1]["newest"]["event_at"],
+    }
 
 
 def test_the_grouped_inbox_keeps_the_whole_row(inbox):
@@ -160,3 +177,7 @@ def test_an_event_without_detail_is_compact_without_an_author():
     assert group["unread_ids"] == [9]
     (whole,) = notification_groups.group_rows([row])
     assert whole["newest"] is row
+    # An empty detail (a comment's event) is no text either.
+    assert notification_groups.compact_event({**row, "detail": ""}) == (
+        notification_groups.compact_event(row)
+    )

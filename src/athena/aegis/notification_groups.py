@@ -91,10 +91,12 @@ def compact_event(row: dict) -> dict:
     timestamp are left out: in the measured runs a seat's desk was 3.9 KB,
     half of it notification groups each repeating a whole event envelope.
     ``authored_by`` stays with the detail, which is the actor's words (A10),
-    and goes with it when there is none. ``GET /notifications/grouped`` and
-    ``list_notifications`` keep the whole row."""
+    and goes with it when there is none: an empty detail (a comment's event
+    keeps its words on the issue, not in the trail) is no text to attribute.
+    ``GET /notifications/grouped`` and ``list_notifications`` keep the whole
+    row."""
     event = {"verb": row["verb"], "by": row["actor_name"], "at": row["event_at"]}
-    if row.get("detail") is not None:
+    if row.get("detail"):
         event["detail"] = row["detail"]
         event[authorship.KEY] = row.get(authorship.KEY)
     return event
