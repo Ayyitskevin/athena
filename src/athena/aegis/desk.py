@@ -70,6 +70,9 @@ DELEGATIONS_LIMIT = 20
 LEASES_LIMIT = 20
 HANDOFFS_LIMIT = 20
 QUESTIONS_LIMIT = 5
+#: How many of an answered question's replies its answerer's desk shows: the
+#: newest, which is the answer; ``replies_total`` says when there are more.
+ANSWER_REPLIES = 1
 WORKER_STOPS_LIMIT = 50
 NOTIFICATIONS_LIMIT = 10
 
@@ -480,7 +483,11 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
     accounts that can answer one. An admin also reads the questions no account
     but the asker could answer. Each unanswered one names the call that answers
     it; one another account has answered is marked ``answered`` and names none
-    (D87): the asker resumes its handoff once it has read the answer."""
+    (D87): the asker resumes its handoff once it has read the answer. It
+    carries the newest reply (``replies``, as the ready lane's open handoff
+    does, and ``replies_total``): in the measured runs the operator, who
+    starts each check-in with no memory of the last, opened the thread of
+    each question marked answered to read what it had answered."""
     lane = run_state.open_questions(
         conn,
         actor=actor,
@@ -498,6 +505,14 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
         # Marked only when answered, so an unanswered row reads as it did.
         if item.pop("answered"):
             item["answered"] = True
+            handoff = claim_handoffs.get_open_handoff(conn, item["issue"]["id"])
+            if (
+                handoff is not None
+                and handoff["handoff_token"] == item["handoff_token"]
+                and handoff.get("replies")
+            ):
+                item["replies"] = handoff["replies"][:ANSWER_REPLIES]
+                item["replies_total"] = handoff["replies_total"]
         else:
             item["next"] = {
                 "tool": "comment_on_issue",

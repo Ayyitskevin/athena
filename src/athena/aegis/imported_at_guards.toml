@@ -54,6 +54,18 @@ why = """\
     event ids; handoff rows are written only by the 0058 trigger, which \
     already excludes imported events"""
 
+# --- comments.py -------------------------------------------------------------
+
+[[guarded]]
+module = "comments.py"
+function = "said_at"
+pattern = 'later\.imported_at IS NULL'
+why = """\
+    it pairs a comment's notice with the comment its native `commented` event \
+    wrote, by counting that actor's later comment events in the same second; \
+    an imported event wrote no comment here, so counting one would shift the \
+    pairing to the wrong comment's words"""
+
 # --- desk.py -----------------------------------------------------------------
 
 [[exempt]]

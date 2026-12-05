@@ -150,7 +150,8 @@ TO_CHECK_MEANING = (
     "issue.body, what the issue asked; report, the completion report as its "
     "completer wrote it (results with their states, evidence, verdict, "
     "findings, unfinished, uncertainty; not usage); note, the newest comment "
-    "its completer wrote on it; comments, how many the issue holds; and "
+    "its completer wrote on it; more_comments, how many other comments on it "
+    "you did not write (0: the row shows all that was said to you); and "
     "ci_commits, every commit a forge source reported CI for, newest first, "
     "each with its checks combined and counted by state, and its source. ci "
     "is the newest of them in brief; the work context lists its checks. The "
@@ -1170,7 +1171,7 @@ def build_to_check(
             if report:
                 item["report"] = report
         items.append(item)
-    _with_asked_and_said(conn, items)
+    _with_asked_and_said(conn, items, reader_id=me)
     # What the forge's CI said of each commit it reported (operator
     # specification O6, M6): absent when no source reported any. ``ci`` is
     # the newest commit in brief, as the work context's own block names it.
@@ -1191,18 +1192,23 @@ def build_to_check(
     }
 
 
-def _with_asked_and_said(conn: sqlite3.Connection, items: list[dict]) -> None:
+def _with_asked_and_said(
+    conn: sqlite3.Connection, items: list[dict], *, reader_id: int
+) -> None:
     """What each row's issue asked and what its completer said of it (M6).
 
     ``issue.body`` is the issue's body, on the issue ref whose text it is:
     a check compares the work with what was asked, and the success criteria
     alone often say only "the rules above hold". ``note`` is the newest
     comment the completer wrote on the issue, when there is one, and
-    ``comments`` how many the issue holds, so a checker can tell an empty
-    thread from one worth reading. In the measured runs the operator read
-    each finished issue with ``get_issue`` and ``list_issue_comments`` (24 to
-    46 calls a run, about half of what it asked Athena) because the row
-    carried neither. The rows shown, each by key."""
+    ``more_comments`` how many other comments on it the reader did not
+    write, so a checker can tell a thread with nothing more in it from one
+    worth reading. In the measured runs the operator read each finished
+    issue with ``get_issue`` and ``list_issue_comments`` (24 to 46 calls a
+    run, about half of what it asked Athena) because the row carried neither.
+    A first build counted every comment: the operator opened each thread
+    whose one comment was its own answer, and none whose count was 0. The
+    rows shown, each by key."""
     if not items:
         return
     ids = [item["issue"]["id"] for item in items]
@@ -1213,15 +1219,18 @@ def _with_asked_and_said(conn: sqlite3.Connection, items: list[dict]) -> None:
             f"SELECT id, body FROM issues WHERE id IN ({placeholders})", ids
         )
     }
-    counts = comments.count_on(conn, ids)
+    counts = comments.count_by_others(conn, ids, reader_id=reader_id)
     for item in items:
         issue_id = item["issue"]["id"]
         body = (bodies.get(issue_id) or "").strip()
         if body:
             item["issue"]["body"] = body
-        item["comments"] = counts.get(issue_id, 0)
         said = comments.newest_by(conn, issue_id, item["completed_by"]["id"])
-        if said is not None and said["body"].strip():
+        if said is not None and not said["body"].strip():
+            said = None
+        # The note is one of the comments the reader did not write.
+        item["more_comments"] = max(counts.get(issue_id, 0) - int(said is not None), 0)
+        if said is not None:
             item["note"] = {
                 "comment_id": int(said["id"]),
                 "text": said["body"].strip(),

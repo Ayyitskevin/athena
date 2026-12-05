@@ -109,18 +109,30 @@ def newest_by(conn: sqlite3.Connection, issue_id: int, author_id: int) -> dict |
 
 
 def said_at(
-    conn: sqlite3.Connection, issue_id: int, author_id: int, at: str, *, chars: int
+    conn: sqlite3.Connection,
+    issue_id: int,
+    author_id: int,
+    *,
+    at: str,
+    event_id: int,
+    chars: int,
 ) -> dict | None:
-    """The comment ``author_id`` wrote on the issue here at ``at`` (the stamp
-    of its ``commented`` event, which carries no words of its own): the
-    newest of theirs no later than it, as ``{id, excerpt, body_chars}`` with
-    the first ``chars`` characters, or None. A comment edited since reads as
-    it is now."""
+    """The comment ``author_id`` wrote on the issue here with the
+    ``commented`` event ``event_id``, stamped ``at`` (the event carries no
+    words of its own, nor its comment's id): the newest of theirs no later
+    than it, stepping back one for each later comment event of theirs on the
+    issue in that same second. As ``{id, excerpt, body_chars}`` with the
+    first ``chars`` characters, or None. A comment edited since reads as it
+    is now."""
     row = conn.execute(
         "SELECT id, substr(body, 1, ?) AS excerpt, length(body) AS body_chars "
         "FROM comments WHERE issue_id = ? AND author_id = ? "
-        "AND imported_at IS NULL AND created_at <= ? ORDER BY id DESC LIMIT 1",
-        (chars, issue_id, author_id, at),
+        "AND imported_at IS NULL AND created_at <= ? ORDER BY id DESC LIMIT 1 "
+        "OFFSET (SELECT COUNT(*) FROM activity later "
+        "WHERE later.target_kind = 'issue' AND later.target_id = ? "
+        "AND later.actor_id = ? AND later.verb = 'commented' "
+        "AND later.imported_at IS NULL AND later.created_at = ? AND later.id > ?)",
+        (chars, issue_id, author_id, at, issue_id, author_id, at, event_id),
     ).fetchone()
     if row is None or not row["excerpt"].strip():
         return None
@@ -131,15 +143,18 @@ def said_at(
     }
 
 
-def count_on(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, int]:
-    """How many comments each issue holds; an issue with none is absent."""
+def count_by_others(
+    conn: sqlite3.Connection, issue_ids: list[int], *, reader_id: int
+) -> dict[int, int]:
+    """How many comments each issue holds that ``reader_id`` did not write;
+    an issue with none is absent."""
     if not issue_ids:
         return {}
     placeholders = ",".join("?" for _ in issue_ids)
     rows = conn.execute(
         "SELECT issue_id, COUNT(*) AS n FROM comments "
-        f"WHERE issue_id IN ({placeholders}) GROUP BY issue_id",
-        issue_ids,
+        f"WHERE issue_id IN ({placeholders}) AND author_id != ? GROUP BY issue_id",
+        [*issue_ids, reader_id],
     ).fetchall()
     return {int(row["issue_id"]): int(row["n"]) for row in rows}
 

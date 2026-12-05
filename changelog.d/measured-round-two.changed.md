@@ -11,8 +11,9 @@
     `?brief=true` is unchanged; `?brief=true&rules=true` is the new read.
   - **A To check row is the whole check.** Each row carries `issue.body`
     (what the issue asked, where the first build carried only its success
-    criteria), `note` (the newest comment its completer wrote) and `comments`
-    (how many the issue holds), beside `report` and `ci_commits`. A row that
+    criteria), `note` (the newest comment its completer wrote) and
+    `more_comments` (how many other comments on it you did not write),
+    beside `report` and `ci_commits`. A row that
     is not `clipped` makes the desk's move `comment_on_issue`; a body that
     must be cut gives way to `issue.success_criteria`. The dashboard's To
     check panel shows the note.
@@ -24,7 +25,10 @@
     each was cut at 300; the session-start text may take 6,000 characters.
   - **A comment's notice says what was said, and an idle session is told it
     is idle (D97).** A group's newest notice of a comment carries the comment
-    (`comment` on the row, `said` in the desk's compact preview). For a desk
+    (`comment` on the row, `said` in the desk's compact preview), and so does
+    every comment's row in the row inbox (`GET /notifications`). A question
+    asked of you that is marked `answered` carries the newest reply
+    (`replies`, `replies_total`). For a desk
     that asks nothing, the session-start hook says so, says what each unread
     notice is, names the one `mark_notification_read` call that marks them
     read, and says that the session can end.

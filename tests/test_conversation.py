@@ -211,6 +211,17 @@ def test_pickup_carries_the_question_and_the_operators_answer(tmp_path):
         assert reply["authored_by"] == {"id": 1, "is_agent": False}
         assert offered["replies_total"] == 1
 
+        # On the answerer's desk the question, still open until Sol comes
+        # back, is marked answered and says what was answered: a check-in
+        # that starts with no memory of the last opened the thread for that.
+        (asked,) = _ok(client.get("/desk", headers=ADMIN))["asks"]["questions"]["items"]
+        assert asked["answered"] is True and "next" not in asked
+        (said,) = asked["replies"]
+        assert said["comment_id"] == answer["id"]
+        assert said["excerpt"] == "Symbol first, like USD."
+        assert said["authored_by"] == {"id": 1, "is_agent": False}
+        assert asked["replies_total"] == 1
+
         # Sol's own question: the lane names the claim as its next move, and
         # no resume follows it (D91).
         assert offered["next"]["tool"] == "claim_next_ready"

@@ -40,7 +40,10 @@ def inbox(
     rows = notifications.list_notifications(
         conn, actor["id"], unread_only=unread, limit=limit, actor=actor
     )
-    return notification_state.annotate_inbox(conn, actor["id"], rows)
+    rows = notification_state.annotate_inbox(conn, actor["id"], rows)
+    # Each comment's notice says what was said (D97): an operator ending the
+    # day read this inbox, then every thread it named, to learn that.
+    return notification_state.with_comments(conn, rows, every=True)
 
 
 class NotificationGroupOut(BaseModel):

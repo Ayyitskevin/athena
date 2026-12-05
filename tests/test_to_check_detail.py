@@ -16,8 +16,9 @@ issue with ``get_issue`` and ``list_issue_comments`` (24 to 46 of its 56 to
 95 Athena calls a run): the criteria often said only "the rules above hold",
 7 of 11 completions in one run were filed with no report, and what the agent
 did say was in a comment. So a row carries the issue's body whole, the
-completer's newest comment as ``note`` and the issue's comment count, and a
-row that is not clipped is checked from the desk alone.
+completer's newest comment as ``note`` and ``more_comments``, how many other
+comments its reader did not write, and a row that is not clipped is checked
+from the desk alone.
 """
 
 from __future__ import annotations
@@ -206,7 +207,7 @@ def test_a_to_check_row_carries_what_the_check_reads(tmp_path):
         assert "success_criteria" not in row["issue"]
         assert row["issue"]["authored_by"] == {"id": 1, "is_agent": False}
         # Nobody commented, and the row says so: there is no thread to read.
-        assert row["comments"] == 0 and "note" not in row
+        assert row["more_comments"] == 0 and "note" not in row
 
         # Every commit CI reported for it, newest first, with the checks
         # combined and counted by state; the newest is the row's `ci`.
@@ -294,14 +295,17 @@ def test_a_row_without_a_report_carries_what_was_asked_and_said(tmp_path):
             assert absent not in row, absent
         assert row["issue"]["body"] == body
         assert "success_criteria" not in row["issue"]
-        # The completer's newest comment, with whose words it is; the count
-        # is every comment on the issue, the checker's own included.
+        # The completer's newest comment, with whose words it is. Beside it
+        # the row counts what else was said that its reader did not write:
+        # Sol's earlier comment, and not the checker's own. Counting every
+        # comment, the measured operator opened each thread whose one comment
+        # was its own answer.
         sol = {"id": made["sol"]["user"]["id"], "is_agent": True}
         note = row["note"]
         assert note["text"] == "Done in 3f2a9c1: unknown ids exit 1."
         assert note["authored_by"] == sol
         assert isinstance(note["comment_id"], int) and note["at"]
-        assert row["comments"] == 3
+        assert row["more_comments"] == 1
         move = answer["next"][0]
         assert (move["tool"], move["arguments"]) == (
             "comment_on_issue",
@@ -313,7 +317,7 @@ def test_a_row_without_a_report_carries_what_was_asked_and_said(tmp_path):
         _said(client, seat, issue, "Also covered the empty file.")
         row = _row(_ok(client.get("/desk", headers=ADMIN)))
         assert row["note"]["text"] == "Also covered the empty file."
-        assert row["comments"] == 4
+        assert row["more_comments"] == 2
 
 
 def test_a_bare_row_says_there_is_nothing_more_to_read(tmp_path):
@@ -327,7 +331,9 @@ def test_a_bare_row_says_there_is_nothing_more_to_read(tmp_path):
         for absent in ("report", "note", "ci_commits", "clipped", "next"):
             assert absent not in row, absent
         assert row["issue"]["body"] == "Just fix it."
-        assert row["comments"] == 0
+        assert row["more_comments"] == 0
+        # The checker's own comment before the completion is not counted
+        # either way: nothing was said to it.
         assert answer["next"][0]["tool"] == "comment_on_issue"
 
 

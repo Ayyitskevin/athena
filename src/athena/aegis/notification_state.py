@@ -37,24 +37,33 @@ TargetState = Literal["archived", "completed_by_you", "closed"]
 COMMENT_EXCERPT_CHARS = 200
 
 
-def with_comments(conn: sqlite3.Connection, rows: list[dict]) -> list[dict]:
+def with_comments(
+    conn: sqlite3.Connection, rows: list[dict], *, every: bool = False
+) -> list[dict]:
     """``rows`` (newest first) with what was said on each target's newest row
     when that row is a comment's notice on an issue: ``comment``, the comment
     its actor wrote then, as ``{id, excerpt, body_chars}`` with its
-    ``authored_by``. The newest row is
-    the one a grouped inbox shows, so a long inbox costs one keyed read per
-    target, not per row. Only rows the reader may see reach this (the caller
-    gates the list first), and a comment is as visible as its issue."""
+    ``authored_by``. The newest row is the one a grouped inbox shows, so a
+    long inbox costs one keyed read per target, not per row. ``every`` is the
+    row inbox, where each row is shown: every comment's notice carries its
+    comment, one keyed read each, within the page's own limit. Only rows the
+    reader may see reach this (the caller gates the list first), and a
+    comment is as visible as its issue."""
     seen: set[tuple[str, int]] = set()
     out = []
     for row in rows:
         key = (row["target_kind"], int(row["target_id"]))
-        if key not in seen and key[0] == "issue" and row["verb"] == "commented":
+        if (
+            (every or key not in seen)
+            and key[0] == "issue"
+            and row["verb"] == "commented"
+        ):
             said = comments.said_at(
                 conn,
                 key[1],
                 int(row["actor_id"]),
-                row["event_at"],
+                at=row["event_at"],
+                event_id=int(row["event_id"]),
                 chars=COMMENT_EXCERPT_CHARS,
             )
             if said is not None:

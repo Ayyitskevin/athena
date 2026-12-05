@@ -165,9 +165,18 @@ def test_the_desk_carries_the_newest_event_as_verb_by_at_and_detail(inbox):
         "body_chars": len(f"the admin's note 2 on #{inbox['busy']}"),
         "authored_by": {"id": 1, "is_agent": False},
     }
-    # Only a group's newest row is read for: the row inbox is as it was.
+    # The row inbox shows every row, so every comment's notice says what was
+    # said: the three on the busy issue each carry their own comment.
     listed = client.get("/notifications", params={"unread": True}, headers=OWNER)
-    assert all("comment" not in row for row in listed.json())
+    said = [
+        row["comment"]["excerpt"]
+        for row in listed.json()
+        if row["verb"] == "commented" and row["target_id"] == inbox["busy"]
+    ]
+    assert said == [f"the admin's note {n} on #{inbox['busy']}" for n in (2, 1, 0)]
+    assert all(
+        ("comment" in row) == (row["verb"] == "commented") for row in listed.json()
+    )
 
 
 def test_a_long_comment_is_said_from_its_start_and_names_the_call_for_the_rest(inbox):

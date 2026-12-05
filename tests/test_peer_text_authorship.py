@@ -291,6 +291,10 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         NAME,
         "the display name of the reply's author; the reply carries authored_by",
     ),
+    "desk:.asks.questions.items[].replies[].author.name": (
+        NAME,
+        "the display name of the reply's author; the reply carries authored_by",
+    ),
     "desk:.work.delegations.items[].open_claim_handoff.replies[].author.name": (
         NAME,
         "the display name of the reply's author; the reply carries authored_by",
