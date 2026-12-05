@@ -1,11 +1,15 @@
 # What agents and a solo operator pay for in Athena: measured, then cut
 
 Date: 2026-12-04. Baseline: `1d844a0` (`main`).
-Status: **specified on the owner's direction of 2026-12-04: "use the rest of
-the days … on improving athena. lets think empirically on how we can really
-improve the project while being intentional with agents and solo operators in
-the forefront." Not yet built.** Requirement IDs begin `M`. Decision IDs
-continue the operator specification's, from D88. The run report is
+Status: **built in two rounds, on the owner's direction of 2026-12-04: "use
+the rest of the days … on improving athena. lets think empirically on how we
+can really improve the project while being intentional with agents and solo
+operators in the forefront." M1 to M10 were built and re-measured; their
+acceptance runs met M1 and missed most of the turn targets, so a second round
+(N1 to N5) was built from those runs' transcripts and re-measured. What moved
+and what did not is under [Acceptance](#acceptance-what-moved).** Requirement
+IDs begin `M`, the second round's `N`. Decision IDs continue the operator
+specification's, from D88. The run report is
 [reports/measured-2026-12-04.md](reports/measured-2026-12-04.md).
 
 ## Why this specification
@@ -329,6 +333,26 @@ turns, 46 → at most 30.
   lease.** A refusal the agent never sees, followed by a false alarm on the
   operator's desk, is worse than forgetting a finished session's last
   check-in. The activity log keeps the run's events either way.
+- **D95. A session is sent its project's rules once, with its first claim.**
+  Over MCP the brief work context carries the project's description and
+  pages, and `athena-mcp` sends them whole until the session has them and a
+  stub after, by the read-once memory of D92, which the read and the claims
+  now share. REST's `brief=true` does not change; `rules=true` beside it is
+  what `athena-mcp` reads. Recorded failure: once the claim answered with the
+  work (M2), seats stopped reading the full work context, and the conventions
+  page reached them nowhere.
+- **D96. The openings of one ready lane share a budget.** 3,000 characters
+  together, 1,000 at most each and never less than the 300 each had: half of
+  what a full lane of twenty already took. A short queue's bodies arrive
+  whole; a long one is as it was. Recorded failure: seven of the eight
+  measured bodies were over 300 characters, and seats read them with
+  `get_issue` before they asked or claimed.
+- **D97. A notice says what happened in words when the event has none.** A
+  comment's event keeps its text on the issue, so its notice carries the
+  comment's first 200 characters, read when the inbox is, never stored in
+  the trail. Notices stay signals: a desk's moves never name one, and the
+  session-start hook is what tells a session with nothing asked of it that
+  it can mark them read and end.
 
 ## Build order and acceptance
 
@@ -345,3 +369,183 @@ The acceptance run re-runs X1 and X5 against the built `main` with the
 harness, issues, hidden tests, briefs and models unchanged, and reports before
 against after in the run report. A requirement whose measure does not move is
 reopened, not marked built.
+
+## Round two: what the first acceptance runs showed
+
+The first acceptance runs (X1 twice, X5 once, on `b4d3af6`) landed the same
+work and asked TALLY-10's question in round 1 every time. A seat still made
+about as many calls as before, the operator as many or more, and one thing was
+worse. The transcripts gave the reasons; each is a requirement here, measured
+by the same harness.
+
+**A regression.** A claim now answered with the work (M2), so seats stopped
+reading the full work context, the only place the project's conventions page
+reached them. Before the build, 23 of the 24 seat sessions that committed had
+been shown that page; after it, 2 of 4, 2 of 4 and 1 of 5. The page says to
+commit under the seat's own name; commits under the harness's default author
+rose from 1 in five runs to 2, 3 and 9.
+
+**Four patterns.**
+
+1. *Reading before asking.* Openings were cut at 300 characters and the bodies
+   ran 268 to 698, so a seat read its queued issues with `get_issue` (3, 6 and
+   5 calls a run before its first claim) before it asked anything.
+2. *Reading before claiming.* For a seat's own answered question the desk and
+   the hook named `get_issue_work_context` (6.5 to 9.5 KB), and the claim that
+   followed answered with the work again: 5, 5 and 2 such reads a run.
+3. *Idle sessions.* A session with nothing to do made 8 to 10 Athena calls
+   in X1:
+   the desk, the inbox, each thread a notice named (a comment's notice said
+   only that someone commented), and a `mark_notification_read` for each.
+4. *The operator's check.* `get_issue` and `list_issue_comments` were 35, 24
+   and 46 of the operator's 68, 56 and 95 Athena calls. The To check row gave
+   the success criteria, which often read "the rules above hold", and most
+   completions carried no report (7 of 11 in one run).
+
+### N1. A claim's work carries the project's rules, once a session
+
+Over MCP the brief work context (a claim's `work`, and
+`get_issue_work_context(brief=true)`) carries the full packet's `project`
+block. `athena-mcp` sends it whole until the session has been sent its
+description and every page whole, then one stub that names the call that sends
+it again; the read and the claims share that memory (D95). A changed page or
+description is sent again. A claim's budget is half the read's, so rules too
+long for it give up their page bodies first, and the cut names the brief read.
+
+*Measure:* seat sessions that commit having been shown the conventions, 2 of 4
+and 2 of 4 → all; commits under the default author, 2, 3 and 9 → 0.
+
+### N2. A To check row is the whole check
+
+Each row carries the issue's body where it carried the success criteria (a
+body that must be cut gives way to them), the completer's newest comment as
+`note`, and `more_comments`: how many other comments on the issue the reader
+did not write. A row that is not clipped makes the desk's move
+`comment_on_issue`. A question asked of the reader that is marked `answered`
+carries the newest reply.
+
+*Measure:* operator `get_issue` + `list_issue_comments` a run, 35 and 24 (X1),
+46 (X5) → at most 10; operator calls a run, 87 and 75 → at most 60.
+
+### N3. An answered question leads to the claim
+
+The desk's move for the reader's own answered question is `claim_issue` with
+the tag the ready lane shows for the issue. That claim resumes the handoff and
+answers with the replies (D91) and the work (M2), so nothing is read first.
+
+*Measure:* seat work-context reads before a claim, 5 and 5 (X1) → at most 1.
+
+### N4. Short bodies arrive whole
+
+The openings of one ready lane share 3,000 characters (D96): each may take
+the most that keeps them within that together when every body no longer than
+it is whole, 1,000 at most and never less than 300. The session-start text
+may take 6,000 characters.
+
+*Measure:* seat `get_issue` before its first claim, 3 and 6 (X1), 5 (X5) → 0;
+TALLY-10 still asked in round 1.
+
+### N5. A notice says what was said, and an idle session is told it is idle
+
+A group's newest notice of a comment carries the comment's first 200
+characters (`comment` on the row, `said` in the desk's compact preview), and
+every comment's row does in the row inbox (D97). For a desk that asks nothing
+(no claim held, nothing queued, no move but the wait), the session-start hook
+says so, lists the newest unread notice of each issue with what was said,
+names the one `mark_notification_read` call that marks them read, and says
+the session can end.
+
+*Measure:* Athena calls by a session that does nothing else, 17 and 20 a run
+(X1) → at most 6; seat `list_issue_comments`, 10 and 8 → at most 2.
+
+## Acceptance: what moved
+
+The harness, issues, hidden tests, briefs and models are the baseline's. Round
+one is `b4d3af6` (X1 runs A6 and A7, X5 run AX3); round two is the tree with
+N1 to N5 (X1 runs A8 to A11, X5 runs AX4 and AX5; A10, A11 and AX5 also have
+the operator's `more_comments` and answered replies of N2 and the row inbox's
+comments of N5, built after A8, A9 and AX4). The run report has every run's
+row and the caveats.
+
+**What an operator would see.** The same work lands. A seat now costs about
+1.2 times what it costs in the folder, where it cost 1.5 times (X1; 1.3 to
+1.2 in X5), and makes about 1.4 times the calls, where it made 2.1 times.
+The operator costs what it did: about 1.8 times the folder's, on 3.5 times
+the calls.
+
+| X1, per run | Before (3 runs) | Round one (2) | Round two (4) | Folder (3) |
+|---|---|---|---|---|
+| Issues landed of 8 | 8, 8, 6 | 7, 8 | 7, 8, 7, 8 | 8, 8, 8 |
+| Seat calls | 139, 145, 116 | 121, 121 | 101, 72, 89, 90 | 67, 60, 61 |
+| of them to Athena | 79, 88, 65 | 71, 66 | 45, 38, 39, 34 | (the folder's files) |
+| Seat turns | 145, 138, 104 | 127, 107 | 92, 64, 78, 79 | 73, 54, 55 |
+| Seat cost, $ | 1.71, 1.69, 1.21 | 1.64, 1.33 | 1.38, 1.16, 1.11, 1.12 | 1.20, 0.88, 0.91 |
+| Operator calls | 83, 78, 70 | 87, 75 | 73, 70, 76, 70 | 21, 22, 18 |
+| Operator cost, $ | 2.04, 1.80, 1.55 | 2.00, 1.51 | 2.00, 1.59, 1.67, 1.65 | 1.05, 0.98, 0.92 |
+
+| X5, per run | Before (2) | Round one (1) | Round two (2) | Folder (2) |
+|---|---|---|---|---|
+| Issues landed of 12 | 12, 12 | 12 | 10, 12 | 12, 12 |
+| Seat calls | 172, 177 | 160 | 137, 145 | 93, 91 |
+| of them to Athena | 89, 105 | 93 | 64, 72 | (the folder's files) |
+| Seat turns | 165, 167 | 169 | 130, 137 | 92, 87 |
+| Seat cost, $ | 2.07, 1.89 | 2.09 | 1.86, 1.79 | 1.53, 1.50 |
+| Operator calls | 96, 97 | 119 | 94, 94 | 33, 28 |
+| Operator cost, $ | 1.94, 2.04 | 2.15 | 2.09, 1.96 | 1.29, 1.34 |
+
+**By requirement.**
+
+| | Measure | Before | Round one | Round two | Target | |
+|---|---|---|---|---|---|---|
+| M1 | TALLY-10 asked in round 1, X1 | 1 of 3 | 2 of 2 | 4 of 4 | 4 of 5 | met |
+| M1 | TALLY-10 landed by round 2, X5 | 0 of 2 | 1 of 1 | 2 of 2 | 2 of 2 | met |
+| M2 | Seat `get_issue` + `list_issue_comments` per landed issue | 2.6, 2.9, 1.7 | 2.3, 1.9 | 0.4, 0.1, 0.6, 0.1 | 0.5 | met in 3 of 4, with N4 and N5 |
+| M2 | Seat Athena calls per landed issue | 9.9, 11.0, 10.8 | 10.1, 8.3 | 6.4, 4.8, 5.6, 4.3 | 7 | met, round two |
+| M3 | Claim and handoff ordering refusals, X1 | 0, 2, 0 | 2, 0 | 0, 0, 0, 0 | 0 | met, round two |
+| M3 | The same, X5 | 2, 1 | 1 | 1, 0 | 0 | 1 left: a completion refused 409 |
+| M4 | Seat `list_notifications` + `mark_notification_read` per landed issue | 1.0, 0.5, 0.3 | 0.9, 0.8 | 0.1, 0.3, 0.3, 0.1 | 0.1 | lower, not met |
+| M5 | Seat desk, KB a read | 3.5, 3.9, 3.7 | 4.1, 4.5 | 5.1, 4.2, 5.6, 4.4 | 2.5 | not met: M1 and N4 put the queue's openings on it |
+| M5 | Work-context bytes a seat read, KB a run | 72, 114, 72 | 36, 40 | 8, 19, 8, 17 | | fell: seats go on from the claim |
+| M6, N2 | Operator `get_issue` + `list_issue_comments` a run | 27, 19, 22 | 35, 24 | 18, 20, 24, 9 | 10 | not met |
+| M6, N2 | Operator calls a run | 83, 78, 70 | 87, 75 | 73, 70, 76, 70 | 50, then 60 | not met |
+| M7 | Check-ins accepted past the ceiling, three-year ledger | 0 of 51 | 51 of 51 | | 51 of 51 | met |
+| M8 | Dashboard, badge, attention card, one-year ledger, ms | 149, 42, 128 | 25, 11, 16 | | 40, 15, 30 | met |
+| M10 | First hour, Haiku operator: turns; source or OpenAPI reads | 46; 5 | 30; 0 | | 30; 0 | met |
+| N1 | Committing seat sessions shown the conventions | 23 of 24 | 2 of 4, 2 of 4, 1 of 5 | 28 of 28 | all | met |
+| N1 | Commits under the default author, a run | 0, 0, 0, 0, 1 | 2, 3, 9 | 0 in all six | 0 | met |
+| N3 | Seat work-context reads before a claim, X1 | 2, 7, 8 | 5, 5 | 2, 2, 2, 2 | 1 | lower, not met |
+| N4 | Seat `get_issue` before its first claim, X1; X5 | 4, 2, 0; 3, 9 | 3, 6; 5 | 0, 0, 0, 1; 1, 2 | 0 | nearly |
+| N5 | Athena calls by sessions that did nothing else, X1 | 23, 9, 8 | 17, 20 | 4, 4, 4, 2 | 6 | met |
+| N5 | Seat `list_issue_comments`, X1 | 11, 10, 4 | 10, 8 | 2, 1, 1, 0 | 2 | met |
+
+M9's cuts were built with their tests; the X3 legibility checks were not run
+again in this pass.
+
+**What did not move, and why.**
+
+- *The operator.* `get_issue` fell (13 and 10 a run to 1 to 7) because a To
+  check row carries the body. `list_issue_comments` did not: the operator, a
+  model that starts each check-in with no memory, opens the threads of issues
+  on which it answered a question or changed the scope, to compare the work
+  with what it said, and at its final check-in it reads every issue's thread
+  to be sure nothing arrived (10 to 14 calls). `more_comments` and the
+  answered reply did not change that in three runs. Two candidates, neither
+  built: the row carrying the thread's recent comments, the reader's own
+  included, which the lane's 8,000 characters do not hold today; and one call
+  that checks several finished issues. An operator in a browser sees the
+  dashboard's To check panel and does neither; the pilot would say which
+  matters.
+- *The seat's desk* is larger than before the build, by the openings. It is
+  read about once a session.
+- *A claim's answer* is 2.6 to 3.3 KB, 11 to 14 times a run, and a claim made
+  only to ask a question pays for the work it does not go on to do.
+
+**An outcome to watch.** TALLY-3 (`delete`) was built as a marker line left in
+the entries file, which its hidden test refuses, in 5 of 16 Athena runs (A5
+before the build; A6, A8, A10 and AX4 after) and in none of 6 folder runs. The
+operator's check passed it each time. That is not an established difference
+(one-sided p about 0.17), and it is the same before and after the build. One
+candidate cause: the issues built on TALLY-3 say "the rewrite of the entries
+file that TALLY-3 introduces", and in the folder every agent reads every
+issue, while an Athena seat sees an issue it blocks by title only. Not built:
+showing the opening of each issue a claimed issue blocks would test it.

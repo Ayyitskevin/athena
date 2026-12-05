@@ -19,7 +19,9 @@ need a Claude Code login.
   four pool issues, Terra lost for good 45 seconds in, Kevin away for two
   rounds.
 - `x1/analyze.py RUN_ID …` and `x5/analyze5.py RUN_ID …`: the comparison
-  tables. `x1/leftover.py`: sessions that stopped with their own ready work
+  tables. `x1/patterns.py RUN_ID …` (from `x1/` or `x5/`): where an Athena
+  run's calls went, the counts the specification's acceptance table uses.
+  `x1/leftover.py`: sessions that stopped with their own ready work
   undone. `x1/show.py SESSION.jsonl`: one transcript, readable.
 
 ## Before running
