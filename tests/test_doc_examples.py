@@ -101,14 +101,24 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "starts a server; the demo workspace the other documents run against is "
         "seeded by the same seed_demo() this command calls"
     ),
-    ("QUICKSTART.md", ".venv/bin/athena-serve --host 127.0.0.1 --port 8000"): (
-        "starts the server; the TestClient app stands in for it"
+    ("QUICKSTART.md", "export ATHENA_HOME="): (
+        "sets the variables the other blocks read; the workspace provides "
+        "$ATHENA_URL itself"
     ),
-    ("QUICKSTART.md", "athena-field-guide ~/athena-data/athena.db"): (
+    (
+        "QUICKSTART.md",
+        '.venv/bin/athena-serve --host 127.0.0.1 --port "$ATHENA_PORT"',
+    ): ("starts the server; the TestClient app stands in for it"),
+    ("QUICKSTART.md", "athena-token"): (
+        "an offline CLI over the database file, not a request "
+        "(tests/test_host_token.py runs it); the onboarding block's precondition "
+        "mints the same admin token"
+    ),
+    ("QUICKSTART.md", 'athena-field-guide "$ATHENA_DB"'): (
         "an offline CLI over the database file, not a request "
         "(tests/test_field_guide.py runs it)"
     ),
-    ("QUICKSTART.md", "athena-field-guide ~/athena-data/athena.db --check"): (
+    ("QUICKSTART.md", 'athena-field-guide "$ATHENA_DB" --check'): (
         "an offline CLI over the database file, not a request "
         "(tests/test_field_guide.py runs it)"
     ),
@@ -118,6 +128,7 @@ EXCLUDED: dict[tuple[str, str], str] = {
 SHELL_COMMANDS: dict[str, str] = {
     "athena-seat-doctor": "a CLI over the same GET /desk (tests/test_seat_doctor.py)",
     "mkdir": "creates the data directory; the test uses a temporary one",
+    "chmod": "makes the data directory private; the test uses a temporary one",
     "export": "sets the variables the harness substitutes ($ATHENA_*)",
     "unset": "clears a variable; nothing to run",
     ".venv/bin/athena-serve": "starts the server; the TestClient app stands in",
@@ -177,8 +188,16 @@ def _operator_steers_the_run(ws: Workspace) -> None:
     assert sent.status_code == 201, sent.text
 
 
+def _quickstart_admin_token(ws: Workspace) -> None:
+    """QUICKSTART path B mints the operator's admin token with `athena-token`
+    (an excluded block) before its first authenticated request."""
+    db_file = ws.facts["db_file"]
+    ws.admin_token = ws.env["ATHENA_ADMIN_TOKEN"] = _admin_token(db_file, 1)
+
+
 PRECONDITIONS: dict[tuple[str, str], Callable[[Workspace], None]] = {
     ("AGENT_GUIDE.md", "POST /issues/4/yield"): _guide_yield_issue,
+    ("QUICKSTART.md", "/users/onboard_agent"): _quickstart_admin_token,
     (DESK_LOOP, "record_run_learning("): _operator_steers_the_run,
 }
 
@@ -327,7 +346,7 @@ def workspace(tmp_path, monkeypatch) -> Iterator[Callable[[str], Workspace]]:
 
     def open_(kind: str) -> Workspace:
         db_file = tmp_path / f"{kind}-{len(opened)}.db"
-        env = {"ATHENA_BASE_URL": BASE_URL}
+        env = {"ATHENA_BASE_URL": BASE_URL, "ATHENA_URL": BASE_URL}
         seeded = None
         if kind == "demo":
             seeded = seed_demo(db_file, attach_dir=tmp_path / f"attach-{len(opened)}")
@@ -337,6 +356,7 @@ def workspace(tmp_path, monkeypatch) -> Iterator[Callable[[str], Workspace]]:
         client.__enter__()
         opened.append(client)
         ws = Workspace(app, client, env)
+        ws.facts["db_file"] = db_file
         if kind == "empty":
             # athena-serve --bootstrap requires a password and reads the process's
             # bootstrap token, which the document exports.

@@ -45,7 +45,9 @@ ROW_LIMIT = 10
 
 _TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 _BLOCK_RELATIONS = ("blocks ", "blocked_by ")
-_WORK_PLACEHOLDERS = ",".join("?" for _ in work_progress.SUBSTANTIVE_WORK_VERBS)
+#: An issue's idle key as 0096 indexes it (idx_issues_closed_idle's third
+#: column), written exactly as the index writes it so SQLite seeks on it.
+_IDLE_KEY = "COALESCE(i.last_work_at, i.created_at)"
 
 
 def _now(now: datetime | None) -> datetime:
@@ -150,7 +152,15 @@ def _stalled(
     now: datetime,
 ) -> tuple[list[dict], int]:
     """In-progress issues whose last work (creation when none) crossed the stale
-    threshold after ``since_at``; with no earlier look, every one now stale."""
+    threshold after ``since_at``; with no earlier look, every one now stale.
+
+    The anchor is the idle key 0096 stores and indexes,
+    ``COALESCE(last_work_at, created_at)``: the range of open issues idle past
+    the threshold (and, after a look, idle since the look's threshold) is read
+    off ``idx_issues_closed_idle``. It grouped every native work event in the
+    workspace by issue first (25 ms at a year of one fleet's history, M8 of
+    docs/plans/MEASURED_SPEC.md). ``status_closed = 0`` is implied by the doing
+    category and is what the index seeks on."""
     threshold = timedelta(days=work_progress.STALE_WORK_DAYS)
     stale_before = (now - threshold).strftime(_TS_FORMAT)
     category = statuses.category_sql(
@@ -158,15 +168,16 @@ def _stalled(
     )
     clauses = [
         "i.archived_at IS NULL",
+        "i.status_closed = 0",
         f"{category} = 'doing'",
-        "COALESCE(w.last_work_at, i.created_at) < ?",
+        f"{_IDLE_KEY} < ?",
     ]
-    params: list[object] = [*work_progress.SUBSTANTIVE_WORK_VERBS, stale_before]
+    params: list[object] = [stale_before]
     if since_at is not None:
         crossed_after = (
             datetime.strptime(since_at, _TS_FORMAT).replace(tzinfo=UTC) - threshold
         ).strftime(_TS_FORMAT)
-        clauses.append("COALESCE(w.last_work_at, i.created_at) >= ?")
+        clauses.append(f"{_IDLE_KEY} >= ?")
         params.append(crossed_after)
     visible = access.visible_project_filter(conn, actor)
     if visible is not None:
@@ -179,14 +190,10 @@ def _stalled(
         else:
             clauses.append("i.project_id IS NULL")
     rows = conn.execute(
-        "SELECT i.id, COALESCE(w.last_work_at, i.created_at) AS anchor, "
-        "w.last_work_at, COUNT(*) OVER () AS stalled_total "
-        "FROM issues i LEFT JOIN project_statuses ps "
+        f"SELECT i.id, {_IDLE_KEY} AS anchor, "
+        "i.last_work_at, COUNT(*) OVER () AS stalled_total "
+        "FROM issues i INDEXED BY idx_issues_closed_idle LEFT JOIN project_statuses ps "
         "ON ps.project_id = i.project_id AND ps.name = i.status "
-        "LEFT JOIN (SELECT a.target_id, MAX(a.created_at) AS last_work_at "
-        "FROM activity a WHERE a.target_kind = 'issue' AND a.imported_at IS NULL "
-        f"AND a.verb IN ({_WORK_PLACEHOLDERS}) GROUP BY a.target_id) w "
-        "ON w.target_id = i.id "
         f"WHERE {' AND '.join(clauses)} ORDER BY anchor, i.id LIMIT ?",
         [*params, ROW_LIMIT],
     ).fetchall()

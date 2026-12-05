@@ -54,15 +54,40 @@ _BUDGET: ContextVar[int | None] = ContextVar("athena_mcp_budget", default=None)
 #: Where an object records what the budget cut: ``{path: {total, next}}``.
 TRUNCATED_KEY = "_truncated"
 
+#: What the tool call in progress asked to be shown of its answer as it is
+#: sent (``when_sent``); None outside a tool call.
+_SENT: ContextVar[list[Callable[[dict[str, Any]], None]] | None] = ContextVar(
+    "athena_mcp_sent", default=None
+)
+
 
 @contextmanager
 def budget(chars: int | None) -> Iterator[None]:
     """Hold the helpers below to ``chars`` for the duration of one tool call."""
     token = _BUDGET.set(chars)
+    shown = _SENT.set([])
     try:
         yield
     finally:
+        _SENT.reset(shown)
         _BUDGET.reset(token)
+
+
+def when_sent(callback: Callable[[dict[str, Any]], None]) -> None:
+    """Show ``callback`` this tool call's answer as it is sent: after the
+    budget cut it, so what a session remembers it was given (M5's read-once
+    memory) is what it was given, not what the tool built."""
+    shown = _SENT.get()
+    if shown is None:
+        raise RuntimeError("when_sent is for a tool call in progress")
+    shown.append(callback)
+
+
+def sent(answer: dict[str, Any]) -> dict[str, Any]:
+    """``answer``, shown first to whatever the tool call asked (``when_sent``)."""
+    for callback in _SENT.get() or ():
+        callback(answer)
+    return answer
 
 
 def answer_text(value: Any) -> str:
@@ -175,6 +200,48 @@ def cursor_page(fetch: Callable[[int], CursorPage], *, limit: int) -> ListResult
             return answer
         asked = _rows_within(items, next_cursor, cap)
         rows, next_cursor, has_more = fetch(asked)
+
+
+def cursor_object(
+    fetch: Callable[[int], dict[str, Any]],
+    *,
+    limit: int,
+    field: str,
+    reader: Callable[[dict[str, Any], int], dict[str, Any] | None],
+) -> dict[str, Any]:
+    """An object answer whose list ``field`` pages by the route's own cursor,
+    as :func:`cursor_page` pages a list: ``fetch(n)`` reads ``n`` rows, and
+    ``reader(answer, n)`` names the call that reads on from that answer (None
+    when nothing is left), recorded under ``_truncated[field]``.
+
+    Over the call's budget the route is asked again for the rows that fit, so
+    the cursor named is always one the route handed out for the rows shown."""
+    asked = limit
+    while True:
+        answer = fetch(asked)
+        continuation = reader(answer, asked)
+        if continuation is not None:
+            marks = dict(answer.get(TRUNCATED_KEY) or {})
+            marks[field] = {"next": continuation}
+            answer = {**answer, TRUNCATED_KEY: marks}
+        cap = _BUDGET.get()
+        rows = answer.get(field)
+        if (
+            cap is None
+            or not isinstance(rows, list)
+            or len(rows) < 2
+            or serialized_size(answer) <= cap
+        ):
+            return answer
+        shown = rows  # narrowed to a list for the closure below
+        kept = _largest_fitting(
+            lambda n: serialized_size({**answer, field: shown[:n]}) <= cap,
+            1,
+            len(rows) - 1,
+        )
+        asked = min(kept, asked - 1)
+        if asked < 1:
+            return answer
 
 
 def _rows_within(items: list[Any], next_cursor: str | None, cap: int) -> int:

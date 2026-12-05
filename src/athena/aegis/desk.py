@@ -39,6 +39,7 @@ from athena.aegis import (
     delegations,
     issue_activity,
     leases,
+    notification_state,
     office,
     ready_queue,
     review_request_projection,
@@ -69,6 +70,9 @@ DELEGATIONS_LIMIT = 20
 LEASES_LIMIT = 20
 HANDOFFS_LIMIT = 20
 QUESTIONS_LIMIT = 5
+#: How many of an answered question's replies its answerer's desk shows: the
+#: newest, which is the answer; ``replies_total`` says when there are more.
+ANSWER_REPLIES = 1
 WORKER_STOPS_LIMIT = 50
 NOTIFICATIONS_LIMIT = 10
 
@@ -126,9 +130,14 @@ LEASES_MEANING = (
 
 
 def _last_run(conn: sqlite3.Connection, user_id: int) -> dict | None:
-    """The run of this account's newest run-tagged event, and when it wrote."""
+    """The run of this account's newest run-tagged event, and when it wrote.
+
+    One seek of the run-tagged rows' own index (0102). Down the account's
+    whole trail it stopped at once for a seat and never for the operator,
+    whose events carry no run (M8 of docs/plans/MEASURED_SPEC.md)."""
     row = conn.execute(
         "SELECT run_id, created_at FROM activity "
+        "INDEXED BY idx_activity_actor_run "
         "WHERE actor_id = ? AND run_id IS NOT NULL AND imported_at IS NULL "
         "ORDER BY id DESC LIMIT 1",
         (user_id,),
@@ -300,6 +309,10 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
         not_offered_limit=run_state.LANE_LIMIT,
     )
 
+    # Finished by another account and left open for you (E5.1), with what its
+    # check reads (M6).
+    to_check = ready_queue.build_to_check(conn, actor=actor, now=lease_now)
+
     # --- signals: what changed while I was away ------------------------------
     cursor = desk_cursors.get_cursor(conn, user_id=user_id, name=DESK_CURSOR)
     after_id = None if cursor is None else int(cursor["after_id"])
@@ -391,7 +404,7 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
                 conn, actor=actor, now=lease_now, not_offered=not_offered
             ),
             # Finished by another account and left open for you (E5.1).
-            "to_check": ready_queue.build_to_check(conn, actor=actor, now=lease_now),
+            "to_check": to_check,
             # Finished underneath, waiting on you to close (Q4.1).
             "sub_issues_done": work_progress.sub_issues_done(
                 conn, actor=actor, owner_id=user_id
@@ -427,8 +440,18 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             "unread_notifications": notifications.unread_count(
                 conn, user_id, actor=actor
             ),
-            "notifications": notifications.list_notifications(
-                conn, user_id, unread_only=True, limit=NOTIFICATIONS_LIMIT, actor=actor
+            # Each target's newest notice of a comment says what was said
+            # (D97): the desk's preview answers "does this ask anything of
+            # me" without a read of the thread.
+            "notifications": notification_state.with_comments(
+                conn,
+                notifications.list_notifications(
+                    conn,
+                    user_id,
+                    unread_only=True,
+                    limit=NOTIFICATIONS_LIMIT,
+                    actor=actor,
+                ),
             ),
             # Null (not zero) when no cursor is set: "never looked" is not
             # "nothing new".
@@ -447,6 +470,9 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
         "cursor": cursor,
     }
     _mark_authors(conn, desk, actor)
+    # Each to-check row's report, criteria and commits within its share of
+    # the lane (M6), counted as sent: with their authors.
+    ready_queue.fit_to_check(to_check)
     # The first moves, from this same snapshot (AD4), ahead of every lane.
     return {"schema": desk["schema"], "next": next_moves(desk, now=now), **desk}
 
@@ -457,7 +483,11 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
     accounts that can answer one. An admin also reads the questions no account
     but the asker could answer. Each unanswered one names the call that answers
     it; one another account has answered is marked ``answered`` and names none
-    (D87): the asker resumes its handoff once it has read the answer."""
+    (D87): the asker resumes its handoff once it has read the answer. It
+    carries the newest reply (``replies``, as the ready lane's open handoff
+    does, and ``replies_total``): in the measured runs the operator, who
+    starts each check-in with no memory of the last, opened the thread of
+    each question marked answered to read what it had answered."""
     lane = run_state.open_questions(
         conn,
         actor=actor,
@@ -475,6 +505,14 @@ def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -
         # Marked only when answered, so an unanswered row reads as it did.
         if item.pop("answered"):
             item["answered"] = True
+            handoff = claim_handoffs.get_open_handoff(conn, item["issue"]["id"])
+            if (
+                handoff is not None
+                and handoff["handoff_token"] == item["handoff_token"]
+                and handoff.get("replies")
+            ):
+                item["replies"] = handoff["replies"][:ANSWER_REPLIES]
+                item["replies_total"] = handoff["replies_total"]
         else:
             item["next"] = {
                 "tool": "comment_on_issue",
@@ -541,6 +579,11 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {"control_id": control["id"]},
             )
     held = {lease["issue_id"]: lease for lease in work["leases"]["items"]}
+    ready_tags = {
+        item["issue"]["id"]: item["issue_etag"]
+        for item in work["ready"]["items"]
+        if item.get("issue_etag")
+    }
     for handoff in asks["claim_handoffs"]["items"]:
         lease = held.get(handoff["issue_id"])
         add(
@@ -565,14 +608,30 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {},
             )
         # Your own question, answered by another account since (Q5.2): it waits
-        # on you now. The work context holds the handoff with the reply and the
-        # tag a claim needs.
+        # on you now. The answer lifted the ready rule's hold, so the issue is
+        # in the ready lane with its tag and the replies, and the claim that
+        # takes it resumes your handoff and answers with them (D91): the move
+        # is that claim. It named the work context, and in the measured runs
+        # a seat read it (6.5 to 9.5 KB) before each such claim, which then
+        # answered with the work again. An issue the lane does not show
+        # (held, blocked, past the lane's limit) is still read first.
         if item["kind"] == "question" and item.get("answered"):
-            add(
-                f"your question on issue #{item['issue']['id']} has an answer",
-                "get_issue_work_context",
-                {"issue_id": item["issue"]["id"]},
-            )
+            number = item["issue"]["id"]
+            tag = ready_tags.get(number)
+            if tag is None:
+                add(
+                    f"your question on issue #{number} has an answer",
+                    "get_issue_work_context",
+                    {"issue_id": number},
+                )
+            else:
+                add(
+                    f"your question on issue #{number} has an answer: this "
+                    "claim takes the issue again, resumes your handoff and "
+                    "answers with the replies",
+                    "claim_issue",
+                    {"issue_id": number, "if_match": tag},
+                )
     for lease in work["leases"]["items"]:
         # The desk's own clock read: the answer's expires_in_seconds is stamped
         # later, from this same instant.
@@ -643,20 +702,36 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         said = (
             "" if ci is None else f"; its CI says {ci['state']} on {ci['commit'][:12]}"
         )
+        # A row that is whole is what the check reads (M6): what the issue
+        # asked, what its completer reported or said, and its commits. The
+        # move is the check itself, a comment. In the measured runs the
+        # operator read each finished issue with two calls before it, and
+        # went on doing so while the row carried only a report, because most
+        # completions were filed without one.
+        whole = not item.get("clipped")
+        here = (
+            "; what it asked and what was said of it are in work.to_check"
+            if whole
+            else ""
+        )
         if item.get("closed"):
             # Closed by its completer, which is not a check of it (D85).
             what = (
                 f"another account completed and closed issue #{item['issue']['id']}"
-                f"{said}: check it, then comment that it is checked or reopen it "
-                "with what is missing"
+                f"{said}{here}: check it, then comment that it is checked or "
+                "reopen it with what is missing"
             )
         else:
             what = (
                 f"another account completed issue #{item['issue']['id']} and left "
-                f"it open for you{said}: check it, then close it or comment what "
-                "is missing"
+                f"it open for you{said}{here}: check it, then close it or comment "
+                "what is missing"
             )
-        add(what, "get_issue_work_context", {"issue_id": item["issue"]["id"]})
+        add(
+            what,
+            "comment_on_issue" if whole else "get_issue_work_context",
+            {"issue_id": item["issue"]["id"]},
+        )
     for item in work["sub_issues_done"]["items"]:
         add(
             f"every sub-issue of issue #{item['issue']['id']} is done; check it "
@@ -747,6 +822,25 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     )
     for item in sent_back:
         item[authorship.KEY] = deciders.get(item["decided_by"]["id"])
+    # A to-check row's report and note are its completer's words (M6): each,
+    # and each result and evidence item in the report, says so, as every desk
+    # object that holds another account's text does. The row's body is its
+    # issue's, stamped with the issue ref above.
+    completers = authorship.accounts(
+        conn,
+        (item["completed_by"]["id"] for item in work["to_check"]["items"]),
+    )
+    for item in work["to_check"]["items"]:
+        author = completers.get(item["completed_by"]["id"])
+        if "note" in item:
+            item["note"][authorship.KEY] = author
+        report = item.get("report")
+        if report is None:
+            continue
+        report[authorship.KEY] = author
+        for name in ("results", "evidence"):
+            for entry in report.get(name, []):
+                entry[authorship.KEY] = author
     # An open control's payload is its requester's; nobody has settled it, so
     # its result_summary is still empty.
     authorship.stamp(conn, desk["asks"]["run_controls"]["items"], id_key="requested_by")

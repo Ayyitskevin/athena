@@ -16,6 +16,11 @@ What it keeps:
 - ``through_id`` acknowledges the caller's unread notifications with an id up
   to and including it, and nothing newer: a notification that arrived after
   the caller's read keeps its unread state for the next read to find.
+
+It also owns the acknowledgement no call names (D93, M4 of
+docs/plans/MEASURED_SPEC.md): an agent account's claim, comment, yield or
+completion on an issue reads its own unread notifications about that issue, in
+the act's own transaction (:func:`read_on_act`).
 """
 
 from __future__ import annotations
@@ -91,3 +96,29 @@ def acknowledge(
     if ids is not None:
         answer["not_found"] = [value for value in ids if value not in (found or set())]
     return answer
+
+
+def read_on_act(conn: sqlite3.Connection, *, actor: dict, issue_id: int) -> int:
+    """An agent's act on an issue reads its notices about it (D93): mark the
+    actor's own visible unread notifications whose event is on ``issue_id``
+    read, and return how many changed.
+
+    The claim, comment, yield and completion commands call it inside their own
+    transaction, so REST and MCP agree and the act and its acknowledgement land
+    or roll back together; it opens none. A notification exists so a seat
+    learns of something, and acting on the issue shows it has: in the measured
+    runs seats spent 0.63 calls per landed issue listing and acknowledging
+    notices about work they already held. Nothing newer than the act is
+    touched (it is not there yet), nor another account's row, nor one on an
+    event the actor cannot see. A person's inbox is left alone: the operator
+    reads theirs on a page. A renewal is not an act here: it keeps a lease
+    alive and reads nothing, and the desk names it when a lease runs short."""
+    if not actor.get("is_agent"):
+        return 0
+    return notifications.mark_target_read(
+        conn,
+        int(actor["id"]),
+        target_kind="issue",
+        target_id=issue_id,
+        actor=actor,
+    )

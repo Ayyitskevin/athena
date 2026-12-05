@@ -8,6 +8,7 @@ import threading
 import pytest
 
 from athena import config
+from athena.aegis import issue_etags, issues, lease_commands
 from athena.core import (
     agent_run_checkins,
     agent_run_commands,
@@ -300,17 +301,62 @@ def test_heartbeat_upsert_is_safe_and_keeps_first_seen(tmp_path):
         conn.close()
 
 
-def test_checkin_capacity_blocks_only_new_ids(tmp_path, monkeypatch):
+def _hold_lease(conn, agent, actor, run_id):
+    """``actor`` claims a fresh issue under ``run_id``: that run holds a lease."""
+    issue = issues.create_issue(
+        conn, title=f"held by {run_id}", body="", created_by=agent["id"], commit=True
+    )
+    conn.execute(
+        "UPDATE issues SET assignee_id = ? WHERE id = ?", (agent["id"], issue["id"])
+    )
+    conn.commit()
+    current = issues.get_issue(conn, issue["id"])
+    token = run_context.set_run_id(run_id)
+    try:
+        return lease_commands.claim_issue(
+            conn,
+            actor=actor,
+            issue_id=issue["id"],
+            if_match=[issue_etags.current_etag(conn, current)],
+            generation=None,
+        )
+    finally:
+        run_context.reset_run_id(token)
+
+
+def _seen(conn, agent_id, run_id, at):
+    conn.execute(
+        "UPDATE agent_run_checkins SET first_seen_at = ?, last_seen_at = ? "
+        "WHERE agent_id = ? AND run_id = ?",
+        (at, at, agent_id, run_id),
+    )
+    conn.commit()
+
+
+def _runs(conn, agent_id):
+    return {
+        row["run_id"]
+        for row in conn.execute(
+            "SELECT run_id FROM agent_run_checkins WHERE agent_id = ?", (agent_id,)
+        ).fetchall()
+    }
+
+
+def test_checkin_capacity_refuses_only_when_every_row_holds_a_lease(
+    tmp_path, monkeypatch
+):
     conn = _open(tmp_path / "capacity.db")
     try:
         monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 2)
         agent, _, actor = _actor(conn)
-        agent_run_commands.heartbeat(conn, actor=actor, run_id="run-1")
-        agent_run_commands.heartbeat(conn, actor=actor, run_id="run-2")
+        for run_id in ("run-1", "run-2"):
+            _hold_lease(conn, agent, actor, run_id)
+            agent_run_commands.heartbeat(conn, actor=actor, run_id=run_id)
 
         # WHY: hitting the durable-row ceiling must not stop a healthy worker from
         # refreshing a row it already owns, even when an operator lowers the cap
-        # below the current row count.
+        # below the current row count. A new run evicts only runs that hold no
+        # live lease (D94): when every row is such a run's, it is refused.
         monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 1)
         refreshed = agent_run_commands.heartbeat(conn, actor=actor, run_id="run-1")
         assert refreshed["run_id"] == "run-1"
@@ -318,13 +364,121 @@ def test_checkin_capacity_blocks_only_new_ids(tmp_path, monkeypatch):
             "capacity",
             lambda: agent_run_commands.heartbeat(conn, actor=actor, run_id="run-3"),
         )
+        assert _runs(conn, agent["id"]) == {"run-1", "run-2"}
+    finally:
+        conn.close()
+
+
+def test_a_new_run_at_capacity_evicts_the_oldest_runs_without_a_lease(
+    tmp_path, monkeypatch
+):
+    """WHY (D94): athena-mcp checks every session in, and an agent never sees a
+    refused check-in. Refused at the ceiling, every new session went unreported
+    and the operator's card read each healthy claim as checkin_missing. A new
+    run makes room from the oldest reports of runs that hold nothing, so the
+    ceiling still bounds the table and a lease holder keeps its report."""
+    conn = _open(tmp_path / "evict.db")
+    try:
+        monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 3)
+        agent, _, actor = _actor(conn)
+        for run_id in ("holding", "old", "newer"):
+            agent_run_commands.heartbeat(conn, actor=actor, run_id=run_id)
+        _hold_lease(conn, agent, actor, "holding")
+        _seen(conn, agent["id"], "holding", "2020-01-01 00:00:00")
+        _seen(conn, agent["id"], "old", "2020-01-02 00:00:00")
+        _seen(conn, agent["id"], "newer", "2020-01-03 00:00:00")
+
+        fresh = agent_run_commands.heartbeat(conn, actor=actor, run_id="fresh")
+        assert fresh["reporting_state"] == agent_run_checkins.REPORTING_RECENTLY
+        assert _runs(conn, agent["id"]) == {"holding", "newer", "fresh"}
+
+        agent_run_commands.heartbeat(conn, actor=actor, run_id="fresher")
+        assert _runs(conn, agent["id"]) == {"holding", "fresh", "fresher"}
+        # Making room touches the check-in table only: the run's events stay.
         assert (
             conn.execute(
-                "SELECT COUNT(*) AS n FROM agent_run_checkins WHERE agent_id = ?",
-                (agent["id"],),
+                "SELECT COUNT(*) AS n FROM activity WHERE verb = 'claimed'"
             ).fetchone()["n"]
-            == 2
+            == 1
         )
+    finally:
+        conn.close()
+
+
+def test_a_lapsed_lease_no_longer_keeps_its_runs_report(tmp_path, monkeypatch, clock):
+    conn = _open(tmp_path / "lapsed.db")
+    try:
+        monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 1)
+        agent, _, actor = _actor(conn)
+        agent_run_commands.heartbeat(conn, actor=actor, run_id="was-holding")
+        _hold_lease(conn, agent, actor, "was-holding")
+        _assert_command_error(
+            "capacity",
+            lambda: agent_run_commands.heartbeat(conn, actor=actor, run_id="next"),
+        )
+
+        # The lease's own clock decides: once it lapses, the run holds nothing.
+        clock.advance(minutes=31)
+        agent_run_commands.heartbeat(conn, actor=actor, run_id="next")
+        assert _runs(conn, agent["id"]) == {"next"}
+    finally:
+        conn.close()
+
+
+class _Recording:
+    """A connection that remembers every statement it is asked to run."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.statements = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, sql, params=()):
+        self.statements.append((sql, list(params)))
+        return self._inner.execute(sql, params)
+
+
+def test_making_room_starts_from_the_agents_leases_not_the_trail(tmp_path):
+    """WHY: the runs to keep are found from the agent's own leases, each issue's
+    trail read by its key. Left to itself the planner walked every issue event
+    in the workspace (38 ms per new run on a three-year ledger); pinned, the
+    read costs what the agent holds, whatever the trail's length."""
+    conn = _open(tmp_path / "plan.db")
+    try:
+        agent, _, actor = _actor(conn)
+        agent_run_commands.heartbeat(conn, actor=actor, run_id="one")
+        _hold_lease(conn, agent, actor, "one")
+        conn.execute("ANALYZE")
+        recording = _Recording(conn)
+        with db.transaction(conn, immediate=True):
+            agent_run_checkins.evict_unleased(recording, agent_id=agent["id"], count=1)
+        sql, params = next(
+            (sql, params)
+            for sql, params in recording.statements
+            if "issue_leases" in sql
+        )
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql, params)]
+        assert any("idx_issue_leases_holder" in step for step in plan), plan
+        assert any("idx_activity_target" in step for step in plan), plan
+        assert not any("idx_activity_kind_id" in step for step in plan), plan
+        assert not any(step.startswith("SCAN a") for step in plan), plan
+    finally:
+        conn.close()
+
+
+def test_a_lowered_ceiling_is_restored_by_the_next_new_run(tmp_path, monkeypatch):
+    conn = _open(tmp_path / "lowered.db")
+    try:
+        monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 3)
+        agent, _, actor = _actor(conn)
+        for index, run_id in enumerate(("a", "b", "c")):
+            agent_run_commands.heartbeat(conn, actor=actor, run_id=run_id)
+            _seen(conn, agent["id"], run_id, f"2020-01-0{index + 1} 00:00:00")
+        monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 2)
+        agent_run_commands.heartbeat(conn, actor=actor, run_id="d")
+        assert _runs(conn, agent["id"]) == {"c", "d"}
     finally:
         conn.close()
 
@@ -336,6 +490,7 @@ def test_checkin_capacity_serializes_last_slot_across_tokens(tmp_path, monkeypat
         monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 2)
         agent, _, actor_one = _actor(setup)
         agent_run_commands.heartbeat(setup, actor=actor_one, run_id="seed")
+        _hold_lease(setup, agent, actor_one, "seed")
         token_two = tokens.create_token(
             setup,
             user_id=agent["id"],
@@ -372,15 +527,13 @@ def test_checkin_capacity_serializes_last_slot_across_tokens(tmp_path, monkeypat
     check = db.connect(db_path)
     try:
         # WHY: the cap belongs to the agent, not a token, and BEGIN IMMEDIATE makes
-        # the count-and-insert decision atomic across workers.
-        assert sorted(outcomes) == ["accepted", "capacity"]
-        assert (
-            check.execute(
-                "SELECT COUNT(*) AS n FROM agent_run_checkins WHERE agent_id = ?",
-                (agent["id"],),
-            ).fetchone()["n"]
-            == 2
-        )
+        # the count, the eviction and the insert one decision across workers: the
+        # second new run makes room from the first (D94), the lease-holding seed
+        # keeps its row, and the table never passes its ceiling.
+        assert sorted(outcomes) == ["accepted", "accepted"]
+        runs = _runs(check, agent["id"])
+        assert len(runs) == 2
+        assert "seed" in runs
 
         _, _, other_actor = _actor(
             check,

@@ -510,13 +510,18 @@ class IssueWorkContextOut(BaseModel):
 class IssueWorkContextBriefOut(BaseModel):
     """The ``brief=true`` packet: the same issue, ETag, dependencies, warnings
     and work-order report as the full packet, from the same snapshot, and nothing that
-    repeats on every call."""
+    repeats on every call. With ``rules=true``, the full packet's ``project``
+    as well."""
 
     schema_: Literal["athena.issue_work_context.v1"] = Field(alias="schema")
     scope: Literal["visible_to_request_actor"]
     brief: Literal[True]
     issue: IssueSummaryOut
     issue_etag: str
+    # Only with rules=true, and only when the project has a description.
+    project: ProjectRulesOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     dependencies: DependenciesOut
     warnings: list[str]
     work_order: WorkOrderOut = Field(description=work_order.RULE)
@@ -546,12 +551,21 @@ def show_issue_work_context(
             "been read"
         ),
     ),
+    rules: bool = Query(
+        False,
+        description=(
+            "with brief=true, keeps project too (the project's description "
+            "and the pages it links): for a reader that has not read them yet"
+        ),
+    ),
     lean: bool = Query(False, description=answer_glossary.LEAN_QUERY),
     actor: dict | None = Depends(optional_actor),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> dict | JSONResponse:
     """Return one visibility-safe, bounded snapshot for an agent or operator."""
-    payload = work_context.build_work_context(conn, ref, actor=actor, brief=brief)
+    payload = work_context.build_work_context(
+        conn, ref, actor=actor, brief=brief, rules=rules
+    )
     if payload is None:
         # A hidden issue is deliberately indistinguishable from a missing one.
         raise Refusal(

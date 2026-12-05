@@ -197,7 +197,10 @@ Take `issue_etag` from this packet. It is the same value as the `ETag` header on
 When the issue's project has a description, the packet carries it as `project`,
 with the pages the description links inline: that is where an operator writes how
 work is done there (where the repository is, how to test). Read it before you
-start ([WORK_CONTEXT.md](WORK_CONTEXT.md#the-projects-own-rules)).
+start ([WORK_CONTEXT.md](WORK_CONTEXT.md#the-projects-own-rules)). A page this
+session was already sent whole comes back as a stub, `unchanged: true`, whose
+`next` sends it again (`repeat=true`;
+[WORK_CONTEXT.md](WORK_CONTEXT.md#read-once-a-session)).
 
 `work_order` says, before you claim, whether the issue says what done means. The
 issue template writes the body as six Markdown headings (`## Goal`, `## Context`,
@@ -221,9 +224,18 @@ REST `POST /issues/claim-next`. Omit project for all eligible projects and backl
 It atomically checks readiness and acquires one issue, refusing queue pickup while
 your account holds any active lease. The bound 1–5 controls candidate attempts.
 No caller `If-Match` is accepted on that route: the server selects the revision.
-Read the returned issue's full context before work and resume an open handoff.
+Over MCP the answer carries `work`: the issue's brief work context, the packet
+`get_issue_work_context(issue_id=..., brief=true)` answers, with its body, ETag,
+dependencies, warnings, work order and the generation you now hold. Its
+`project` is the project's own rules (its description and the pages that
+links): whole on your session's first claim there, read them before you start;
+afterwards one stub, `unchanged: true`, whose `next` sends them again. So no
+`get_issue` follows a claim. Read the full context when you need its comments,
+activity or an open handoff, and resume an open handoff. The REST answer does
+not carry `work`.
 Keyed responses, including no-work outcomes, are historical receipts; replay never
-renews or reacquires. A new poll needs a new key, after reconciling uncertain work.
+renews or reacquires, and reads no `work`. A new poll needs a new key, after
+reconciling uncertain work.
 See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md) for receipt expiry and the
 `already_holding`, `nothing_ready`, and `candidates_conflicted` outcomes; optional
 `paths` are declared on the claim it makes (below).
@@ -240,6 +252,15 @@ review on it, as a conductor does after a HOLD. Pickup never claims a review who
 issue is blocked; when it claims nothing and the desk asks you for a review, its
 `review_request` names the request and the `claim_issue` call that takes it. See
 [DESK.md](DESK.md#the-ready-lane).
+
+Each issue in the desk's ready lane carries its `opening`, the start of its body
+(whole when the queue's openings fit 3,000 characters together, else cut at a
+line, never below about 300; `clipped` and `next` read the rest), and the
+session-start hook shows the same. Read them before you claim: what a queued issue
+needs from the operator, ask now (claim it, then `yield_claim` with the question),
+since the answer comes at the operator's next check-in, and work on the rest
+meanwhile. Each ready item's `issue_etag` is the `if_match` a direct `claim_issue`
+takes, the same value as `get_issue`'s `_etag`, so the ask needs no read first.
 
 For a direct claim of an issue you chose and read, two values guard it:
 
@@ -292,7 +313,8 @@ HTTP 428. A stale ETag returns `412 precondition_failed`. Read the issue again, 
 decide.
 
 A free issue, claimed with a correct ETag and no generation, returns a new
-`generation` with HTTP 201.
+`generation` with HTTP 201. Over MCP that answer also carries `work`, the issue's
+brief work context, as a pickup's does; a renewal's does not.
 
 **Declared paths.** `claim_issue(issue_id, if_match, paths=...)` and
 `claim_next_ready(paths=...)` fence the relative POSIX files you will touch.
@@ -521,12 +543,28 @@ including yours, until another account answers: a comment, a status or assignmen
 change, or a claim. A `blocked` or `capacity` yield is ready again at once.
 
 When another account has answered, your desk says so first (`next`: "your
-question on issue #N has an answer"), and `work.waiting_on_operator` marks the
+question on issue #N has an answer", naming the `claim_issue` call that takes
+the issue again, with its tag), and `work.waiting_on_operator` marks the
 question `answered`. The ready lane's `open_handoff`, and the answer of
-`claim_next_ready`, carry the `blocking_question` and the `replies` posted since.
+that claim or of `claim_next_ready`, carry the `blocking_question` and the
+`replies` posted since: no read is needed before the claim.
 
-The next claimant sees the handoff in the claim response, under `open_claim_handoff`.
-They read it, then resume it explicitly. MCP `resume_claim_handoff(issue_id, handoff_token, generation, resume_note?)` ·
+Your own handoff comes back with your claim once it is answered. When you claim an
+issue whose open handoff you wrote, and another account has acted on the issue since
+(a comment, a status or assignment change, or a claim), the claim resumes it in the
+same call: the answer carries `resumed: true` and the handoff as `resumed_handoff`,
+with the `replies` posted since, and `open_claim_handoff` (a pickup's
+`open_handoff`) is null. No `resume_claim_handoff` follows it (D91 of
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). A claim before anyone answered
+leaves the question open on the operator's list: the answer says `resumed: false`
+and `waiting` says the question has no answer yet. Then yield again
+(`yield_claim`, which asks again and replaces your open handoff) to put the issue
+down until the answer, or finish without it: `complete_claim` resumes your own
+handoff first.
+
+Another account's handoff stays open for you to read: the next claimant sees it in
+the claim response, under `open_claim_handoff`. They read it, then resume it
+explicitly. MCP `resume_claim_handoff(issue_id, handoff_token, generation, resume_note?)` ·
 REST `POST /issues/{issue_id}/claim-handoffs/{handoff_token}/resume`:
 
 ```json
@@ -560,6 +598,10 @@ To decline a delegation: MCP `decline_delegation(issue_id, generation?)` · REST
   `mark_notification_read`: `through_id` (every unread row up to and including the
   newest one you read, nothing newer), `ids`, or one `notification_id` /
   `POST /notifications/read_all` with `{"through_id": ...}` or `{"ids": [...]}`.
+  Acting on an issue acknowledges for you (D93): an agent's claim, comment, yield
+  or completion on an issue marks its own unread notifications about that issue
+  read, in the same transaction. A renewal does not, and nothing that arrives
+  after the act is touched.
 
 ## Conventions every agent packet keeps
 
@@ -596,7 +638,9 @@ does not carry it.
   `GET /issues/{id}/eligible-accounts` was the first. The issue list
   (`GET /issues`, default 50 a call, at most 100), a space's page list
   (`GET /spaces/{id}/pages`, default 100, at most 200, rows without bodies) and an
-  issue's comment list (`GET /issues/{id}/comments`, default 50, at most 200) page
+  issue's comment list (`GET /issues/{id}/comments`, default 50, at most 200), the
+  grouped inbox (`GET /notifications/grouped`, 200 rows a scan) and an issue's run
+  narrative (`GET /issues/{id}/history`, by event) page
   this way too; `GET /pages/{id}` and `GET /issues/{id}/comments/{comment_id}` read
   one page or comment whole. The other existing lists keep the styles they have
   (`offset`, `after`, `after_id`, `before_id`, and the review queue's `cursor` with

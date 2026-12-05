@@ -112,8 +112,13 @@ recent-history rows and compatibility totals remain bounded.
 
 Athena also caps durable check-in cardinality per agent with
 `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` (1,000 by default). Once full, a new run
-id receives `409`, while existing run ids remain refreshable. A client should keep
-one stable id for one logical run, never mint a new id for each heartbeat.
+id replaces that agent's oldest check-ins among runs holding no live lease, in the
+same transaction (D94), so a new session's check-in is recorded and the table stays
+at the ceiling. It receives `409` only when every row that could make room belongs
+to a run holding a live lease; existing run ids remain refreshable. The replaced
+row was a finished session's last report: the run's events stay in the activity
+log. A client should keep one stable id for one logical run, never mint a new id
+for each heartbeat.
 
 A check-in is a cooperative observation, not a process supervisor or work lease. It
 does not prove the agent's OS process is alive, append heartbeat events to the

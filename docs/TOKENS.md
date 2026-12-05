@@ -1,6 +1,8 @@
-# Token reference
+# Design token reference
 
-Every value in `styles.css` §1. Nothing visual exists outside this list.
+The CSS design tokens: every value in `styles.css` §1. Nothing visual exists
+outside this list. API tokens (bearer credentials, scopes, `athena-token`) are
+in [QUICKSTART.md](QUICKSTART.md) path B and [OPERATIONS.md](OPERATIONS.md).
 
 ## Surfaces
 

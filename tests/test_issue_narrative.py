@@ -269,7 +269,10 @@ def test_clipped_window_says_so_instead_of_implying_completeness(tmp_path):
         conn, issue["id"], actor=_actor(conn, 1), limit=2
     )
     assert narrative["clipped"]
-    assert len(narrative["items"]) == 2
+    # A page ends where one event's items end, so the page that reads on never
+    # splits them (M9): it may hold fewer than the limit, never more.
+    assert 1 <= len(narrative["items"]) <= 2
+    assert narrative["next_before"] is not None
 
     monkey_window = 1
     original = issue_narrative.EVENT_WINDOW

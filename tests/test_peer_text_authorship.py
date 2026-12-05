@@ -254,6 +254,28 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     ),
     "desk:.asks.claim_handoffs.meaning": (SERVER, "fixed lane text"),
     "desk:.next[].why": (SERVER, "fixed words, ids and closed vocabulary (AD4)"),
+    # The grouped preview (?group=issue, the MCP desk's): a group names its
+    # target and verbs; its newest event carries authored_by with its detail.
+    "desk:.signals.notifications[].target_kind": (CLOSED, "issue, page or space"),
+    "desk:.signals.notifications[].verbs": (CLOSED, "the group's event verbs"),
+    # A compact newest event with no detail (M5): no text of the actor's. A
+    # comment's notice carries what was said with its authored_by (D97).
+    "desk:.signals.notifications[].newest.verb": (CLOSED, "the event's verb"),
+    "desk:.signals.notifications[].newest.by": (
+        NAME,
+        "the actor's display name; a detail, when there is one, carries "
+        "authored_by beside it",
+    ),
+    "desk:.signals.notifications[].newest.at": (TIME, "server clock"),
+    # A clipped detail names the call that reads the event whole (M5).
+    "desk:.signals.notifications[].newest.next.tool": (
+        SERVER,
+        "wait_for_events, the call that reads the event whole",
+    ),
+    "desk:.signals.notifications[].newest.next.arguments.kind": (
+        CLOSED,
+        "the event's target kind (issue, page or space)",
+    ),
     "desk:.next[].tool": (SERVER, "the tool a first move names (AD4)"),
     "desk:.next[].arguments.generation": (ID, "a lease generation the server minted"),
     "desk:.next[].arguments.handoff_token": (ID, "a handoff token the server minted"),
@@ -266,6 +288,10 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         "the tool that answers it, comment_on_issue, written by the desk",
     ),
     "desk:.asks.claim_handoffs.items[].replies[].author.name": (
+        NAME,
+        "the display name of the reply's author; the reply carries authored_by",
+    ),
+    "desk:.asks.questions.items[].replies[].author.name": (
         NAME,
         "the display name of the reply's author; the reply carries authored_by",
     ),
@@ -327,6 +353,16 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         ID,
         "the handoff's token",
     ),
+    # The opening carries its author (M1); the call that reads the rest of the
+    # body is the server's.
+    "desk:.work.ready.items[].issue_etag": (
+        ID,
+        "the issue's strong ETag, the If-Match a direct claim takes",
+    ),
+    "desk:.work.ready.items[].opening.next.tool": (
+        SERVER,
+        "get_issue, the call that reads the rest of the body",
+    ),
     "desk:.work.ready.items[].back_to_you.by.name": (
         NAME,
         "the answering account's display name, whose id is beside it",
@@ -339,6 +375,31 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
         "the completer's display name, whose id is beside it",
     ),
     "desk:.work.to_check.items[].completed_at": (TIME, "server clock"),
+    "desk:.work.to_check.items[].ci.state": (CLOSED, "the checks combined"),
+    "desk:.work.to_check.items[].ci.commit": (
+        ID,
+        "a commit hash, checked as hex on arrival",
+    ),
+    "desk:.work.to_check.items[].ci.said_by": (
+        NAME,
+        "the event source's name, registered by an administrator",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].commit": (
+        ID,
+        "a commit hash, checked as hex on arrival",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].state": (
+        CLOSED,
+        "the commit's checks combined",
+    ),
+    "desk:.work.to_check.items[].ci_commits.items[].said_by": (
+        NAME,
+        "the event source's name, registered by an administrator",
+    ),
+    "desk:.work.to_check.items[].next.tool": (
+        SERVER,
+        "the tool that reads a clipped row whole, written by the desk (M6)",
+    ),
     "desk:.work.blocked.meaning": (SERVER, "fixed lane text"),
     "desk:.work.sub_issues_done.meaning": (SERVER, "fixed lane text"),
     "desk:.work.waiting_on_operator.meaning": (SERVER, "fixed lane text"),
@@ -687,8 +748,19 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             201,
         )
         # Terra completes its ready issue, so the ready rule holds it back from
-        # Terra (work.waiting_on_operator.not_offered).
+        # Terra (work.waiting_on_operator.not_offered), and it is on the
+        # operator's desk to check with Terra's report, Terra's note and
+        # success criteria long enough that the row is clipped (work.to_check,
+        # M6).
         ready = seeded["ids"]["demo_issue"]
+        etag = client.get(f"/issues/{ready}", headers=operator).headers["etag"]
+        ok(
+            client.patch(
+                f"/issues/{ready}",
+                json={"body": "## Success criteria\n" + "- a criterion\n" * 900},
+                headers={**operator, "If-Match": etag},
+            )
+        )
         etag = client.get(f"/issues/{ready}", headers=terra).headers["etag"]
         lease = ok(
             client.post(
@@ -698,8 +770,23 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         )
         ok(
             client.post(
+                f"/issues/{ready}/comments",
+                json={"body": "The form posts; pushed."},
+                headers=terra,
+            ),
+            201,
+        )
+        ok(
+            client.post(
                 f"/issues/{ready}/complete",
-                json={"generation": lease["generation"]},
+                json={
+                    "generation": lease["generation"],
+                    "results": [
+                        {"condition": "the form works", "state": "met", "note": "ok"}
+                    ],
+                    "evidence": ["checked by hand"],
+                    "verdict": "PASS",
+                },
                 headers=terra,
             )
         )
@@ -766,7 +853,13 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         back = ok(
             client.post(
                 "/issues",
-                json={"title": "came back", "project_id": project},
+                # A body past the most one opening takes (M1, D96), so Sol's
+                # ready item carries an opening that is cut and names the rest.
+                json={
+                    "title": "came back",
+                    "body": "Add the tests.\n" + "More detail. " * 120,
+                    "project_id": project,
+                },
                 headers=operator,
             ),
             201,
@@ -803,6 +896,25 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             ),
             201,
         )
+        # An event with no words at all, newest on its issue: given to Sol and
+        # taken back. Its notice is the bare compact event (M5); a comment's
+        # notice is no longer one, since it says what was said (D97).
+        passing = ok(
+            client.post(
+                "/issues",
+                json={"title": "given and taken back", "project_id": project},
+                headers=operator,
+            ),
+            201,
+        )
+        for assignee in (2, None):
+            ok(
+                client.put(
+                    f"/issues/{passing['id']}/assignee",
+                    json={"assignee_id": assignee},
+                    headers=operator,
+                )
+            )
         conn = db.connect(tmp_path / "desk.sqlite")
         try:
             conn.execute(
@@ -810,17 +922,38 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
                 "WHERE issue_id = ?",
                 (waiting["id"],),
             )
+            # What a forge's CI said of two commits of the issue to check
+            # (work.to_check.items[].ci and ci_commits).
+            from athena.aegis import forge
+            from athena.core import forge_events
+
+            for sha, state in (("a" * 40, "failure"), ("b" * 40, "success")):
+                forge.record_check(
+                    conn,
+                    issue_id=ready,
+                    source_name="gh",
+                    check=forge_events.CheckResult(
+                        name="test",
+                        sha=sha,
+                        branch="DEMO-1",
+                        state=state,
+                        url=None,
+                        said_at="2026-12-01T10:00:00Z",
+                    ),
+                    reported_at="2026-12-01 10:00:00",
+                )
             conn.commit()
         finally:
             conn.close()
-        return {
-            name: ok(client.get("/desk", headers=headers))
-            for name, headers in (
-                ("operator", operator),
-                ("sol", sol),
-                ("terra", terra),
+        desks = {}
+        for name, headers in (("operator", operator), ("sol", sol), ("terra", terra)):
+            desks[name] = ok(client.get("/desk", headers=headers))
+            # The MCP desk's preview: one group per target, each newest event
+            # compact (AD12, M5).
+            desks[f"{name} grouped"] = ok(
+                client.get("/desk", params={"group": "issue"}, headers=headers)
             )
-        }
+        return desks
 
 
 def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
@@ -847,6 +980,10 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
         "is_agent": False,
     }
     assert all(row[AUTHOR] for row in sol["signals"]["notifications"])
+    # The grouped preview's compact newest event keeps its detail's author (M5).
+    grouped = desks["sol grouped"]["signals"]["notifications"]
+    detailed = [group["newest"] for group in grouped if "detail" in group["newest"]]
+    assert detailed and all(newest[AUTHOR] for newest in detailed)
     question = terra["work"]["waiting_on_operator"]["items"][0]
     assert question["kind"] == "question"
     assert question[AUTHOR] == {"id": 3, "is_agent": True}
@@ -856,10 +993,29 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert desks["operator"]["work"]["waiting_on"]["items"]
     # The habit specification's lanes (E4.3, E5.1, E5.3) are reached too.
     assert desks["operator"]["work"]["to_check"]["items"]
+    # A to-check row's report and note are its completer's words, and the
+    # issue's success criteria the issue's (M6); the row is clipped, so its
+    # cut paths are reached as well.
+    (check,) = desks["operator"]["work"]["to_check"]["items"]
+    assert check["note"]["text"] == "The form posts; pushed."
+    assert check["note"][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["report"][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["report"]["results"][0][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["report"]["evidence"][0][AUTHOR] == {"id": 3, "is_agent": True}
+    assert check["issue"]["success_criteria"] and check["issue"][AUTHOR]
+    assert check["clipped"] is True and check["ci_commits"]["items"]
     (blocked,) = sol["work"]["blocked"]["items"]
     assert blocked["issue"][AUTHOR] == {"id": 1, "is_agent": False}
     assert blocked["blocked_by"][0][AUTHOR] == {"id": 1, "is_agent": False}
     assert any(item.get("back_to_you") for item in sol["work"]["ready"]["items"])
+    # Each queued issue's opening names whose words it is (M1).
+    (opened,) = [
+        item["opening"]
+        for item in sol["work"]["ready"]["items"]
+        if item["opening"] is not None
+    ]
+    assert opened["clipped"] is True
+    assert opened[AUTHOR] == {"id": 1, "is_agent": False}
 
 
 def test_every_desk_classification_is_still_reached(tmp_path):

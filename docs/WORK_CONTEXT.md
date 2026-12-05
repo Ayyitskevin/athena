@@ -84,7 +84,15 @@ null. `how_to_claim.claimant_prerequisite` keeps `satisfied_at_read` and
 texts, so lean it only drops its null keys.
 
 - MCP: `get_issue_work_context` answers lean, full or brief;
-  `explain=true` answers the full packet, exactly as before.
+  `explain=true` answers the full packet, exactly as before. A claim that
+  acquires (`claim_issue` without a generation, a successful
+  `claim_next_ready`) answers with the lean brief packet as `work`, the same
+  object, so no read of the issue follows a claim (M2 of
+  [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). It carries the project's
+  rules the first time a session is sent them ([read once a
+  session](#read-once-a-session), D95). Over the tool's budget it gives up its
+  project's page bodies first, then its dependency rows, and its description
+  last, each cut naming the call that reads it on.
 - REST: `GET /issues/{ref}/work-context` answers the full packet unless you
   send `?lean=true` (with or without `brief=true`). Both carry the same `ETag`:
   the tag is the snapshot's, not the shape's.
@@ -486,6 +494,56 @@ page still reads it, before anything else in the packet:
 The key is absent when the issue has no project or the project has no
 description, so such a packet is the one it always was. The brief packet does
 not carry it.
+
+### Read once a session
+
+Over MCP a project page is sent whole once a session (M5 of
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). Within one `athena-mcp`
+process, a page in `project.pages.items` that the process already sent whole, and
+that has not changed since, comes back as a stub (unless the page is shorter than
+its stub: a page of a line is cheaper sent again than named):
+
+```json
+{"kind": "page", "id": 4, "title": "How we work",
+ "authored_by": {"id": 1, "is_agent": false}, "unchanged": true,
+ "next": {"tool": "get_issue_work_context",
+          "arguments": {"issue_id": 7, "repeat": true},
+          "hint": "this page was sent whole earlier in this session and has not changed since; this call sends it again"}}
+```
+
+`get_issue_work_context(issue_id=..., repeat=true)` sends every page whole again:
+a session that lost the page (a compacted context, say) gets it back with the
+call the stub names. A page whose text, title or author changed is sent whole and
+remembered as it is now. The memory is the process's, never the server's (D92): a
+new process, such as a restarted session, is sent every page whole, and REST
+always answers the whole packet. A page is remembered only as the answer carried
+it, after the tool's budget, and only whole, so a page the packet or the budget
+cut is never a stub. `explain=true` answers what REST answers, whole.
+
+**A claim's work carries the rules once** (D95). The brief packet has no
+`project`, and once a claim answered with it (M2) seats stopped reading the
+full packet: the project's conventions page reached them nowhere, and their
+commits stopped following it. So over MCP the brief packet (a claim's `work`,
+and `get_issue_work_context(brief=true)`) is read with `rules=true` and
+carries `project`, second as in the full packet, under the same memory, which
+the read and the claims share. The first claim of a session carries the
+description and pages whole. Once the description and every page have been
+sent whole and are unchanged, the block is one stub:
+
+```json
+{"id": 1, "key": "TALLY", "name": "Tally",
+ "authored_by": {"id": 1, "is_agent": false}, "unchanged": true,
+ "next": {"tool": "get_issue_work_context",
+          "arguments": {"issue_id": 7, "brief": true, "repeat": true},
+          "hint": "this project's description and pages were sent whole earlier in this session and have not changed since; this call sends them again"}}
+```
+
+A changed page is sent whole with the description it hangs from, and a
+changed description with its unchanged pages as page stubs. A claim's budget
+is half the read's: rules too long for it give up their page bodies first,
+each down to 1,000 characters, and the cut names
+`get_issue_work_context(issue_id, brief=true)`, which sends them whole. Over
+REST, `?brief=true` is what it was; `?brief=true&rules=true` adds `project`.
 
 ## Definition of done
 

@@ -7,7 +7,7 @@ Pydantic models validate the request body before our code runs (bad input ->
 from __future__ import annotations
 
 import sqlite3
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -376,6 +376,8 @@ class CommentOut(BaseModel):
 
 
 _COMMENT_CURSOR = "comments"
+#: The run narrative's cursor: the event id the next page reads below.
+_HISTORY_CURSOR = "issue_history"
 
 
 class CommentListOut(BaseModel):
@@ -946,10 +948,28 @@ def issue_state(
     return state
 
 
-@router.get("/{issue_id}/history")
+class IssueHistoryOut(BaseModel):
+    # The run narrative (aegis/issue_narrative.py): its items are typed signals
+    # of several shapes, each citing its source, so the page is loose but for
+    # how it continues. While `has_more` is true, send `next_cursor` back as
+    # `cursor` to read the story of the events below this page (D2, M9).
+    model_config = ConfigDict(extra="allow")
+
+    items: list[dict[str, Any]]
+    clipped: bool
+    next_cursor: str | None
+    has_more: bool
+
+
+@router.get("/{issue_id}/history", response_model=IssueHistoryOut)
 def issue_history_narrative(
     issue_id: RowIdPath,
     limit: int = Query(50, ge=1, le=200),
+    cursor: str | None = Query(
+        None,
+        max_length=list_cursor.MAX_CURSOR_CHARS,
+        description="the previous page's next_cursor, unchanged; omit for the first page",
+    ),
     actor: dict | None = Depends(optional_actor),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> dict:
@@ -958,12 +978,25 @@ def issue_history_narrative(
     # surface's visibility rules (admin sees check-ins, agents see their own
     # controls, etc.) and never infers write authority from the evidence it shows.
     issue_for_read(conn, issue_id, actor)
+    before = None
+    if cursor is not None:
+        try:
+            (before,) = list_cursor.decode(cursor, _HISTORY_CURSOR, (int,))
+        except list_cursor.CursorError as exc:
+            raise _cursor_refusal(exc) from exc
     now = packet_time.clock()
     narrative = issue_narrative.build_issue_narrative(
-        conn, issue_id, actor=actor, limit=limit, now=now
+        conn, issue_id, actor=actor, limit=limit, before=before, now=now
     )
     if narrative is None:  # issue_for_read already 404s; this is belt-and-suspenders
         raise Refusal(status_code=404, detail="no such issue", code="not_found")
+    # The page pages in D2's vocabulary (M9): the cursor carries the event the
+    # next page reads below; while `has_more`, send `next_cursor` as `cursor`.
+    below = narrative.pop("next_before")
+    narrative["next_cursor"] = (
+        None if below is None else list_cursor.encode(_HISTORY_CURSOR, [below])
+    )
+    narrative["has_more"] = below is not None
     return packet_time.stamp(narrative, now=now)
 
 

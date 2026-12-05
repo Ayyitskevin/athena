@@ -105,7 +105,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_TOKEN_RATE_LIMIT_PER_MINUTE` | `120` | no | Per-bearer-token request ceiling for API/agent traffic. `0` disables it and is refused in tailnet mode. |
 | `ATHENA_AGENT_RUN_STALE_SECONDS` | `90` | no | Maximum check-in age still labeled `reporting_recently`; older reports are `stale`. |
 | `ATHENA_NO_PROGRESS_RENEWALS` | `3` | no | Renewals of one lease with no recorded work by its holder before the claim is raised as `no_progress`. `0` never raises it. |
-| `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` | `1000` | no | Durable check-in row ceiling per agent. Existing ids remain refreshable at the ceiling; new ids receive `409`. |
+| `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` | `1000` | no | Durable check-in row ceiling per agent. Existing ids remain refreshable at the ceiling; a new id replaces the agent's oldest check-ins of runs holding no live lease, and receives `409` only when none is left. |
 | `ATHENA_WORKER_STALE_SECONDS` | `90` | no | Maximum worker-heartbeat age still labeled `reporting_recently`; older workers are `stale`. Cooperative presence, never process liveness. |
 | `ATHENA_WORKER_MAX_PER_AGENT` | `50` | no | Worker-registry ceiling per agent. Existing workers stay refreshable at the ceiling; a new one is refused. |
 | `ATHENA_RUN_CONTROL_TTL_SECONDS` | `3600` | no | Lifetime of a run control when the operator names none (at least `60`). Expiry is derived at read time; nothing sweeps or writes. |
@@ -116,7 +116,7 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE` | `5` | no | Per-**account** cap on `POST /login` attempts, keyed by the submitted email address rather than the resolved user, so a real address and an unknown one are throttled identically and the limiter cannot be used to test whether an account exists. Closes the axis the per-IP limit above leaves open: credential stuffing is distributed by construction. `0` disables it. See SECURITY.md for the denial-of-service trade. |
 | `ATHENA_ANONYMOUS_READS` | `true` | no | When `false`, REST reads require an authenticated REST actor and browser routes require a resolved browser session, regardless of container visibility. Signing in and first-user creation stay reachable so the switch cannot lock out the operator. Bearer and trusted-header credentials remain REST/MCP-only and never satisfy the browser gate. Swagger UI and ReDoc follow that browser rule; OpenAPI, liveness, readiness, and build identity remain public metadata. Tailnet mode refuses to start until this is set explicitly, either way. `athena-doctor` prints the state, how many GET routes the credential gate lets a caller with none past, the public projects and spaces, and the reads no container scopes. |
 | `ATHENA_DEFAULT_VISIBILITY` | `public` | no | Visibility new projects and spaces are born with (`public` or `private`). Ergonomics, not enforcement: it does nothing for containers that already exist, and nothing at all when `ATHENA_ANONYMOUS_READS=false` has already closed reads. |
-| `ATHENA_LIVE_REFRESH_SECONDS` | `10` | no | How often the self-refreshing cockpit panels (fleet attention, active claimed work, run controls, an issue page's supervision block, and the navigation badge on every page) re-ask the server for their own markup. `0` turns polling off — the pages still render and say so, they just stop updating themselves. Any other value must be 5–3600; the floor is a load bound, since each polling admin costs roughly `0.5 ms / interval` of server time, and every signed-in tab now polls its badge. |
+| `ATHENA_LIVE_REFRESH_SECONDS` | `10` | no | How often the self-refreshing cockpit panels (fleet attention, active claimed work, run controls, an issue page's supervision block, and the navigation badge on every page) re-ask the server for their own markup. `0` turns polling off — the pages still render and say so, they just stop updating themselves. Any other value must be 5–3600; the floor is a load bound: each polling admin costs about `25 ms / interval` of server time (the navigation badge about 9 ms, which every signed-in tab polls, and the dashboard's attention card about 15 ms; measured with three agents each holding a claim, on a one-year and a three-year ledger alike). |
 | `ATHENA_EGRESS_PRIVATE_HOSTS` | *(empty)* | no | Exact hostnames (comma-separated, case-insensitive, no wildcards) outbound webhook/dispatch POSTs may reach even though they resolve to private, loopback, or link-local addresses. Empty keeps the SSRF policy absolute. Set it when your webhook receiver or execution fleet legitimately lives on your own machine, LAN, or tailnet — e.g. `127.0.0.1` — and name only hosts you operate. Delivery still pins the connection to the resolved address. |
 | `ATHENA_WEBHOOK_DELIVERY` | `true` | no | Run the in-process webhook delivery loop. Exactly one process per deployment may run it — see Background Loops. |
 | `ATHENA_WEBHOOK_INTERVAL` | `5` | no | Seconds between webhook delivery passes. |
@@ -1674,9 +1674,12 @@ curl -fsS -X POST \
   }'
 ```
 
-MCP callers use `resume_claim_handoff`. At most one handoff may remain open per
-issue, and another yield cannot replace it. Completion returns `409` until it is
-acknowledged; decline may leave it for a later claimant. Work Context carries exact
+MCP callers use `resume_claim_handoff`. A claim by the handoff's own author resumes
+it in the same transaction once it is answered (D91), with the same audit event;
+unanswered, it stays open. At most one handoff may remain open per issue, and only
+its author's own yield replaces it. Completion under another
+account's handoff returns `409` until it is acknowledged, and under the holder's own
+acknowledges it first; decline may leave it for a later claimant. Work Context carries exact
 `claim_handoffs.open` plus bounded history, while delegation, issue-detail, and
 Active Work views surface the open question.
 
@@ -1758,11 +1761,21 @@ durable-idempotency replays; do not attach an `Idempotency-Key`. A heartbeat is
 `ATHENA_AGENT_RUN_STALE_SECONDS` (90 seconds by default), then it is `stale`.
 Client clock values cannot extend that window.
 
-To bound durable operational state, each agent may create at most
+To bound durable operational state, each agent keeps at most
 `ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT` distinct check-in rows (1,000 by
-default). Reaching the ceiling returns `409` for a new run id; refreshes of an
-existing id continue to work. Use stable run identifiers rather than minting a
-new id for every heartbeat.
+default). At the ceiling a new run id makes room (D94): in the same transaction,
+Athena deletes that agent's oldest check-ins (least recently reported first)
+among runs that hold no live lease, then records the new one. A run holds a
+lease when a native `claimed` or `lease_renewed` event under it names the
+current generation of a lease its agent still holds. Only when every row that
+could make room belongs to such a run is the new id refused `409`
+(`capacity_reached`, with the `limit`); refreshes of an existing id always
+work. A deleted check-in is a finished session's last report: the activity log
+keeps everything the run did, and a run that only ever checked in is no longer
+found by a run control. `athena-mcp` mints a run id per session, so a seat
+that works daily reaches the ceiling in about a year; nothing else prunes the
+table. Use stable run identifiers rather than minting a new id for every
+heartbeat.
 
 Check-ins are cooperative status only. They do not prove an OS process is alive,
 do not add activity-log events (avoiding heartbeat log spam), and do not

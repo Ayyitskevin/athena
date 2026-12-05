@@ -4,12 +4,15 @@ Registered by mcp.server.build_server."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from dataclasses import dataclass, field
+import hashlib
+import json
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from athena.aegis import fleet_attention, fleet_metrics, fleet_work, issue_narrative
-from athena.core import tokens
+from athena.core import authorship, next_call, tokens
 from athena.core.notification_commands import MAX_ACKNOWLEDGE_IDS
 from athena.mcp import results
 from athena.mcp.results import ListResult, listing, paged, window
@@ -73,6 +76,210 @@ def _issue_ref(ref: str | None, issue_id: int | None) -> str:
     return ref if ref is not None else str(issue_id)
 
 
+def work_context_read(*, brief: bool, explain: bool) -> dict[str, bool]:
+    """The options get_issue_work_context reads its packet with: lean unless
+    ``explain`` (AD2), which makes exactly the call this tool made before AD2.
+    A brief packet is read with its project's rules (D95), which
+    :func:`read_once` then sends once a session."""
+    options = {"brief": True, "rules": True} if brief else {}
+    if not explain:
+        options["lean"] = True
+    return options
+
+
+#: The packet a claim that acquires answers with as ``work`` (M2): the one
+#: get_issue_work_context(brief=true) reads, so the two are one object.
+BRIEF_WORK = work_context_read(brief=True, explain=False)
+
+
+def as_answered(packet, *, explain: bool):
+    """A work-context packet as this session is answered it: without the
+    packet's own tag, which only the explained packet carries, as
+    ``work_context_etag``."""
+    # Beside an issue, `_etag` is the issue's (habit E3.1): a conductor took
+    # the last `_etag` it saw here to claim_issue, and was refused 412. The
+    # packet's own tag goes by the name claim_next_ready gives it, and only
+    # the explained packet carries it: no tool takes it.
+    if isinstance(packet, dict) and "_etag" in packet:
+        own = packet.pop("_etag")
+        if explain:
+            packet["work_context_etag"] = own
+    return packet
+
+
+#: What a project page sent earlier says in its place (M5, D92): where it
+#: went and the call that sends it again, for an agent that never saw it.
+PAGE_SENT_HINT = (
+    "this page was sent whole earlier in this session and has not changed "
+    "since; this call sends it again"
+)
+#: The same for a brief packet's whole project block (D95).
+RULES_SENT_HINT = (
+    "this project's description and pages were sent whole earlier in this "
+    "session and have not changed since; this call sends them again"
+)
+
+
+@dataclass
+class SessionMemory:
+    """What one athena-mcp process remembers of what it sent: one server is
+    one agent session, and the tools that answer with a work context (the
+    read and the claims) share it. The server keeps none of this."""
+
+    #: The project pages this session was sent whole, as they were sent, by
+    #: page id (M5, D92), and each project's description likewise, by
+    #: ``("project", id)`` (D95).
+    pages_sent: dict[Any, str] = field(default_factory=dict)
+
+
+def _project_pages(packet: Any) -> list | None:
+    """The work context's project pages (``project.pages.items``), or None."""
+    if not isinstance(packet, dict):
+        return None
+    pages = ((packet.get("project") or {}).get("pages") or {}).get("items")
+    return pages if isinstance(pages, list) else None
+
+
+def _page_digest(page: dict) -> str:
+    """One page as it was sent, by content: any change to it, a cut
+    included, is a different page."""
+    text = json.dumps(page, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _whole_text(excerpt: Any) -> bool:
+    """Whether a text excerpt carries its whole text: not clipped by the
+    packet, nor by this answer's budget."""
+    return (
+        isinstance(excerpt, dict)
+        and excerpt.get("truncated") is False
+        and isinstance(excerpt.get("text"), str)
+        and len(excerpt["text"]) == excerpt.get("total_chars")
+    )
+
+
+def _sent_whole(page: Any) -> bool:
+    """Whether a page item carries its whole body."""
+    return (
+        isinstance(page, dict)
+        and _whole_text(page.get("body"))
+        and not page.get("unchanged")
+    )
+
+
+def _described(project: Any) -> tuple[tuple[str, int], str] | None:
+    """A project block's own words (its name, key and description, with whose
+    they are) as the memory's key and their digest, or None when the block is
+    a stub or its description is not whole."""
+    if not isinstance(project, dict) or not _whole_text(project.get("description")):
+        return None
+    own = {key: value for key, value in project.items() if key != "pages"}
+    return ("project", project["id"]), _page_digest(own)
+
+
+def read_once(
+    packet: Any,
+    sent: dict[Any, str],
+    *,
+    again: bool,
+    under: tuple[str, ...] = (),
+) -> Any:
+    """The work context with each project page this session was already sent
+    whole, and that has not changed since, as a stub that names the call that
+    sends it again (M5 of docs/plans/MEASURED_SPEC.md, D92).
+
+    A project's conventions page travels with every work context of its
+    issues: about a quarter of a 6.6 KB packet, read 1.73 times per issue in
+    the measured runs. ``sent`` is this athena-mcp process's memory, by page
+    id, of the page as it was sent; the server keeps nothing, so a new session
+    (or a restart) is sent every page whole. A page is remembered only as the
+    answer carried it after its budget, and only whole; a changed page differs
+    from what was remembered and is sent whole again. ``again`` (repeat=true,
+    or explain=true, which answers what REST answers) sends every page whole.
+
+    A brief packet carries its project so that a session is sent its rules
+    once (D95): when its description and every page were sent whole and are
+    unchanged, the whole block is one stub. ``under`` is where the packet
+    sits in the tool's answer: a claim's is its ``work``."""
+    pages = _project_pages(packet)
+    if pages is None:
+        return packet
+    if not again:
+        issue_id = packet["issue"]["id"]
+        project = packet["project"]
+        known = [
+            isinstance(page, dict)
+            and page.get("id") in sent
+            and sent[page["id"]] == _page_digest(page)
+            for page in pages
+        ]
+        described = _described(project)
+        if (
+            packet.get("brief") is True
+            and all(known)
+            and described is not None
+            and sent.get(described[0]) == described[1]
+        ):
+            packet["project"] = _shorter(project, _project_stub(project, issue_id))
+        else:
+            project["pages"]["items"] = [
+                _shorter(page, _page_stub(page, issue_id)) if seen else page
+                for page, seen in zip(pages, known, strict=True)
+            ]
+
+    def remember(answer: dict[str, Any]) -> None:
+        shown: Any = answer
+        for step in under:
+            shown = shown.get(step) if isinstance(shown, dict) else None
+        for page in _project_pages(shown) or ():
+            if _sent_whole(page):
+                sent[page["id"]] = _page_digest(page)
+        described = _described((shown or {}).get("project"))
+        if described is not None:
+            sent[described[0]] = described[1]
+
+    results.when_sent(remember)
+    return packet
+
+
+def _project_stub(project: dict, issue_id: int) -> dict:
+    """A brief packet's project block sent earlier, in place: what names it,
+    who wrote that, that it is unchanged, and the call that sends it again."""
+    stub = {key: project[key] for key in ("id", "key", "name") if key in project}
+    if authorship.KEY in project:
+        stub[authorship.KEY] = project[authorship.KEY]
+    stub["unchanged"] = True
+    stub["next"] = next_call.call(
+        "get_issue_work_context",
+        RULES_SENT_HINT,
+        issue_id=issue_id,
+        brief=True,
+        repeat=True,
+    )
+    return stub
+
+
+def _shorter(page: dict, stub: dict) -> dict:
+    """The stub, where it is shorter than the page it stands for: a page of a
+    line or two is cheaper sent again than named."""
+    return (
+        stub if results.serialized_size(stub) < results.serialized_size(page) else page
+    )
+
+
+def _page_stub(page: dict, issue_id: int) -> dict:
+    """A project page sent earlier, in place: what names it, who wrote its
+    title, that it is unchanged, and the call that sends it again."""
+    stub = {"kind": "page", "id": page["id"], "title": page.get("title")}
+    if authorship.KEY in page:
+        stub[authorship.KEY] = page[authorship.KEY]
+    stub["unchanged"] = True
+    stub["next"] = next_call.call(
+        "get_issue_work_context", PAGE_SENT_HINT, issue_id=issue_id, repeat=True
+    )
+    return stub
+
+
 def _comment_row(row: dict, include_body: bool, max_chars: int) -> dict:
     """A comment as a list row: an excerpt by default, or its body up to
     ``max_chars``, marked when cut and naming the call that reads the rest of
@@ -100,10 +307,13 @@ def _comment_row(row: dict, include_body: bool, max_chars: int) -> dict:
     }
 
 
-def register_read_tools(tool, mutation_tool, client) -> None:
+def register_read_tools(
+    tool, mutation_tool, client, memory: SessionMemory | None = None
+) -> None:
     #: Where this session's waits have read to, by the filters of the read
     #: (habit E4.1). One server is one session, so this is the session's.
     wait_places: dict[tuple, int] = {}
+    pages_sent = (memory or SessionMemory()).pages_sent
 
     # --- search & read ------------------------------------------------------
 
@@ -332,38 +542,53 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         issue_id: int | None = None,
         brief: bool = False,
         explain: bool = False,
+        repeat: bool = False,
     ) -> dict:
         """A bounded, current packet: one visible issue (issue_id: its number
         or key) and its visible supporting docs. brief=true keeps
-        issue, issue_etag, dependencies, warnings and work_order. work_order
+        issue, issue_etag, project (its rules, whole once a session),
+        dependencies, warnings and work_order. work_order
         names the six body parts present and missing; check success_criteria
         before you claim. claim_handoffs.open is the handoff awaiting resume.
         Not a claim or lease; it does not guarantee readiness, unblocked
         status, liveness or replayability. explain=true inlines
         athena://answers/glossary."""
-        # explain=true makes exactly the call this tool made before AD2.
-        options = {"brief": True} if brief else {}
-        if not explain:
-            options["lean"] = True
-        packet = client.get_issue_work_context(_issue_ref(ref, issue_id), **options)
-        # Beside an issue, `_etag` is the issue's (habit E3.1): a conductor took
-        # the last `_etag` it saw here to claim_issue, and was refused 412. The
-        # packet's own tag goes by the name claim_next_ready gives it, and only
-        # the explained packet carries it: no tool takes it.
-        if isinstance(packet, dict) and "_etag" in packet:
-            own = packet.pop("_etag")
-            if explain:
-                packet["work_context_etag"] = own
-        return packet
+        packet = client.get_issue_work_context(
+            _issue_ref(ref, issue_id),
+            **work_context_read(brief=brief, explain=explain),
+        )
+        return read_once(
+            as_answered(packet, explain=explain),
+            pages_sent,
+            again=repeat or explain,
+        )
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_history(
         issue_id: int,
         limit: IssueHistoryLimit = issue_narrative.DEFAULT_LIMIT,
+        cursor: str | None = None,
     ) -> dict:
-        """One issue's bounded run narrative; each item cites its source and a
-        clipped lane says so."""
-        return client.get_issue_history(issue_id, limit=limit)
+        """An issue's run narrative; each item cites its source."""
+        older = {} if cursor is None else {"cursor": cursor}
+
+        # A page that leaves older events out names the read that goes on
+        # below it (M9): before, the budget cut it with no way back.
+        def read_on(answer: dict, asked: int) -> dict | None:
+            below = answer.get("next_cursor")
+            if below is None:
+                return None
+            arguments = {"issue_id": issue_id, "cursor": below}
+            if asked != issue_narrative.DEFAULT_LIMIT:
+                arguments["limit"] = asked
+            return {"tool": "get_issue_history", "arguments": arguments}
+
+        return results.cursor_object(
+            lambda rows: client.get_issue_history(issue_id, limit=rows, **older),
+            limit=limit,
+            field="items",
+            reader=read_on,
+        )
 
     @tool(scope=READ_ONLY, profiles=CONDUCTOR)
     def get_issue_prior_text(
@@ -533,22 +758,47 @@ def register_read_tools(tool, mutation_tool, client) -> None:
         limit: int = 50,
         offset: ListOffset = 0,
         group: Literal["issue", "none"] = "issue",
+        # Plain text in the listing: the route bounds it, and every byte of a
+        # seat's listing is paid each session (M9 holds the listing ceiling).
+        cursor: str | None = None,
     ) -> ListResult:
-        """Your notifications (mentions, watched changes, delegations, lapsed
-        leases); unread=true for the unseen. Default: one row per target with
-        count, unread, verbs, newest row and unread_ids (ids for
-        mark_notification_read); group="none" lists rows. target_state
-        "completed_by_you": you completed a claim on it since."""
+        """Your inbox: mentions, watched changes, delegations, lapsed
+        leases. Default: one row per target with count, unread, verbs, newest
+        row and unread_ids (ids for mark_notification_read); group="none"
+        lists rows. target_state "completed_by_you": you completed a claim on
+        it since."""
+
+        def resume(kept: int) -> dict[str, object]:
+            return {"offset": offset + kept}
+
         if group == "issue":
+            # One grouped read scans the newest 200 rows (from `cursor`). Past
+            # them, `next` names the cursor that groups the following 200 (M9):
+            # it used to say truncated with no next on every inbox over 200.
             answer = client.list_notification_groups(
-                unread=unread, limit=min(offset + limit, NOTIFICATION_LIST_CAP)
+                unread=unread,
+                limit=min(offset + limit + 1, NOTIFICATION_LIST_CAP),
+                cursor=cursor,
             )
-            page = results.sliced(answer["items"][: offset + limit], offset=offset)
-            if answer.get("complete") is False and not page["truncated"]:
-                # The grouped read scans the newest rows only: older rows of a
-                # listed target are not counted, and group="none" reads them.
-                return listing(page["items"], truncated=True)
-            return page
+            groups = answer["items"]
+            page = groups[offset : offset + limit]
+            if len(groups) > offset + limit:
+                # More groups in this scan than the page holds.
+                return listing(
+                    page, truncated=True, next=resume(len(page)), resume=resume
+                )
+            if answer.get("has_more") and answer.get("next_cursor"):
+                # Older rows of a listed target are not counted here; the next
+                # scan counts them.
+                below: dict[str, object] = {"cursor": answer["next_cursor"]}
+                if offset:
+                    below["offset"] = 0
+                return listing(page, truncated=True, next=below, resume=resume)
+            return listing(page, resume=resume)
+        if cursor is not None:
+            raise ValueError(
+                'cursor pages the grouped inbox; with group="none" use offset'
+            )
         return window(
             lambda rows: client.list_notifications(unread=unread, limit=rows),
             limit=limit,

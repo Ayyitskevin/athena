@@ -28,6 +28,7 @@ from athena.core import (
     db,
     identity,
     next_call,
+    notification_commands,
     notifications,
     search,
     users,
@@ -115,6 +116,8 @@ def create_comment(
         issue_activity.record_commented(
             conn, actor_id=actor_id, issue_id=issue_id, body=body, commit=False
         )
+        # Commenting on the issue reads what the commenter was told of it (D93).
+        notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
         return comment
 
 

@@ -1,0 +1,59 @@
+# Measured: the harness behind MEASURED_SPEC
+
+The experiments in [`docs/plans/MEASURED_SPEC.md`](../../docs/plans/MEASURED_SPEC.md)
+and [its report](../../docs/plans/reports/measured-2026-12-04.md), kept so they
+can be run again against a later build. Nothing here is part of Athena or its
+gate's test suite: it starts real `claude -p` sessions, which cost money and
+need a Claude Code login.
+
+## What runs
+
+- `x1/x1.py RUN_ID --condition athena|files --port PORT`: one week of Tally
+  (eight issues) for two agents (Sol, Terra) and their operator (Kevin), every
+  one a headless Claude Code session. `athena` serves this checkout's Athena
+  (`.venv/bin/athena-serve`) on `PORT` and a phone receiver on `PORT+1`;
+  `files` coordinates through a shared folder instead. Options: `--seat-model`
+  (default `sonnet`), `--op-model` (`opus`), `--no-hooks`, `--crash-after
+  SECONDS` (Terra's first session; default 360, the report's runs used 45).
+- `x5/x5.py RUN_ID --condition … --port …`: the messier week: three agents,
+  four pool issues, Terra lost for good 45 seconds in, Kevin away for two
+  rounds.
+- `x1/analyze.py RUN_ID …` and `x5/analyze5.py RUN_ID …`: the comparison
+  tables. `x1/patterns.py RUN_ID …` (from `x1/` or `x5/`): where an Athena
+  run's calls went, the counts the specification's acceptance table uses.
+  `x1/leftover.py`: sessions that stopped with their own ready work
+  undone. `x1/show.py SESSION.jsonl`: one transcript, readable.
+
+## Before running
+
+- Build this checkout's `.venv` (`scripts/bootstrap.sh`); the harness serves
+  that Athena. Set `ATHENA_CHECKOUT` to run another checkout instead.
+- `TALLY_PYTHON` (default `/usr/bin/python3`) is the Python the agents and the
+  CI stand-in run Tally with; it needs `pytest`.
+- `MEASURED_RUNS` is where runs are written (default `x1/runs`, `x5/runs`,
+  ignored by git). Each run holds every transcript, the timeline, CI and phone
+  logs, the folder's git history or Athena's final database, and the hidden
+  tests' score.
+- `claude` must be on `PATH` and logged in. Child sessions get a scrubbed
+  environment (no parent session ids) but still see the account's user-level
+  setup, so `Skill` is disallowed; check that nothing personal reaches them.
+
+Transcripts can carry whatever the sessions saw, including the account's own
+details: read them before sharing, and never commit them.
+
+## The workload and its hidden tests
+
+`x1/base/tally.bundle` is Tally at the start of the week (TALLY-1 and 2
+shipped, then Kevin's style check). `x1/issues.json` and `x5/issues.json` are
+the issues; `x1/operator_decisions.md` is what only Kevin knows.
+`x*/acceptance/` are the hidden acceptance tests and their scorer:
+
+```bash
+git clone -q x1/base/reference.bundle /tmp/tally-ref
+/usr/bin/python3 x5/acceptance/score.py /tmp/tally-ref /tmp/ref-score.json   # every issue passes
+/usr/bin/python3 x5/acceptance/score.py x1/base/tally.bundle /tmp/base-score.json  # every issue fails
+```
+
+The reference implementation (`reference.bundle`) exists only to validate the
+tests; agents never see it, and should not be able to: keep runs outside this
+checkout if an agent's working directory could reach it.

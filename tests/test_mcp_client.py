@@ -1728,6 +1728,18 @@ def test_error_surfaces_status_and_detail(tmp_path):
 
 # --- MCP wiring (requires the `mcp` extra; installed by the dev group, so these
 # fail on an incomplete environment rather than skipping) -------------------------
+
+
+def _mutation_call(client: _MCPRecordingAthenaClient, tool_name: str) -> tuple:
+    """The one recorded call the tool made to its own client method, and the
+    record cleared. A claim that acquires reads its work after it (M2 of
+    docs/plans/MEASURED_SPEC.md), so the mutation is not always the last call."""
+    made = [call for call in client.calls if call[0] == tool_name]
+    client.calls.clear()
+    assert len(made) == 1, made
+    return made[0]
+
+
 @pytest.mark.parametrize(
     ("tool_name", "arguments"),
     MCP_MUTATION_CASES,
@@ -1747,7 +1759,7 @@ def test_every_mcp_mutation_forwards_the_optional_key(tool_name, arguments):
             tool_arguments["idempotency_key"] = key
         asyncio.run(server.call_tool(tool_name, tool_arguments))
 
-        called_name, _, kwargs = client.calls.pop()
+        called_name, _, kwargs = _mutation_call(client, tool_name)
         assert called_name == tool_name
         assert kwargs["idempotency_key"] == key
 
@@ -1767,7 +1779,7 @@ def test_guarded_mcp_issue_mutations_forward_if_match(tool_name, arguments):
 
     asyncio.run(server.call_tool(tool_name, {**arguments, "if_match": '"current"'}))
 
-    called_name, _, kwargs = client.calls.pop()
+    called_name, _, kwargs = _mutation_call(client, tool_name)
     assert called_name == tool_name
     assert kwargs["if_match"] == '"current"'
 
@@ -2231,11 +2243,13 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         work_context_tool = tools["get_issue_work_context"]
         # One name for the issue, its number or its key (tests/test_habit.py);
         # brief is the compact packet (tests/test_work_context_brief.py);
-        # explain restores the fixed texts (tests/test_answer_glossary.py).
+        # explain restores the fixed texts (tests/test_answer_glossary.py);
+        # repeat sends again a page sent earlier (tests/test_read_once.py).
         assert set(work_context_tool.inputSchema["properties"]) == {
             "issue_id",
             "brief",
             "explain",
+            "repeat",
         }
         assert "ref" not in work_context_tool.inputSchema.get("required", [])
         work_context_description = work_context_tool.description.lower()
@@ -2505,12 +2519,16 @@ def test_mcp_guarded_claim_and_yield_reach_shared_command(tmp_path):
         open_handoff = ath.get_issue_work_context(str(issue["id"]))["claim_handoffs"][
             "open"
         ]
-        asyncio.run(
+        content, _ = asyncio.run(
             server.call_tool(
                 "claim_issue",
                 {"issue_id": issue["id"], "if_match": reviewed["_etag"]},
             )
         )
+        # The claimant's own question, unanswered: its claim leaves it open
+        # (D91 of docs/plans/MEASURED_SPEC.md), and says it waits.
+        reclaimed = json.loads(content[0].text)
+        assert reclaimed["resumed"] is False and reclaimed["waiting"]
         replacement = ath.get_issue_lease(issue["id"])
         assert (
             replacement["open_claim_handoff"]["handoff_token"]

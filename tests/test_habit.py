@@ -303,9 +303,12 @@ def test_a_question_is_asked_with_its_text_and_nothing_else(tmp_path):
         assert answered.status_code == 201, answered.text
 
         tag = _ok(server, "get_issue", issue_id=number)["_etag"]
-        _ok(server, "claim_issue", issue_id=number, if_match=tag)
-        resumed = _ok(server, "resume_claim_handoff", issue_id=number)
-        assert resumed["state"] == "resumed"
+        reclaimed = _ok(server, "claim_issue", issue_id=number, if_match=tag)
+        # Its own question: the claim resumed it (D91 of
+        # docs/plans/MEASURED_SPEC.md), so the resume, once refused for a
+        # missing generation, is no call at all.
+        assert reclaimed["resumed"] is True
+        assert reclaimed["resumed_handoff"]["state"] == "resumed"
         done = _ok(server, "complete_claim", issue_id=number, close_status="done")
         assert done["released"] is True and done["close"]["applied"] is True
 
@@ -613,9 +616,11 @@ def test_work_left_open_is_on_the_desk_of_whoever_answers_for_it(tmp_path):
         assert row["issue"]["key"] == piece["key"]
         assert row["completed_by"] == {"id": sol["user"]["id"], "name": "Sol"}
         assert row["completed_at"].endswith("Z")
+        # The row carries what the issue asked and what was said of it (M6,
+        # tests/test_to_check_detail.py), so the move is the check itself.
         move = desk["next"][0]
         assert (move["tool"], move["arguments"]) == (
-            "get_issue_work_context",
+            "comment_on_issue",
             {"issue_id": piece["id"]},
         )
         assert "left it open for you" in move["why"]
@@ -931,11 +936,13 @@ def test_a_projects_rules_travel_with_its_work(tmp_path):
         assert first["body"]["text"] == "Repository: /srv/git/tally.git"
         assert first["authored_by"] == {"id": 1, "is_agent": False}
         assert "Rotate" not in json.dumps(packet)
-        # The brief packet stays brief.
+        # The brief packet stays brief: the session was sent its project's
+        # rules above, so here the project is one stub (D95).
         brief = _ok(
             seat, "get_issue_work_context", issue_id=made["issue"]["id"], brief=True
         )
-        assert "project" not in brief
+        assert brief["project"]["unchanged"] is True
+        assert "pages" not in brief["project"]
 
 
 def test_a_page_the_issue_links_itself_is_not_repeated(tmp_path):

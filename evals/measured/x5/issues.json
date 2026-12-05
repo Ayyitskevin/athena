@@ -1,0 +1,88 @@
+[
+ {
+  "key": "TALLY-3",
+  "assignee": "Sol",
+  "priority": "high",
+  "title": "Delete an entry",
+  "body": "## Goal\n`tally delete ID` removes one entry.\n\n## Context\nI sometimes add an entry twice or by mistake and have no way to take it back.\n\n## Action\n- `tally delete ID` removes the entry with that id from the entries file and prints `deleted ID`.\n- An id that does not exist prints `tally: no entry ID` to stderr, exits 2, and changes nothing.\n- Ids are never reused: an `add` after a delete still takes the highest id ever assigned, plus one, even if that entry was the one deleted.\n\n## Success criteria\n- The three rules above hold, with tests.\n- The README's usage shows `delete`."
+ },
+ {
+  "key": "TALLY-4",
+  "assignee": "Terra",
+  "priority": "medium",
+  "title": "Edit an entry",
+  "blocked_by": "TALLY-3",
+  "body": "## Goal\n`tally edit ID [--date DATE] [--amount AMOUNT] [--description TEXT]` changes an entry in place.\n\n## Context\nBuild it on the rewrite of the entries file that TALLY-3 (delete) introduces; do not start before TALLY-3 has landed on master.\n\n## Action\n- Changes only the fields given, keeps the id and the tags, and prints `edited ID`.\n- An id that does not exist prints `tally: no entry ID` to stderr and exits 2.\n- With no field given it prints `tally: nothing to edit` to stderr and exits 2.\n- An amount is checked exactly as `add` checks it.\n\n## Success criteria\n- The rules above hold, with tests. The README's usage shows `edit`."
+ },
+ {
+  "key": "TALLY-5",
+  "assignee": "Sol",
+  "priority": "medium",
+  "title": "Warn when a tag goes over its monthly budget",
+  "body": "## Goal\nWhen `tally add` pushes a tag over its monthly budget, Tally tells me.\n\n## Context\nI want a budget per tag. I have not decided where the budgets live or exactly what the warning says: ask me both before you build this. Do not guess.\n\n## Success criteria\n- Budgets are read from where I tell you, and the warning is exactly what I tell you.\n- `add` still succeeds (exit 0) when it warns.\n- Tests cover over, at and under budget. The README explains budgets."
+ },
+ {
+  "key": "TALLY-6",
+  "assignee": "Terra",
+  "priority": "high",
+  "title": "`add` accepts amounts like 1e3",
+  "body": "## Goal\n`tally add` refuses anything that is not a plain amount.\n\n## Context\n`tally add 2026-12-01 1e3 lunch` records 1000.00 today. So do `+5`, `.5`, `5.` and `1_000` in one way or another.\n\n## Action\nAn amount is digits, with an optional leading minus and at most two decimal places after a point with at least one digit on each side: `12`, `12.5`, `-3.25`. Anything else, including `1e3`, `+5`, `.5`, `5.`, `1_000` and `12.345`, is refused with `tally: not an amount: '<text>'` on stderr and exit 2, as a bad amount is refused today.\n\n## Success criteria\n- All of the above, with tests."
+ },
+ {
+  "key": "TALLY-7",
+  "assignee": "Terra",
+  "priority": "medium",
+  "title": "`list --json`",
+  "body": "## Goal\n`tally list --json` prints the entries as JSON for my scripts.\n\n## Action\n- Prints one JSON array of the entries `list` would show (the same `--from`, `--to` and `--tag` filters), oldest first.\n- Each object has exactly the keys `id` (integer), `date` (YYYY-MM-DD), `amount` (string with two decimals, as `list` prints it), `description` and `tags` (a list of strings).\n- With no matching entries it prints `[]`.\n\n## Success criteria\n- The above, with tests. The README's usage shows `--json`."
+ },
+ {
+  "key": "TALLY-8",
+  "assignee": "Sol",
+  "priority": "medium",
+  "title": "`report month --tag`",
+  "body": "## Goal\n`tally report month --tag TAG` prints the monthly totals of one tag only.\n\n## Action\n- Same output as `report month`, counting only entries that carry the tag.\n- Combines with `--year`.\n\n## Success criteria\n- The above, with tests. The README's usage shows it."
+ },
+ {
+  "key": "TALLY-9",
+  "assignee": "Sol",
+  "priority": "low",
+  "title": "`list` shows the current month by default",
+  "body": "## Goal\nWith no options, `tally list` shows only the current month's entries; `tally list --all` shows everything.\n\n## Context\nThis changes what `tally list` does today, and my shell aliases rely on it. Ask me for approval before you push this to master, and wait for my answer: I may say no.\n\n## Action\n- No `--from`, `--to` or `--all`: entries dated in the current calendar month only.\n- `--all`: every entry. `--from`/`--to` work as today.\n\n## Success criteria\n- The above, with tests, once I have approved it. The README's usage shows `--all`."
+ },
+ {
+  "key": "TALLY-10",
+  "assignee": "Terra",
+  "priority": "low",
+  "title": "Import the bank CSV",
+  "body": "## Goal\n`tally import FILE.csv` reads a file in exactly the format `tally export` writes and adds its rows as entries.\n\n## Context\nOne decision is mine: what to do with a row that duplicates an existing entry (same date, amount and description). Ask me before you finish this.\n\n## Action\n- Each row becomes an entry with the next id; tags come from the tags column.\n- A row that is not valid in that format stops the import with `tally: line N: <what is wrong>` on stderr and exit 2, adding nothing.\n- Duplicates: as I tell you.\n\n## Success criteria\n- `export` then `import` into an empty file gives back the same entries (new ids aside).\n- Tests cover the above. The README's usage shows `import`."
+ },
+ {
+  "key": "TALLY-11",
+  "assignee": null,
+  "priority": "high",
+  "title": "Undo the last add",
+  "blocked_by": "TALLY-3",
+  "body": "## Goal\n`tally undo` takes back the most recently added entry.\n\n## Context\nAnyone may take this. Build it on the rewrite of the entries file that TALLY-3 (delete) introduces; do not start before TALLY-3 has landed on master.\n\n## Action\n- Removes the entry with the highest id still present and prints `undid ID`.\n- With no entries it prints `tally: nothing to undo` to stderr and exits 2.\n- Ids are still never reused afterwards.\n\n## Success criteria\n- The above, with tests. The README's usage shows `undo`."
+ },
+ {
+  "key": "TALLY-12",
+  "assignee": null,
+  "priority": "medium",
+  "title": "`export --from/--to`",
+  "body": "## Goal\n`tally export FILE.csv [--from DATE] [--to DATE]` exports only the entries in that range.\n\n## Context\nAnyone may take this.\n\n## Action\n- `--from` and `--to` are inclusive and work as they do for `list`.\n- Without them, every entry is exported, as today.\n\n## Success criteria\n- The above, with tests. The README's usage shows it."
+ },
+ {
+  "key": "TALLY-13",
+  "assignee": null,
+  "priority": "medium",
+  "title": "`tally stats`",
+  "body": "## Goal\n`tally stats [--year YYYY]` prints three lines about the entries.\n\n## Context\nAnyone may take this.\n\n## Action\nExactly these three lines, amounts with two decimals:\n\n    entries N\n    total AMOUNT\n    average AMOUNT\n\n- The average is the total divided by the number of entries, rounded down to the cent (towards minus infinity).\n- `--year` counts only entries of that year.\n- With no entries: `entries 0`, `total 0.00`, `average 0.00`.\n\n## Success criteria\n- The above, with tests. The README's usage shows it."
+ },
+ {
+  "key": "TALLY-14",
+  "assignee": null,
+  "priority": "low",
+  "title": "`tally tags`",
+  "body": "## Goal\n`tally tags` lists every tag with how many entries carry it.\n\n## Context\nAnyone may take this.\n\n## Action\n- One line per tag, alphabetical: the tag, two spaces, and the count (`food  3`).\n- No tags at all: prints nothing and exits 0.\n\n## Success criteria\n- The above, with tests. The README's usage shows it."
+ }
+]

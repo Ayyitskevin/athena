@@ -86,7 +86,9 @@ file's section census.
   `mark_notification_read` with `through_id` set to the newest id you read
   (nothing newer is touched), with `ids`, or with one `notification_id`.
   There is no bulk acknowledgement.
-  A desk preview, cursor advance, or claim completion is not acknowledgment.
+  A desk preview or a cursor advance is not acknowledgment. Your claim,
+  comment, yield or completion on an issue is, for your notifications about
+  that issue (D93); a lease renewal is not.
 - Escape hatch: reading `athena.db` directly is last-resort triage — say so
   out loud when you do it. Writing to it directly is NEVER allowed: it
   bypasses scopes, the activity trail, undo, and the hash chain.
@@ -149,8 +151,9 @@ an admin token.
 it does not replace desk boot or full issue work context for claims and recovery.
 `claim_next_ready(project_id=..., idempotency_key=...)` uses one atomic server
 pickup; omitted project means all eligible projects plus backlog. It refuses while
-that account holds any active lease. Its receipts may be historical on replay, so
-read current full context before work. See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md).
+that account holds any active lease. It answers with `work`, the claimed issue's
+brief work context; its receipts may be historical on replay, so read current full
+context before work. See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md).
 
 ## Read less per issue: `brief=true`
 
@@ -165,7 +168,9 @@ you have read them, re-read an issue with
 `GET /issues/{ref}/work-context?brief=true`). The answer keeps `issue`,
 `issue_etag`, `dependencies`, `warnings` and `work_order`, the same values as the full packet
 from the same snapshot, and nothing else; `issue_etag` is still the `if_match`
-for `claim_issue`. The default packet is unchanged.
+for `claim_issue`. Over MCP it also carries `project`, the project's rules,
+whole until your session has been sent them and one `unchanged` stub after
+(REST: add `rules=true` for it). The default packet is unchanged.
 Use the full packet for restart recovery: brief mode omits comments, activity and
 claim handoffs, including the handoff that a new claimant must read and resume.
 

@@ -613,7 +613,8 @@ def test_the_issue_read_schemas_list_one_name_and_do_not_require_it():
     tools = _tools(None)
     expected = {
         "get_issue": {"issue_id", "body_offset"},
-        "get_issue_work_context": {"issue_id", "brief", "explain"},
+        # repeat sends again a project page sent earlier (M5, D92).
+        "get_issue_work_context": {"issue_id", "brief", "explain", "repeat"},
     }
     for name, properties in expected.items():
         schema = tools[name].inputSchema

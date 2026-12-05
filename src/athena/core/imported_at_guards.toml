@@ -124,6 +124,17 @@ why = """\
     exists precisely to report what the chain does not claim, so filtering \
     here would misstate the chain's own boundary"""
 
+# --- agent_run_checkins.py ---------------------------------------------------
+
+[[guarded]]
+module = "agent_run_checkins.py"
+function = "evict_unleased"
+pattern = 'a\.imported_at IS NULL'
+why = """\
+    the runs that keep their check-in hold a live lease, read as every \
+    lease reader does, from this instance's own claim and renewal events: \
+    an imported claim is foreign history, not a possession of this instance"""
+
 # --- agents.py ---------------------------------------------------------------
 
 [[exempt]]
@@ -208,6 +219,15 @@ function = "_visible_own_clause"
 why = """\
     the visibility subquery mark_read and mark_all_read use, for the set and \
     through_id acknowledgement (F7); the reader's own inbox; personal state"""
+
+[[exempt]]
+module = "notifications.py"
+function = "mark_target_read"
+why = """\
+    keyed by each of the actor's own unread rows' event id, to ask whether \
+    that event is on the issue the actor just acted on (D93); a row about the \
+    issue is read by the act whether its event is native or imported, as the \
+    set acknowledgement reads it; the actor's own inbox; personal state"""
 
 # --- portability.py ----------------------------------------------------------
 

@@ -181,7 +181,8 @@ _DECLARED: tuple[Setting, ...] = (
         "ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT",
         1000,
         "Durable check-in row ceiling per agent. Existing ids remain refreshable "
-        "at the ceiling; new ids receive `409`.",
+        "at the ceiling; a new id replaces the agent's oldest check-ins of runs "
+        "holding no live lease, and receives `409` only when none is left.",
         "server",
     ),
     Setting(
@@ -283,8 +284,11 @@ _DECLARED: tuple[Setting, ...] = (
         "navigation badge on every page) re-ask the server for their own markup. "
         "`0` turns polling off — the pages still render and say so, they just "
         "stop updating themselves. Any other value must be 5–3600; the floor is a "
-        "load bound, since each polling admin costs roughly `0.5 ms / interval` "
-        "of server time, and every signed-in tab now polls its badge.",
+        "load bound: each polling admin costs about `25 ms / interval` of server "
+        "time (the navigation badge about 9 ms, which every signed-in tab polls, "
+        "and the dashboard's attention card about 15 ms; measured with three "
+        "agents each holding a claim, on a one-year and a three-year ledger "
+        "alike).",
         "server",
     ),
     Setting(
@@ -583,7 +587,9 @@ CLIENT_VARIABLES: Mapping[str, str] = MappingProxyType(
         "ATHENA_ADMIN_PASSWORD": "docs/OPERATIONS.md bootstrap block, one command",
         "ATHENA_ADMIN_TOKEN": "admin bearer token in the documents' curl examples",
         "ATHENA_AGENT_TOKEN": "agent bearer token in the documents' curl examples",
+        "ATHENA_HOME": "QUICKSTART.md path B's data directory, for the reader's shell",
         "ATHENA_ISSUE_ETAG": "ETag in docs/OPERATIONS.md's If-Match example",
+        "ATHENA_PORT": "QUICKSTART.md path B's port, passed to athena-serve --port",
         "ATHENA_URL": "examples/icarus_executor.py's Athena base URL",
     }
 )
@@ -790,8 +796,9 @@ AGENT_RUN_STALE_SECONDS = _int_env("ATHENA_AGENT_RUN_STALE_SECONDS", minimum=1)
 NO_PROGRESS_RENEWALS = _int_env("ATHENA_NO_PROGRESS_RENEWALS", minimum=0)
 
 # Cooperative check-ins are operational state, not an unbounded run archive. A
-# compromised or looping token may refresh existing ids indefinitely, but cannot
-# create more durable rows for one agent after this ceiling is reached.
+# compromised or looping token may refresh existing ids indefinitely, but never
+# holds more durable rows for one agent than this ceiling: at it, a new run
+# replaces the oldest check-ins of runs that hold no live lease (D94).
 AGENT_RUN_MAX_CHECKINS_PER_AGENT = _int_env(
     "ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT", minimum=1
 )
@@ -1028,9 +1035,11 @@ DEFAULT_VISIBILITY = _visibility_env("ATHENA_DEFAULT_VISIBILITY")
 # themselves, which is what an operator watching over a metered or battery-powered
 # link wants. Any other value is held to [MIN, MAX] rather than accepted as typed,
 # because the floor is a load statement and not a preference: at 10s each polling
-# admin costs roughly 0.05 ms of server time per second (the rollup measures ~0.5 ms
-# for a real fleet, see main.py), and a 1s interval would multiply that by ten
-# without making anything more legible to a human eye.
+# admin costs about 2.5 ms of server time per second (the badge and the attention
+# card answer in about 9 and 15 ms with three held claims, on a one-year ledger
+# and a three-year one alike: M8 of docs/plans/MEASURED_SPEC.md), and a 1s
+# interval would multiply that by ten without making anything more legible to a
+# human eye.
 LIVE_REFRESH_MIN_SECONDS = 5
 LIVE_REFRESH_MAX_SECONDS = 3600
 

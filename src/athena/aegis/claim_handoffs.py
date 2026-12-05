@@ -287,18 +287,24 @@ def list_handoffs(
     issue_id: int,
     *,
     limit: int = DEFAULT_HISTORY_LIMIT,
+    before_event_id: int | None = None,
 ) -> dict[str, Any]:
+    """The issue's handoffs, newest yield first; with ``before_event_id``,
+    only those whose yield event is below it (a page of the run narrative)."""
     if limit < 1 or limit > MAX_HISTORY_LIMIT:
         raise ValueError(f"limit must be between 1 and {MAX_HISTORY_LIMIT}")
+    below = "" if before_event_id is None else " AND h.yield_event_id < ?"
+    scope = (issue_id,) if before_event_id is None else (issue_id, before_event_id)
     total = int(
         conn.execute(
-            "SELECT COUNT(*) AS n FROM issue_claim_handoffs WHERE issue_id = ?",
-            (issue_id,),
+            "SELECT COUNT(*) AS n FROM issue_claim_handoffs h "
+            f"WHERE h.issue_id = ?{below}",
+            scope,
         ).fetchone()["n"]
     )
     rows = conn.execute(
-        _SELECT + "WHERE h.issue_id = ? ORDER BY h.yield_event_id DESC LIMIT ?",
-        (issue_id, limit),
+        _SELECT + f"WHERE h.issue_id = ?{below} ORDER BY h.yield_event_id DESC LIMIT ?",
+        (*scope, limit),
     ).fetchall()
     return {
         "open": get_open_handoff(conn, issue_id),

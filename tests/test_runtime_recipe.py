@@ -163,7 +163,10 @@ def test_every_curled_endpoint_is_a_real_route(tmp_path):
     """The recipe tells the reader to POST to specific paths. A moved endpoint
     turns the first five minutes into a 404."""
     text = RECIPE.read_text()
-    calls = re.findall(r"curl[^\n]*-X\s+(\w+)[^`]*?http://127\.0\.0\.1:8000(\S+)", text)
+    calls = re.findall(
+        r'curl[^\n]*-X\s+(\w+)[^`]*?(?:http://127\.0\.0\.1:8000|\$ATHENA_URL)([^\s"]+)',
+        text,
+    )
     assert calls, "the recipe no longer shows a curl example"
 
     app = create_app(str(tmp_path / "routes.db"))

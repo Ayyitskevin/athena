@@ -23,9 +23,56 @@ from __future__ import annotations
 import sqlite3
 from typing import Literal
 
-from athena.aegis import statuses
+from athena.aegis import comments, statuses
+from athena.core import authorship
 
 TargetState = Literal["archived", "completed_by_you", "closed"]
+
+#: How much of a comment its notice carries (D97): enough to tell a sign-off
+#: from a request. A comment's event keeps its words on the issue, so its
+#: notice said only that someone commented: in the measured runs a seat with
+#: nothing left to do read each such issue's comments (four
+#: list_issue_comments calls a session) to learn that every one was the
+#: operator's "Checked".
+COMMENT_EXCERPT_CHARS = 200
+
+
+def with_comments(
+    conn: sqlite3.Connection, rows: list[dict], *, every: bool = False
+) -> list[dict]:
+    """``rows`` (newest first) with what was said on each target's newest row
+    when that row is a comment's notice on an issue: ``comment``, the comment
+    its actor wrote then, as ``{id, excerpt, body_chars}`` with its
+    ``authored_by``. The newest row is the one a grouped inbox shows, so a
+    long inbox costs one keyed read per target, not per row. ``every`` is the
+    row inbox, where each row is shown: every comment's notice carries its
+    comment, one keyed read each, within the page's own limit. Only rows the
+    reader may see reach this (the caller gates the list first), and a
+    comment is as visible as its issue."""
+    seen: set[tuple[str, int]] = set()
+    out = []
+    for row in rows:
+        key = (row["target_kind"], int(row["target_id"]))
+        if (
+            (every or key not in seen)
+            and key[0] == "issue"
+            and row["verb"] == "commented"
+        ):
+            said = comments.said_at(
+                conn,
+                key[1],
+                int(row["actor_id"]),
+                at=row["event_at"],
+                event_id=int(row["event_id"]),
+                chars=COMMENT_EXCERPT_CHARS,
+            )
+            if said is not None:
+                # The comment is its actor's words, as the row's detail is.
+                said[authorship.KEY] = row.get(authorship.KEY)
+                row = {**row, "comment": said}
+        seen.add(key)
+        out.append(row)
+    return out
 
 
 def annotate_inbox(

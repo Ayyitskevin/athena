@@ -97,7 +97,12 @@ def test_targeted_ack_refuses_other_actor_and_hidden_target(desk):
     ).json()
     notify(admin, user, issue)
     own_id = client.list_notifications(unread=True)[0]["id"]
-    client.comment_on_issue(issue["id"], "reply to owner")
+    # The agent's reply goes on another issue the admin watches: a comment on
+    # `issue` itself would read own_id (D93), which must stay unread here.
+    elsewhere = admin.post(
+        "/issues", json={"title": "elsewhere", "project_id": project["id"]}
+    ).json()
+    client.comment_on_issue(elsewhere["id"], "reply to owner")
     other_id = admin.get("/notifications", params={"unread": True}).json()[0]["id"]
     server = build_server(client)
     with pytest.raises(Exception, match="no such unread notification"):

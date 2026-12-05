@@ -46,16 +46,22 @@ item, and the claim command's own interlock decides who gets it.
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime, timedelta
+import json
 import sqlite3
 
 from athena.aegis import (
     claim_handoffs,
+    comments,
     dependencies,
     forge,
+    issue_etags,
     issues,
+    lease_commands,
     leases,
     statuses,
+    work_order,
 )
 from athena.aegis.issue_commands import AUTOMATION_ACTOR_EMAIL
 from athena.core import access, authorship, clock, db, identity, next_call
@@ -67,6 +73,21 @@ SCHEMA = "athena.ready_queue.v1"
 READY_LIMIT = 20
 MAX_READY_LIMIT = 50
 
+#: How much of an issue's body each ready item opens with at least (M1, D89):
+#: about this many characters, cut at a line. Operators write "ask me before
+#: you build" in an issue's opening lines; a seat that saw titles alone learned
+#: an issue wanted the operator only when it reached the issue, a round later.
+OPENING_CHARS = 300
+#: What the openings of one lane share (D96), and the most one of them takes.
+#: A full lane (READY_LIMIT issues at OPENING_CHARS each) is 6,000 characters;
+#: a short queue shares half of that, so its bodies arrive whole when they are
+#: short. In the measured runs the issues ran 268 to 698 characters and each
+#: seat had four queued: the 300-character openings cut seven of the eight,
+#: and a seat read three to six of them with get_issue before it asked or
+#: claimed anything.
+OPENINGS_BUDGET = 3_000
+OPENING_MAX = 1_000
+
 #: What the ready lane means, and what the lane of work it holds back means.
 #: The answer glossary (aegis/answer_glossary.py) serves both once; a lean desk
 #: omits them.
@@ -77,6 +98,14 @@ READY_MEANING = (
     "you are the assignee, a delegated contributor or an admin, and not "
     "awaiting an answer (the desk's not_offered says why). `total` counts "
     "the same rule before `limit` and is what claim_next_ready can serve. "
+    "Each item's `opening` is the start of the issue's body, in its author's "
+    "words: whole when the lane's openings fit 3,000 characters together "
+    "(1,000 at most each), else cut at a line, never below about 300 "
+    "characters; `clipped` says there is more and `next` reads the rest. "
+    "`issue_etag` is the If-Match a direct "
+    "claim_issue takes, as get_issue's `_etag`. What an issue needs from the "
+    "operator, ask before you build: claim_issue with that tag, then "
+    "yield_claim with the question. "
     "A read, not a reservation: the claim command decides between two "
     "claimants."
 )
@@ -100,6 +129,13 @@ BLOCKED_MEANING = (
     "Nothing is asked of you: wait for the blocker (wait_for_events with kind "
     "issue and target), or do other work."
 )
+#: What the desk's To check rows carry of their issue's body, their report,
+#: their completer's note and their commits together, in characters of compact
+#: JSON (M6 of docs/plans/MEASURED_SPEC.md). Each row shown has an equal
+#: share, so five rows fit the MCP desk's 16,000 characters beside the other
+#: lanes, and a lone row may be as long as a whole report the claim command
+#: accepts.
+TO_CHECK_DETAIL_CHARS = 8_000
 TO_CHECK_MEANING = (
     "issues you answer for (you created or are assigned the issue or its "
     "parent, or delegated it) on which another account completed its claim, "
@@ -109,10 +145,21 @@ TO_CHECK_MEANING = (
     "missing. Either takes it off, and a comment offers it back to whoever "
     "completed it. A row marked closed was closed by its completer, which is "
     "not a check: it stays 7 days unless one of you comments that it is "
-    "checked or reopens it with what is missing. A row's ci, present when a "
-    "forge source reported CI for the issue, is what that source said of the "
-    "newest commit it reported: the checks combined, the commit, and the "
-    "source; the work context lists the checks."
+    "checked or reopens it with what is missing. Each row carries what its "
+    "check reads, so a row that is not clipped needs no other read: "
+    "issue.body, what the issue asked; report, the completion report as its "
+    "completer wrote it (results with their states, evidence, verdict, "
+    "findings, unfinished, uncertainty; not usage); note, the newest comment "
+    "its completer wrote on it; more_comments, how many other comments on it "
+    "you did not write (0: the row shows all that was said to you); and "
+    "ci_commits, every commit a forge source reported CI for, newest first, "
+    "each with its checks combined and counted by state, and its source. ci "
+    "is the newest of them in brief; the work context lists its checks. The "
+    f"rows share {TO_CHECK_DETAIL_CHARS:,} characters of these equally; a row "
+    "over its share is cut (its body down to issue.success_criteria when it "
+    "has that part; a cut text ends in an ellipsis, a list keeps its first "
+    "items) and says clipped, with next naming get_issue_work_context, which "
+    "reads it whole."
 )
 #: How long a completion its completer closed stays to check (D85): long
 #: enough for a weekly look, and bounded, since a closed issue its checker is
@@ -585,6 +632,8 @@ def _ready_lane(
     lapsed = _lapsed_leases(conn, ids)
     handoffs = claim_handoffs.open_handoffs_for_issues(conn, ids)
     back = _back_to_completer(conn, ids, actor=actor)
+    openings = _openings(conn, ids, actor=actor)
+    etags = issue_etags.current_etags(conn, ids)
     items = []
     for row in rows:
         issue_id = int(row["id"])
@@ -602,6 +651,13 @@ def _ready_lane(
                     "priority": row["priority"],
                     "created_at": row["created_at"],
                 },
+                # What the issue asks, before it is claimed (M1, D89): null
+                # when the body is empty.
+                "opening": openings.get(issue_id),
+                # The If-Match a direct claim_issue takes, as get_issue's
+                # `_etag`: a seat asks about a queued issue with claim_issue
+                # and yield_claim, no read in between.
+                "issue_etag": etags.get(issue_id),
                 "why": {
                     "delegated_to_you": bool(row["delegated_to_me"]),
                     "assigned_to_you": row["assignee_id"] == me,
@@ -611,7 +667,7 @@ def _ready_lane(
                 "previous_lease": lapsed.get(issue_id),
                 "open_handoff": None
                 if handoff is None
-                else _offered_handoff(handoff, issue_id),
+                else _offered_handoff(handoff, issue_id, me),
                 # You completed this and another account answered (E5.3): who,
                 # when and how, so "ready" reads as "came back", not as new.
                 "back_to_you": back.get(issue_id),
@@ -631,20 +687,142 @@ def _ready_lane(
     }
 
 
-def _offered_handoff(handoff: dict, issue_id: int) -> dict:
+def _openings(
+    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict
+) -> dict[int, dict]:
+    """Each issue's :func:`opening`, by id; an issue whose body is empty (or
+    blank) has none. One read of at most ``OPENING_MAX`` + 1 characters per
+    issue past its leading blank space, by key, and one for the authors. The
+    lane's openings share :data:`OPENINGS_BUDGET` (:func:`opening_share`).
+
+    The issues are the lane's own rows, which the ready rule already limited
+    to what the actor may see, so this shows no body the actor could not read
+    with get_issue. The author is the account that wrote the issue's current
+    text, as the actor may see it (``authorship.issue_text_authors``)."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        "SELECT id, total, lead, substr(body, lead + 1, ?) AS head FROM ("
+        "SELECT id, body, length(body) AS total, "
+        "length(body) - length(ltrim(body, char(32, 9, 10, 13))) AS lead "
+        f"FROM issues WHERE id IN ({placeholders}))",
+        [OPENING_MAX + 1, *issue_ids],
+    ).fetchall()
+    found = {
+        int(row["id"]): row
+        for row in rows
+        if row["head"] and row["total"] > row["lead"]
+    }
+    authors = authorship.issue_text_authors(conn, list(found), actor=actor)
+    limit = opening_share(
+        [int(row["total"]) - int(row["lead"]) for row in found.values()]
+    )
+    return {
+        issue_id: opening(
+            row["head"],
+            issue_id=issue_id,
+            start=int(row["lead"]),
+            rest=int(row["total"]) - int(row["lead"]),
+            author=authors.get(issue_id),
+            limit=limit,
+        )
+        for issue_id, row in found.items()
+    }
+
+
+def opening_share(lengths: list[int]) -> int:
+    """How many characters each opening of one lane may take (D96), given the
+    length of each body: the most that keeps them within
+    :data:`OPENINGS_BUDGET` together when every body no longer than it is
+    whole, between ``OPENING_CHARS`` and ``OPENING_MAX``. Short bodies leave
+    their unused share to the longer ones. A lane with more bodies than the
+    budget holds at ``OPENING_CHARS`` each gives each that much, as a lane did
+    before the openings shared anything."""
+    remaining, left = OPENINGS_BUDGET, len(lengths)
+    for length in sorted(min(length, OPENING_MAX) for length in lengths):
+        share = remaining // left
+        if length > share:
+            return max(OPENING_CHARS, share)
+        remaining -= length
+        left -= 1
+    return OPENING_MAX
+
+
+def opening(
+    head: str,
+    *,
+    issue_id: int,
+    start: int,
+    rest: int,
+    author: dict | None,
+    limit: int = OPENING_CHARS,
+) -> dict:
+    """The opening of an issue's body (M1): ``text``, ``clipped``, the call
+    that reads the rest (``next``, null when nothing is cut) and the text's
+    ``authored_by``.
+
+    ``head`` is the body from ``start`` (past its leading blank space) on, at
+    least ``limit`` + 1 characters of it when there are that many; ``rest`` is
+    how many characters the body has from ``start``. A body that fits is
+    whole. A longer one is cut after its last line within ``limit``
+    characters, so no line is shown in part; when that line ends in the
+    window's first half (a heading over one long paragraph), it is cut at the
+    last space instead, and failing that at the limit itself. ``next`` is
+    ``get_issue`` with ``body_offset`` at the first character not shown, so it
+    reads exactly the rest. ``limit`` is the lane's share
+    (:func:`opening_share`)."""
+    if rest <= limit:
+        return {
+            "text": head.rstrip(),
+            "clipped": False,
+            "next": None,
+            authorship.KEY: author,
+        }
+    window = head[: limit + 1]
+    half = limit // 2
+    cut = window.rfind("\n")
+    if cut < half:
+        cut = window.rfind(" ")
+    if cut < half:
+        shown, resume = limit, limit
+    else:
+        shown, resume = cut, cut + 1
+    return {
+        "text": head[:shown].rstrip(),
+        "clipped": True,
+        "next": {
+            "tool": "get_issue",
+            "arguments": {"issue_id": issue_id, "body_offset": start + resume},
+        },
+        authorship.KEY: author,
+    }
+
+
+def _offered_handoff(handoff: dict, issue_id: int, reader: int) -> dict:
     """An open handoff as the ready lane and the pickup offer it (Q5.1): who
     yielded and why, the blocking question, and what other accounts have said
     on the issue since, so whoever claims reads the answer with the question
     and not only a token to go and resume. The question and each reply are
-    another account's words: ``authored_by`` names whose."""
+    another account's words: ``authored_by`` names whose.
+
+    The reader's own handoff is resumed by the claim that takes it once it
+    is answered (D91), so its ``next`` is that claim."""
+    author = handoff[authorship.KEY]
     offered = {
         "handoff_token": handoff["handoff_token"],
         "reason": handoff["reason"],
         "yielded_by": handoff["yielded"]["actor_name"],
         "yielded_at": handoff["yielded"]["created_at"],
         "blocking_question": handoff["blocking_question"],
-        authorship.KEY: handoff[authorship.KEY],
+        authorship.KEY: author,
         "next": next_call.call(
+            "claim_next_ready",
+            "yours: the claim that takes this issue resumes it once it is "
+            "answered; unanswered, it stays open for the operator",
+        )
+        if author is not None and author["id"] == reader
+        else next_call.call(
             "resume_claim_handoff",
             "after claiming, with the generation the claim answers",
             issue_id=issue_id,
@@ -901,6 +1079,8 @@ def build_to_check(
     event. Read-only; the caller owns the snapshot."""
     _require_limit(limit)
     me = int(actor["id"])
+    current = _now(now)
+    closed_since = leases.clock_stamp(current - TO_CHECK_CLOSED_WINDOW)
     vis_sql, vis_params = _visibility(conn, actor)
     gate, gate_params = access.event_visibility_clause(conn, actor, alias="tc")
     answered, answered_params = answered_sql(
@@ -910,11 +1090,30 @@ def build_to_check(
         answerer_sql=ANSWERS_FOR_SQL,
     )
     rows = conn.execute(
+        # The issues a row can come from, and no others (M8 of
+        # docs/plans/MEASURED_SPEC.md): the open ones that are not archived,
+        # off the open/closed idle index, and the issues of every native
+        # completion since the closed window began, off the verb and time
+        # index. A closed issue is listed only when its newest settlement is a
+        # completion inside the window, which is in the second set. This read
+        # walked every issue that was not archived, open or closed, with the
+        # correlated reads below on each. Each set names its index: with
+        # statistics the planner may otherwise walk the issues table or the
+        # trail (docs/PERFORMANCE.md, the plan tests).
+        "WITH candidate(id) AS ("
+        "SELECT oi.id FROM issues oi INDEXED BY idx_issues_closed_idle "
+        "WHERE oi.archived_at IS NULL AND oi.status_closed = 0 "
+        "UNION SELECT wc.target_id FROM activity wc "
+        "INDEXED BY idx_activity_verb_window "
+        "WHERE wc.verb = 'claim_completed' AND wc.created_at >= ? "
+        "AND wc.imported_at IS NULL AND wc.target_kind = 'issue') "
         "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
         "tc.actor_id AS completer_id, tu.name AS completer_name, "
-        "tc.created_at AS completed_at, i.status_closed, "
+        "tc.created_at AS completed_at, tc.detail AS completion_detail, "
+        "i.status_closed, "
         "COUNT(*) OVER () AS lane_total "
-        "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
+        "FROM candidate CROSS JOIN issues i ON i.id = candidate.id "
+        "LEFT JOIN projects p ON p.id = i.project_id "
         "LEFT JOIN issues tp ON tp.id = i.parent_id "
         "JOIN activity tc ON tc.id = (SELECT ts.id FROM activity ts "
         "WHERE ts.target_kind = 'issue' AND ts.target_id = i.id "
@@ -935,10 +1134,11 @@ def build_to_check(
         f"{vis_sql}{f' AND ({gate})' if gate else ''} "
         "ORDER BY tc.id ASC LIMIT ?",
         [
-            leases.clock_stamp(_now(now) - TO_CHECK_CLOSED_WINDOW),
+            closed_since,
+            closed_since,
             *[me] * 6,
             *answered_params,
-            leases.clock_stamp(_now(now)),
+            leases.clock_stamp(current),
             *vis_params,
             *gate_params,
             limit,
@@ -956,14 +1156,32 @@ def build_to_check(
         }
         if row["status_closed"]:
             item["closed"] = True
+        # The report the completion carried, as its completer wrote it (M6):
+        # the completion is the row's own event, which the gate above let
+        # this reader see. What the run spent is not part of a check.
+        report = lease_commands.reported_completion(
+            {
+                "verb": "claim_completed",
+                "detail": row["completion_detail"],
+                "imported_at": None,
+            }
+        )
+        if report is not None:
+            report.pop("usage", None)
+            if report:
+                item["report"] = report
         items.append(item)
-    # Whether the forge's CI agrees with the completion (operator
-    # specification O6): absent when no source reported any.
-    ci = forge.newest_ci(conn, [item["issue"]["id"] for item in items])
+    _with_asked_and_said(conn, items, reader_id=me)
+    # What the forge's CI said of each commit it reported (operator
+    # specification O6, M6): absent when no source reported any. ``ci`` is
+    # the newest commit in brief, as the work context's own block names it.
+    commits = forge.commits_ci(conn, [item["issue"]["id"] for item in items])
     for item in items:
-        found = ci.get(item["issue"]["id"])
+        found = commits.get(item["issue"]["id"])
         if found is not None:
-            item["ci"] = forge.summary(found)
+            newest = found["items"][0]
+            item["ci"] = {key: newest[key] for key in ("state", "commit", "said_by")}
+            item["ci_commits"] = found
     total = int(rows[0]["lane_total"]) if rows else 0
     return {
         "items": items,
@@ -972,6 +1190,162 @@ def build_to_check(
         "clipped": total > len(items),
         "meaning": TO_CHECK_MEANING,
     }
+
+
+def _with_asked_and_said(
+    conn: sqlite3.Connection, items: list[dict], *, reader_id: int
+) -> None:
+    """What each row's issue asked and what its completer said of it (M6).
+
+    ``issue.body`` is the issue's body, on the issue ref whose text it is:
+    a check compares the work with what was asked, and the success criteria
+    alone often say only "the rules above hold". ``note`` is the newest
+    comment the completer wrote on the issue, when there is one, and
+    ``more_comments`` how many other comments on it the reader did not
+    write, so a checker can tell a thread with nothing more in it from one
+    worth reading. In the measured runs the operator read each finished
+    issue with ``get_issue`` and ``list_issue_comments`` (24 to 46 calls a
+    run, about half of what it asked Athena) because the row carried neither.
+    A first build counted every comment: the operator opened each thread
+    whose one comment was its own answer, and none whose count was 0. The
+    rows shown, each by key."""
+    if not items:
+        return
+    ids = [item["issue"]["id"] for item in items]
+    placeholders = ",".join("?" for _ in ids)
+    bodies = {
+        int(row["id"]): row["body"]
+        for row in conn.execute(
+            f"SELECT id, body FROM issues WHERE id IN ({placeholders})", ids
+        )
+    }
+    counts = comments.count_by_others(conn, ids, reader_id=reader_id)
+    for item in items:
+        issue_id = item["issue"]["id"]
+        body = (bodies.get(issue_id) or "").strip()
+        if body:
+            item["issue"]["body"] = body
+        said = comments.newest_by(conn, issue_id, item["completed_by"]["id"])
+        if said is not None and not said["body"].strip():
+            said = None
+        # The note is one of the comments the reader did not write.
+        item["more_comments"] = max(counts.get(issue_id, 0) - int(said is not None), 0)
+        if said is not None:
+            item["note"] = {
+                "comment_id": int(said["id"]),
+                "text": said["body"].strip(),
+                "at": said["created_at"],
+            }
+
+
+#: The keys of a to-check row that its check reads, beside its issue's
+#: ``body``; together they are what its share bounds.
+_CHECK_DETAIL = ("report", "note", "ci_commits")
+#: How a row over its share is cut: every text to the first of these lengths
+#: that fits, its lists whole; then every list to the first of these lengths
+#: that fits, its texts at the shortest.
+_TEXT_CAPS = (600, 300, 160, 80)
+_LIST_KEEPS = (10, 5, 3, 2, 1, 0)
+_CUT = "\u2026"
+
+
+def check_detail_text(row: dict) -> str:
+    """A to-check row's body (or the success criteria a cut left of it),
+    report, note and commits, as the compact JSON
+    :data:`TO_CHECK_DETAIL_CHARS` measures."""
+    detail = {key: row[key] for key in _CHECK_DETAIL if key in row}
+    for part in ("body", "success_criteria"):
+        if part in row["issue"]:
+            detail[part] = row["issue"][part]
+    return json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
+
+
+def _cut_text(text: str, cap: int, *, at_line: bool) -> str:
+    if len(text) <= cap:
+        return text
+    kept = text[:cap]
+    if at_line and "\n" in kept[cap // 2 :]:
+        kept = kept[: kept.rindex("\n")]
+    return kept.rstrip() + _CUT
+
+
+def _capped(value: object, cap: int) -> object:
+    """``value`` with every text longer than ``cap`` cut; an account's
+    ``authored_by`` is left as it is."""
+    if isinstance(value, str):
+        return _cut_text(value, cap, at_line=False)
+    if isinstance(value, list):
+        return [_capped(item, cap) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: inner if key == authorship.KEY else _capped(inner, cap)
+            for key, inner in value.items()
+        }
+    return value
+
+
+def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
+    """Write ``whole``'s detail into ``row``: texts cut to ``cap``, and lists
+    to their first ``keep`` items (None: whole). A commit list keeps its
+    newest commit, which the row's ``ci`` names."""
+    for key in _CHECK_DETAIL:
+        if key in whole:
+            row[key] = copy.deepcopy(whole[key])
+    body = whole["issue"].get("body")
+    if body is not None:
+        # A body that must be cut gives way to its success criteria, the part
+        # a check reads first, by the work order's own rule; a body with no
+        # such part is cut at a line.
+        criteria = work_order.sections(body).get("success_criteria")
+        row["issue"].pop("body", None)
+        row["issue"].pop("success_criteria", None)
+        if criteria:
+            row["issue"]["success_criteria"] = _cut_text(criteria, cap, at_line=True)
+        else:
+            row["issue"]["body"] = _cut_text(body, cap, at_line=True)
+    if "report" in row:
+        row["report"] = _capped(row["report"], cap)
+    if "note" in row:
+        row["note"]["text"] = _cut_text(row["note"]["text"], cap, at_line=False)
+    if keep is None:
+        return
+    report = row.get("report", {})
+    for name in ("results", "evidence", "unfinished", "uncertainty"):
+        if name in report:
+            report[name] = report[name][:keep]
+    commits = row.get("ci_commits")
+    if commits is not None and len(commits["items"]) > max(keep, 1):
+        commits["items"] = commits["items"][: max(keep, 1)]
+        commits["clipped"] = True
+
+
+def fit_to_check(lane: dict) -> None:
+    """Hold each row's body, report, note and commits to its equal share of
+    :data:`TO_CHECK_DETAIL_CHARS` (M6), in place. A row over its share is
+    cut, least first: its texts, then its lists, keeping what was written
+    first. It then says ``clipped`` and names, as ``next``, the work context
+    that reads the issue whole. The desk calls this once its rows carry their
+    authors, so a share counts what the desk sends."""
+    items = lane["items"]
+    if not items:
+        return
+    share = TO_CHECK_DETAIL_CHARS // len(items)
+    trials = [(cap, None) for cap in _TEXT_CAPS] + [
+        (_TEXT_CAPS[-1], keep) for keep in _LIST_KEEPS
+    ]
+    for row in items:
+        if len(check_detail_text(row)) <= share:
+            continue
+        whole = copy.deepcopy(row)
+        for cap, keep in trials:
+            _cut_row(whole, row, cap, keep)
+            if len(check_detail_text(row)) <= share:
+                break
+        row["clipped"] = True
+        row["next"] = {
+            "tool": "get_issue_work_context",
+            "arguments": {"issue_id": row["issue"]["id"]},
+        }
 
 
 def _lapsed_leases(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, dict]:

@@ -188,11 +188,19 @@ def test_pickup_carries_the_question_and_the_operators_answer(tmp_path):
         desk = _desk(client, sol)
         (question,) = desk["work"]["waiting_on_operator"]["items"]
         assert question["answered"] is True
-        assert _moves(desk)[0] == (
-            "get_issue_work_context",
-            f"your question on issue #{work['id']} has an answer",
-        )
         (ready,) = desk["work"]["ready"]["items"]
+        # The move is the claim that resumes it, with the tag the lane shows:
+        # no read in between (the measured seats read the work context here,
+        # 6.5 to 9.5 KB, and the claim then answered with the work again).
+        move = desk["next"][0]
+        assert move["tool"] == "claim_issue"
+        assert move["arguments"] == {
+            "issue_id": work["id"],
+            "if_match": ready["issue_etag"],
+        }
+        assert move["why"].startswith(
+            f"your question on issue #{work['id']} has an answer: this claim"
+        )
         offered = ready["open_handoff"]
         assert offered["handoff_token"] == handoff["handoff_token"]
         assert offered["blocking_question"] == "Which rounding?"
@@ -203,15 +211,29 @@ def test_pickup_carries_the_question_and_the_operators_answer(tmp_path):
         assert reply["authored_by"] == {"id": 1, "is_agent": False}
         assert offered["replies_total"] == 1
 
-        # The pickup answers with the same handoff: the answer is read with the
-        # claim, not fetched after it.
+        # On the answerer's desk the question, still open until Sol comes
+        # back, is marked answered and says what was answered: a check-in
+        # that starts with no memory of the last opened the thread for that.
+        (asked,) = _ok(client.get("/desk", headers=ADMIN))["asks"]["questions"]["items"]
+        assert asked["answered"] is True and "next" not in asked
+        (said,) = asked["replies"]
+        assert said["comment_id"] == answer["id"]
+        assert said["excerpt"] == "Symbol first, like USD."
+        assert said["authored_by"] == {"id": 1, "is_agent": False}
+        assert asked["replies_total"] == 1
+
+        # Sol's own question: the lane names the claim as its next move, and
+        # no resume follows it (D91).
+        assert offered["next"]["tool"] == "claim_next_ready"
+        # The pickup answers with the same handoff, resumed by the claim: the
+        # answer is read with the claim, not fetched after it.
         taken = _ok(client.post("/issues/claim-next", json={}, headers=bearer(sol)))
         assert taken["issue"]["id"] == work["id"]
-        assert taken["open_handoff"]["blocking_question"] == "Which rounding?"
-        assert taken["open_handoff"]["replies"][0]["excerpt"] == (
-            "Symbol first, like USD."
-        )
-        assert taken["open_handoff"]["next"]["tool"] == "resume_claim_handoff"
+        assert taken["open_handoff"] is None and taken["resumed"] is True
+        resumed = taken["resumed_handoff"]
+        assert resumed["handoff_token"] == handoff["handoff_token"]
+        assert resumed["blocking_question"] == "Which rounding?"
+        assert resumed["replies"][0]["excerpt"] == "Symbol first, like USD."
 
 
 def test_an_unanswered_handoff_is_offered_without_reply_fields(tmp_path):

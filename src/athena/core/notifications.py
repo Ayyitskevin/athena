@@ -491,6 +491,36 @@ def mark_read_bounded(
     return cur.rowcount
 
 
+def mark_target_read(
+    conn: sqlite3.Connection,
+    user_id: int,
+    *,
+    target_kind: str,
+    target_id: int,
+    actor: dict | None,
+) -> int:
+    """Mark this user's visible unread notifications about one target read and
+    return how many changed (D93: an act on an issue reads its notices).
+
+    Only the user's own unread rows are walked, through
+    ``idx_notifications_unread`` (``user_id`` and ``read_at IS NULL`` are its
+    two equality terms), and each row's event is asked by its key whether it
+    is on the target and visible to ``actor``: the work is the user's unread
+    rows, never the target's history (tests/test_notices_read_on_act.py holds
+    the plan). A row whose event the actor cannot see stays as it is, as in
+    every acknowledgement here. Does NOT commit: the command whose act this is
+    owns the transaction."""
+    gate, gate_params = access.event_visibility_clause(conn, actor, alias="a")
+    cur = conn.execute(
+        "UPDATE notifications SET read_at = datetime('now') "
+        "WHERE user_id = ? AND read_at IS NULL "
+        "AND EXISTS (SELECT 1 FROM activity a WHERE a.id = notifications.event_id "
+        f"AND a.target_kind = ? AND a.target_id = ?{f' AND {gate}' if gate else ''})",
+        (user_id, target_kind, target_id, *gate_params),
+    )
+    return cur.rowcount
+
+
 # --- priority / mute / digest projections -----------------------------------
 
 # Notification preferences use the same four explicit values as Aegis issue

@@ -97,6 +97,68 @@ def list_comments(conn: sqlite3.Connection, issue_id: int) -> list[dict]:
     return [_comment(row) for row in rows]
 
 
+def newest_by(conn: sqlite3.Connection, issue_id: int, author_id: int) -> dict | None:
+    """The newest comment ``author_id`` wrote on the issue here (not one that
+    arrived in a bundle), or None: one seek down the issue's own comments."""
+    row = conn.execute(
+        f"{_SELECT} WHERE c.issue_id = ? AND c.author_id = ? "
+        "AND c.imported_at IS NULL ORDER BY c.id DESC LIMIT 1",
+        (issue_id, author_id),
+    ).fetchone()
+    return None if row is None else _comment(row)
+
+
+def said_at(
+    conn: sqlite3.Connection,
+    issue_id: int,
+    author_id: int,
+    *,
+    at: str,
+    event_id: int,
+    chars: int,
+) -> dict | None:
+    """The comment ``author_id`` wrote on the issue here with the
+    ``commented`` event ``event_id``, stamped ``at`` (the event carries no
+    words of its own, nor its comment's id): the newest of theirs no later
+    than it, stepping back one for each later comment event of theirs on the
+    issue in that same second. As ``{id, excerpt, body_chars}`` with the
+    first ``chars`` characters, or None. A comment edited since reads as it
+    is now."""
+    row = conn.execute(
+        "SELECT id, substr(body, 1, ?) AS excerpt, length(body) AS body_chars "
+        "FROM comments WHERE issue_id = ? AND author_id = ? "
+        "AND imported_at IS NULL AND created_at <= ? ORDER BY id DESC LIMIT 1 "
+        "OFFSET (SELECT COUNT(*) FROM activity later "
+        "WHERE later.target_kind = 'issue' AND later.target_id = ? "
+        "AND later.actor_id = ? AND later.verb = 'commented' "
+        "AND later.imported_at IS NULL AND later.created_at = ? AND later.id > ?)",
+        (chars, issue_id, author_id, at, issue_id, author_id, at, event_id),
+    ).fetchone()
+    if row is None or not row["excerpt"].strip():
+        return None
+    return {
+        "id": int(row["id"]),
+        "excerpt": row["excerpt"],
+        "body_chars": int(row["body_chars"]),
+    }
+
+
+def count_by_others(
+    conn: sqlite3.Connection, issue_ids: list[int], *, reader_id: int
+) -> dict[int, int]:
+    """How many comments each issue holds that ``reader_id`` did not write;
+    an issue with none is absent."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        "SELECT issue_id, COUNT(*) AS n FROM comments "
+        f"WHERE issue_id IN ({placeholders}) AND author_id != ? GROUP BY issue_id",
+        [*issue_ids, reader_id],
+    ).fetchall()
+    return {int(row["issue_id"]): int(row["n"]) for row in rows}
+
+
 #: The REST comment list's bounds (H6): a page of whole comments a call.
 LIST_DEFAULT_LIMIT = 50
 LIST_MAX_LIMIT = 200

@@ -477,6 +477,9 @@ def test_the_index_migration_changes_no_answer_on_a_database_with_history(
         # old schema those columns so the history can be written through the app.
         conn.execute("ALTER TABLE pages ADD COLUMN imported_at TEXT")
         conn.execute("ALTER TABLE page_versions ADD COLUMN imported_at TEXT")
+        # Today's row inbox reads each comment's notice with its comment, and
+        # that read leaves out comments that arrived in a bundle (0094 too).
+        conn.execute("ALTER TABLE comments ADD COLUMN imported_at TEXT")
         conn.commit()
     _history(db_file)
     without = _answers(db_file)

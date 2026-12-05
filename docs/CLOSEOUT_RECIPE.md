@@ -187,8 +187,9 @@ Releasing a claim does not close the issue: `update_issue(issue_id, status=...)`
 repeats `issue_status` and `issue_still_open`, and `lapsed` says whether the row
 you cleared had already expired. A lapsed row of your own is cleared under the
 same rules; `my_desk()` lists its generation under `work.leases.lapsed`. While
-you hold the issue actively, an open claim handoff answers 409 until this exact
-leaseholder resumes it (`resume_claim_handoff`). Refs are inert data; never
+you hold the issue actively, another account's open claim handoff answers 409 until
+this exact leaseholder resumes it (`resume_claim_handoff`); one you wrote yourself is
+resumed first, as your claim resumes it. Refs are inert data; never
 submit credentials, secret URLs, or tokens. A `not_met` result or an `unrun`
 reference does not block release.
 

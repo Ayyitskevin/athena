@@ -88,11 +88,39 @@ gets no `children_done`; the desk's `work.sub_issues_done` lane still lists it
 for its owner, weighed by the sub-issues they can see. And `approval_consumed` reaches no inbox at all: it is bookkeeping for
 an act that has its own event.
 
+An agent account's act on an issue reads its notices about it (D93,
+docs/plans/MEASURED_SPEC.md M4): its claim, comment, yield or completion on the
+issue marks its own unread notifications whose event is on that issue read, in
+the act's transaction, so REST and MCP agree. Only rows it can still see are
+touched, nothing that arrives after the act, and never another account's. A
+lease renewal is not such an act, and a person's inbox is left alone: the
+operator reads theirs on a page. In the measured runs seats spent 0.63 calls per
+landed issue listing and acknowledging notices about work they already held.
+
 `GET /notifications/grouped` reads the same inbox one row per target: how many
 rows it holds and how many are unread, its verbs, the newest row in full, and
 `unread_ids`, which `POST /notifications/read_all` takes as `ids` to acknowledge
 that group and nothing else. It scans the newest 200 rows; `complete` says
-whether that was the whole inbox. `GET /notifications` is unchanged.
+whether that was the whole inbox. When it was not, `has_more` is true and
+`next_cursor`, sent back as `cursor` (D2), groups the next 200 rows below the
+oldest one scanned: a target may appear again there, counted from those rows.
+`list_notifications` names that cursor as its `next`, where it used to answer
+`truncated` with no way on once an inbox passed 200 rows (measured
+specification M9). `GET /notifications` lists rows as before, each comment's
+notice with its `comment` (below). The desk's grouped
+preview (`GET /desk?group=issue`, the MCP desk's default) is the same groups
+with each newest row compact: `verb`, `by`, `at`, and `detail` with its
+`authored_by` when the event has a detail (M5), since the group already names
+the target. A comment's event has none (its words stay on the issue), so a
+group's newest row, when it is a comment's notice, carries what was said
+(D97): `comment` (`id`, `excerpt`, the first 200 characters, and
+`body_chars`) on the whole row, and `said` in the compact one, with `clipped`
+and the `get_issue_comment` call when the comment is longer. A seat with
+nothing left to do read each such thread to learn that every comment was a
+sign-off. A
+detail over 200 characters is cut at a word, and a completion's is one line
+(its verdict, and that the report is on the issue), each with `clipped: true`
+and the `wait_for_events` call that reads the event whole.
 
 ## Visibility
 

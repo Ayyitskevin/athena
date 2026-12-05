@@ -423,15 +423,16 @@ class AthenaClient:
         return lease if isinstance(lease, dict) and lease.get("generation") else {}
 
     def get_issue_work_context(
-        self, ref: str, *, brief: bool = False, lean: bool = False
+        self, ref: str, *, brief: bool = False, rules: bool = False, lean: bool = False
     ) -> Any:
         """Get the bounded work-context packet for one visible issue. ``brief``
-        keeps only the issue, its ETag, dependencies, warnings and work order;
-        ``lean`` drops the fixed explanations and null keys (the answer
-        glossary lists what)."""
+        keeps only the issue, its ETag, dependencies, warnings and work order,
+        and with ``rules`` its project's description and pages; ``lean`` drops
+        the fixed explanations and null keys (the answer glossary lists
+        what)."""
         params = {
             name: "true"
-            for name, wanted in (("brief", brief), ("lean", lean))
+            for name, wanted in (("brief", brief), ("rules", rules), ("lean", lean))
             if wanted
         }
         if params:
@@ -440,12 +441,15 @@ class AthenaClient:
             )
         return self._result(self._client.get(f"/issues/{ref}/work-context"))
 
-    def get_issue_history(self, issue_id: int, *, limit: int | None = None) -> Any:
-        """Read one issue's bounded operator run narrative."""
+    def get_issue_history(
+        self, issue_id: int, *, limit: int | None = None, cursor: str | None = None
+    ) -> Any:
+        """Read one issue's bounded operator run narrative, from the previous
+        page's ``next_cursor`` when given."""
         return self._result(
             self._client.get(
                 f"/issues/{issue_id}/history",
-                params=self._params(limit=limit),
+                params=self._params(limit=limit, cursor=cursor),
             )
         )
 
@@ -1411,11 +1415,16 @@ class AthenaClient:
             params["unread"] = True
         return self._result(self._client.get("/notifications", params=params))
 
-    def list_notification_groups(self, *, unread: bool = False, limit: int = 50) -> Any:
-        """The inbox one row per target (AD12): ``GET /notifications/grouped``."""
+    def list_notification_groups(
+        self, *, unread: bool = False, limit: int = 50, cursor: str | None = None
+    ) -> Any:
+        """The inbox one row per target (AD12): ``GET /notifications/grouped``,
+        from the previous scan's ``next_cursor`` when given."""
         params: dict[str, Any] = {"limit": limit}
         if unread:
             params["unread"] = True
+        if cursor is not None:
+            params["cursor"] = cursor
         return self._result(self._client.get("/notifications/grouped", params=params))
 
     def mark_notification_read(

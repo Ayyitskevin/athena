@@ -232,6 +232,8 @@ def test_heartbeat_returns_conflict_when_agent_capacity_is_full(tmp_path, monkey
         )
         monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 1)
         headers = _bearer(token)
+        # run-1 holds a live lease, so its row is never what makes room (D94).
+        _claim_under_run(client, agent_id=agent["id"], headers=headers, run="run-1")
         assert (
             client.put(
                 "/agent-runs/heartbeat", json={"run_id": "run-1"}, headers=headers
@@ -244,7 +246,8 @@ def test_heartbeat_returns_conflict_when_agent_capacity_is_full(tmp_path, monkey
         )
         assert full.status_code == 409
         assert full.json()["detail"] == (
-            "agent run check-in capacity reached; refresh an existing run_id"
+            "agent run check-in capacity reached, and too few check-ins of runs "
+            "without a live lease remain to make room; refresh an existing run_id"
         )
         assert (
             client.put(
@@ -252,6 +255,68 @@ def test_heartbeat_returns_conflict_when_agent_capacity_is_full(tmp_path, monkey
             ).status_code
             == 200
         )
+
+
+def test_heartbeat_at_capacity_makes_room_from_runs_without_a_lease(
+    tmp_path, monkeypatch
+):
+    """WHY (D94): a session's check-in is sent by athena-mcp and its refusal is
+    never seen by the agent; the operator's card then reads every healthy claim
+    as checkin_missing. At the ceiling a new run replaces the oldest report of
+    a run that holds no lease, so the new session reports and the table stays
+    bounded."""
+    app = create_app(tmp_path / "heartbeat-evict.db")
+    with TestClient(app) as client:
+        _bootstrap_admin(client)
+        agent = _create_user(client, email="bot@e.com", name="Bot", is_agent=True)
+        token = _mint(
+            client, actor_id=agent["id"], scopes=["issue:write"], name="writer"
+        )
+        monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 2)
+        headers = _bearer(token)
+        for run in ("finished", "holding"):
+            assert (
+                client.put(
+                    "/agent-runs/heartbeat", json={"run_id": run}, headers=headers
+                ).status_code
+                == 200
+            )
+        _claim_under_run(client, agent_id=agent["id"], headers=headers, run="holding")
+
+        fresh = client.put(
+            "/agent-runs/heartbeat", json={"run_id": "fresh"}, headers=headers
+        )
+        assert fresh.status_code == 200, fresh.text
+        listed = client.get(
+            f"/activity/agent-runs?agent_id={agent['id']}", headers=_ADMIN_HEADER
+        )
+        assert listed.status_code == 200, listed.text
+        runs = {row["run_id"] for row in listed.json()["checkins"]}
+        assert runs == {"holding", "fresh"}
+
+
+def _claim_under_run(
+    client: TestClient, *, agent_id: int, headers: dict, run: str
+) -> None:
+    """The agent claims a fresh issue under ``run``: the run then holds a lease."""
+    made = client.post(
+        "/issues", json={"title": f"held by {run}"}, headers=_ADMIN_HEADER
+    )
+    assert made.status_code == 201, made.text
+    issue_id = made.json()["id"]
+    handed = client.post(
+        f"/issues/{issue_id}/delegate",
+        json={"user_id": agent_id},
+        headers=_ADMIN_HEADER,
+    )
+    assert handed.status_code == 201, handed.text
+    etag = client.get(f"/issues/{issue_id}", headers=headers).headers["ETag"]
+    claimed = client.post(
+        f"/issues/{issue_id}/claim",
+        json={},
+        headers={**headers, "X-Athena-Run": run, "If-Match": etag},
+    )
+    assert claimed.status_code == 201, claimed.text
 
 
 def test_repeated_heartbeat_puts_are_not_durable_idempotency_replays(

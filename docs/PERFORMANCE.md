@@ -97,11 +97,17 @@ makes a hot statement stop reading history adds its row here, with the test.
 | The lapsed leases the event feed's observers record | `GET /events` | `tests/test_lease_lapsed.py` |
 | The newest event the caller can see (`desk.latest_visible_event_id`), one visibility arm at a time | `GET /desk`, `POST /desk/cursor` | `tests/test_desk_trail_reads.py` |
 | The oldest events after the desk cursor (`operator_since._events_after`), one arm at a time | `GET /desk/since` | `tests/test_desk_trail_reads.py` |
+| An agent's act reading its notices about the issue (`notifications.mark_target_read`, D93): the actor's unread rows through `idx_notifications_unread`, each row's event asked by its key, never the issue's trail | `POST /issues/{id}/claim`, `/comments`, `/yield`, `/complete`, `POST /issues/claim-next` | `tests/test_notices_read_on_act.py` |
 | The ready rule (`ready_queue._evaluate`), over open candidates, once per desk read | `GET /desk`, `GET /desk/ready`, `POST /issues/claim-next` | `tests/test_ready_open_candidates.py` |
 | The `is:ready` query atom (`ready_queue.ready_clause`), over the same open candidates | `GET /issues?q=is:ready`, saved filters | `tests/test_ready_open_candidates.py` (its work; its plan is the calling query's) |
 | The project brief's latest completion per issue (`project_brief._build`), one seek of each issue's own trail down `idx_activity_target` | `GET /projects/{id}/brief` | `tests/test_history_bounded_reads.py` (its plan, and its work as other projects' history grows) |
 | Full-text search (`search.search`): the newest `RANK_WINDOW` matching entries, each one's visibility and archive state asked of its own row by key | `GET /search`, `GET /issues/search`, `GET /search/workspace` (plain words), `/find` | `tests/test_history_bounded_reads.py` (its plan, its work as a common word's history grows, and the window) |
 | The idle sort (`issue_query`, `sort:idle-desc` with or without `is:open`, `is:closed` and `idle:`): the stored key (0096) read off `idx_issues_idle` or `idx_issues_closed_idle` | `GET /issues?q=…sort:idle-desc`, `/find`, saved filters | `tests/test_issue_idle_key.py` (its plan, its work as issues it does not show are added, and the stored key against the trail) |
+| A held claim's run state (`run_state._facts`), per claim: the run's newest work and newest claim act down the run's own events (`idx_activity_run`), an untagged claim's down its issue's (`idx_activity_target`), each named; its check-in by key, the open handoffs, the pending approvals and the holder's live leases | the dashboard, its navigation badge and attention card, `GET /fleet/active-work`, `/admin/agents/runs` | `tests/test_operator_page_reads.py` (its plans, its work as other runs' history grows) |
+| The stale in-progress lane (`work_progress._stale_in_progress`) and newly stalled (`operator_since._stalled`): the open issues off `idx_issues_closed_idle`, each with its stored last work (0096); newly stalled seeks the idle key's range it lists | the attention card, the dashboard, `GET /desk/since` | `tests/test_operator_page_reads.py` (their plans, their work, and newly stalled against the grouped read it replaced) |
+| To check (`ready_queue.build_to_check`): the open issues off `idx_issues_closed_idle` and the issues of native completions inside the closed window off `idx_activity_verb_window`, each named; each one's newest settlement a seek of its own trail | `GET /desk`, the dashboard | `tests/test_operator_page_reads.py` (its plan, its work as closed issues are added, and its rows against the read over every issue it replaced) |
+| The desk's last run (`desk._last_run`): one seek of the run-tagged rows' own index (0102) | `GET /desk` | `tests/test_operator_page_reads.py` (its plan, its work as the operator's untagged writes grow) |
+| The runs a new check-in may not displace at the ceiling (`agent_run_checkins.evict_unleased`, D94): the agent's leases down `idx_issue_leases_holder`, each issue's trail down `idx_activity_target` | `PUT /agent-runs/heartbeat` (a new run id at the ceiling) | `tests/test_agent_run_checkins.py` |
 
 `search.RANK_WINDOW` is 1,000: a search ranks the 1,000 newest matching
 entries the caller may see, of the kind asked for and not archived. A word in
@@ -165,3 +171,13 @@ Each is a condition, with what it costs; none changes an answer.
 - **A later page of the idle sort.** A cursor resumes after the last row's key
   with an OR of comparisons, which the plan filters rather than seeks, so page
   N walks the N-1 pages before it in index order (no trail, no sort).
+- **The operator's pages read every open issue** (the attention card's stale
+  lane, To check). The open/closed idle index cannot tell to-do from doing, nor
+  an issue the reader answers for from one it does not, so each reads the open
+  issues that are not archived and drops the rest: linear in open work, which
+  is the bound principle 12 names. To check also reads every issue completed
+  in the last 7 days, open or closed.
+- **A run that lives for weeks.** A held claim's run state reads the run's own
+  events for its newest work and claim act: one athena-mcp process that stays
+  up holds one run, and its run state reads all of that run's events. Bounded
+  by the run, not by the workspace's history.

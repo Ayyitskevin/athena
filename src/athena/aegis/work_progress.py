@@ -315,24 +315,26 @@ def _stale_in_progress(
 ) -> dict:
     vis_sql, vis_params = _visibility_clause(conn, actor)
     cutoff = (now - timedelta(days=STALE_WORK_DAYS)).strftime(_TS_FORMAT)
-    # One grouped pass over the native work events, joined to the in-progress
-    # issues — not one MAX per issue. This card is polled, and a per-issue
-    # subquery grew with every in-progress issue (about 78 ms at 2,200 of them
-    # against 50,000 events; see the PR body). Same meaning, pinned equal to the
-    # per-issue reading by test_the_grouped_stale_query_matches_the_per_issue_reading.
+    # The open issues alone, each with its stored last work (0096's
+    # issues.last_work_at: exactly last_work_sql's value, kept by triggers),
+    # down the open/closed idle index. This card is polled every ten seconds;
+    # it grouped every native work event in the workspace by issue first (23 ms
+    # at a year of one fleet's history, M8 of docs/plans/MEASURED_SPEC.md),
+    # and a per-issue subquery before that grew with every in-progress issue.
+    # ``status_closed = 0`` is implied by the doing category and is what the
+    # index seeks on. Same meaning, pinned equal to the per-issue reading by
+    # test_the_grouped_stale_query_matches_the_per_issue_reading.
     inner = (
         "SELECT i.id AS issue_id, i.title, i.project_id, i.project_seq, "
-        "p.key AS project_key, w.last_work_at "
-        "FROM issues i LEFT JOIN projects p ON p.id = i.project_id "
+        "p.key AS project_key, i.last_work_at "
+        "FROM issues i INDEXED BY idx_issues_closed_idle "
+        "LEFT JOIN projects p ON p.id = i.project_id "
         "LEFT JOIN project_statuses ps "
         "ON ps.project_id = i.project_id AND ps.name = i.status "
-        "LEFT JOIN (SELECT a.target_id, MAX(a.created_at) AS last_work_at "
-        "FROM activity a WHERE a.target_kind = 'issue' AND a.imported_at IS NULL "
-        f"AND a.verb IN ({_verb_placeholders()}) GROUP BY a.target_id) w "
-        "ON w.target_id = i.id "
-        f"WHERE i.archived_at IS NULL AND {_STATUS_CATEGORY_SQL} = ?{vis_sql}"
+        "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
+        f"AND {_STATUS_CATEGORY_SQL} = ?{vis_sql}"
     )
-    params: list[object] = [*SUBSTANTIVE_WORK_VERBS, _DOING_CATEGORY, *vis_params]
+    params: list[object] = [_DOING_CATEGORY, *vis_params]
     stale_where = "WHERE last_work_at IS NULL OR last_work_at < ?"
     # The total rides the same pass as a window count, taken before LIMIT, so the
     # grouped read runs once rather than once for the count and once for the rows.

@@ -746,7 +746,12 @@ def test_postcommit_receipt_failure_keeps_claim_and_fails_closed(setup, monkeypa
         assert counts(path) == (1, 1)
 
 
-def test_open_handoff_survives_pickup_and_requires_explicit_resume(setup):
+def test_the_askers_pickup_resumes_its_own_open_handoff(setup):
+    """The asker's own handoff survives the yield and is resumed by the pickup
+    that takes the issue back (D91 of docs/plans/MEASURED_SPEC.md): the answer
+    carries it with the reply, and the completion that once needed a resume
+    first takes none. Another account's handoff is still offered and resumed
+    explicitly (tests/test_own_handoff_resumes.py)."""
     client, path, _app, agent = setup
     target = issue(client, agent)
     first = checked(pickup(client, agent), 200)
@@ -773,18 +778,20 @@ def test_open_handoff_survives_pickup_and_requires_explicit_resume(setup):
     )
     next_claim = checked(pickup(client, agent), 200)
     assert next_claim["lease"]["generation"] != first["lease"]["generation"]
-    assert (
-        next_claim["lease"]["open_claim_handoff"]["handoff_token"]
-        == handoff["handoff_token"]
-    )
-    assert next_claim["open_handoff"]["handoff_token"] == handoff["handoff_token"]
-    refused = client.post(
+    assert next_claim["lease"]["open_claim_handoff"] is None
+    assert next_claim["open_handoff"] is None and next_claim["resumed"] is True
+    resumed = next_claim["resumed_handoff"]
+    assert resumed["handoff_token"] == handoff["handoff_token"]
+    assert resumed["resumed"]["lease_generation"] == next_claim["lease"]["generation"]
+    assert resumed["replies"][0]["excerpt"] == "Main"
+    assert counts(path) == (1, 2)
+    completed = client.post(
         f"/issues/{target['id']}/complete",
         json={"generation": next_claim["lease"]["generation"]},
         headers=bearer(agent),
     )
-    assert refused.status_code == 409
-    assert counts(path) == (1, 2)
+    assert completed.status_code == 200, completed.text
+    assert counts(path) == (0, 2)
 
 
 @pytest.mark.parametrize(

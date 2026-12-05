@@ -613,14 +613,17 @@ def _decorators(sink: ToolSink) -> tuple[Callable[..., Any], Callable[..., Any]]
 
 def _register_all(tool: Any, mutation_tool: Any, client: Any) -> None:
     """Run every tools_*.py registrar, in the order the tools are listed."""
-    from athena.mcp.tools_read import register_read_tools
+    from athena.mcp.tools_read import SessionMemory, register_read_tools
     from athena.mcp.tools_admin import register_admin_tools
     from athena.mcp.tools_work import register_work_tools
     from athena.mcp.tools_pages import register_page_tools
 
-    register_read_tools(tool, mutation_tool, client)
+    # One server is one agent session: what it was sent is remembered once,
+    # for the read and the claims alike (D95).
+    memory = SessionMemory()
+    register_read_tools(tool, mutation_tool, client, memory)
     register_admin_tools(tool, mutation_tool, client)
-    register_work_tools(tool, mutation_tool, client)
+    register_work_tools(tool, mutation_tool, client, memory)
     register_page_tools(tool, mutation_tool, client)
 
 
@@ -797,6 +800,10 @@ def _budget_cuts(
         ]
     if name == "get_issue_work_context" and isinstance(result.get("issue"), dict):
         return _work_context_cuts(result)
+    if name in _CLAIMS_WITH_WORK and isinstance(
+        (result.get("work") or {}).get("issue"), dict
+    ):
+        return _claim_work_cuts(result["work"])
     if name == "list_my_delegated_work":
         offset = int(arguments.get("offset") or 0)
         return [
@@ -830,6 +837,24 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
     (each down to an excerpt), and its description last: that is the task."""
     issue_id = packet["issue"]["id"]
     shown = (packet.get("comments") or {}).get("items") or []
+    events = (packet.get("recent_activity") or {}).get("items") or []
+
+    def activity_reader(kept: int) -> dict[str, Any]:
+        # The activity is newest first and the cut keeps the newest: the events
+        # cut are the oldest shown, which wait_for_events (ascending) returns
+        # from just below the oldest of them, exactly as many as were cut (M9).
+        # With no `after` it read from the issue's first event.
+        cut = events[kept:]
+        return {
+            "tool": "wait_for_events",
+            "arguments": {
+                "kind": "issue",
+                "target": issue_id,
+                "after": int(cut[-1]["id"]) - 1,
+                "limit": len(cut),
+                "wait": 0,
+            },
+        }
 
     def comment_reader(kept: int) -> dict[str, Any]:
         # Each cut comment is marked `truncated` and read whole by its id; the
@@ -855,10 +880,7 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
     return [
         results.Cut(
             ("recent_activity", "items"),
-            lambda kept: {
-                "tool": "wait_for_events",
-                "arguments": {"kind": "issue", "target": issue_id, "wait": 0},
-            },
+            activity_reader,
             activity_clipped,
             floor=3,
         ),
@@ -873,6 +895,61 @@ def _work_context_cuts(packet: dict[str, Any]) -> list[results.Cut]:
             ("issue", "description", "text"),
             lambda kept: _issue_reader(issue_id, kept),
             description_cut,
+        ),
+    ]
+
+
+# The claims that answer with the claimed issue's brief work context (M2).
+_CLAIMS_WITH_WORK = frozenset({"claim_issue", "claim_next_ready"})
+# Its dependency groups, least valuable first: the open blockers go last.
+_WORK_DEPENDENCY_CUTS = ("relates", "blocks", "blocked_by", "open_blockers")
+
+
+def _claim_work_cuts(work: dict[str, Any]) -> list[results.Cut]:
+    """A claim's ``work`` gives up its project's page bodies first (D95), each
+    down to ``results.TEXT_FLOOR`` and read whole again by the brief work
+    context, whose budget is twice a claim's; then its dependency rows, each
+    group read whole again the same way; and its description last, down to
+    ``results.TEXT_FLOOR``, read on by get_issue. The lease and any handoff
+    beside it are the claim itself: no declared cut gives them up for the
+    work, and what is still over budget is cut by shape."""
+    issue_id = work["issue"]["id"]
+    again = {
+        "tool": "get_issue_work_context",
+        "arguments": {"issue_id": issue_id, "brief": True},
+    }
+
+    def pages_cut(fitted: dict[str, Any], kept: int) -> None:
+        for page in fitted["work"]["project"]["pages"]["items"]:
+            body = page.get("body")
+            if isinstance(body, dict):
+                body["truncated"] = len(body["text"]) < body["total_chars"]
+
+    def group_cut(group: str) -> results.Cut:
+        def clipped(fitted: dict[str, Any], kept: int) -> None:
+            fitted["work"]["dependencies"][group]["clipped"] = True
+
+        return results.Cut(
+            ("work", "dependencies", group, "items"), lambda kept: again, clipped
+        )
+
+    def description_cut(fitted: dict[str, Any], kept: int) -> None:
+        fitted["work"]["issue"]["description"]["truncated"] = True
+
+    return [
+        results.Cut(
+            ("work", "project", "pages", "items"),
+            lambda kept: again,
+            pages_cut,
+            each=("body", "text"),
+            floor=results.TEXT_FLOOR,
+        ),
+        *(group_cut(group) for group in _WORK_DEPENDENCY_CUTS),
+        results.Cut(
+            ("work", "issue", "description", "text"),
+            lambda kept: _issue_reader(issue_id, kept),
+            description_cut,
+            floor=results.TEXT_FLOOR,
         ),
     ]
 
@@ -922,7 +999,22 @@ def _budget_rest(
 ) -> results.Reader | None:
     """The call that reads on from a structural cut (results.shrink), or None
     for a tool no call reads on. A sectioned tool reads every place of its
-    answer by `section`; the desk reads three lanes by their own paging tool."""
+    answer by `section`; the desk reads three lanes by their own paging tool.
+    A claim's work, cut by shape, is read again by the brief work context."""
+    if name in _CLAIMS_WITH_WORK and isinstance(
+        (result.get("work") or {}).get("issue"), dict
+    ):
+        issue_id = result["work"]["issue"]["id"]
+
+        def work_again(path: results.Path, kept: int) -> dict[str, Any] | None:
+            if path[:1] != ("work",):
+                return None
+            return {
+                "tool": "get_issue_work_context",
+                "arguments": {"issue_id": issue_id, "brief": True},
+            }
+
+        return work_again
     if name not in _SECTIONED:
         return None
     fixed = {key: arguments[key] for key in _SECTIONED[name]}
@@ -1577,13 +1669,13 @@ def _one_object(function, *, read_only: bool, budget: int | None = None):
                     "not its declared result shape"
                 )
             if shape is ObjectShape and budget is not None:
-                return results.fit_object(
+                result = results.fit_object(
                     result,
                     _budget_cuts(name, result, kwargs),
                     rest=_budget_rest(name, result, kwargs),
                     keep=_budget_keep(name),
                 )
-            return result
+            return results.sent(result)
 
     shaped.__signature__ = signature.replace(  # type: ignore[attr-defined]
         return_annotation=shape

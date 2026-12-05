@@ -289,17 +289,25 @@ def replayed_fields(answer: Any) -> dict[str, Any]:
 
 
 def lease_facts(lease: Mapping[str, Any]) -> dict[str, Any]:
-    """A lease answer without its countdown or the claim answer's issue ETag.
+    """A lease answer without its countdown or what a claim answer carries
+    beside the lease.
 
     `expires_in_seconds` falls every second (A13), so two reads of one
     unchanged lease differ in it whenever they straddle a second; `issue_etag`
-    is beside the lease on a claim answer only (A12). What a test means by
-    "the same lease" is everything else: compare two lease answers through
-    this, never with `==` directly."""
+    (A12), `resumed`, `resumed_handoff` and `waiting` (D91) are beside the
+    lease on a claim answer only. What a test means by "the same lease" is everything
+    else: compare two lease answers through this, never with `==` directly."""
     return {
         key: value
         for key, value in lease.items()
-        if key not in ("expires_in_seconds", "issue_etag")
+        if key
+        not in (
+            "expires_in_seconds",
+            "issue_etag",
+            "resumed",
+            "resumed_handoff",
+            "waiting",
+        )
     }
 
 
@@ -588,6 +596,7 @@ def _desk_maxima() -> dict[str, int]:
     return {
         "title_chars": issue_drafts.MAX_TITLE_CHARS,
         "ready": ready_queue.READY_LIMIT,
+        "opening_chars": ready_queue.OPENING_CHARS,
         "review_requests": review_request_projection.DESK_LIMIT,
         "run_controls": desk.CONTROLS_LIMIT,
         "run_control_payload_chars": run_control_commands.MAX_PAYLOAD_CHARS,
@@ -652,11 +661,11 @@ def fill_desk_lanes(
         head = f"{tag} "
         return head + "t" * (maxima["title_chars"] - len(head))
 
-    def issue(tag: str, *delegates: int) -> int:
-        made = ok(
-            admin.post("/issues", json={"title": title(tag), "project_id": project_id}),
-            201,
-        )["id"]
+    def issue(tag: str, *delegates: int, body: str | None = None) -> int:
+        fields: dict[str, Any] = {"title": title(tag), "project_id": project_id}
+        if body is not None:
+            fields["body"] = body
+        made = ok(admin.post("/issues", json=fields), 201)["id"]
         for user_id in delegates:
             ok(admin.post(f"/issues/{made}/delegate", json={"user_id": user_id}), 201)
         return made
@@ -685,8 +694,12 @@ def fill_desk_lanes(
         ok(client.post(f"/issues/{issue_id}/yield", json=body), 201)
 
     made: dict[str, list[int]] = {}
+    # Each ready issue's body runs past its opening with no line or space to
+    # cut at, so every opening is at its longest and names the rest (M1).
+    opening_body = "o" * (maxima["opening_chars"] * 2)
     made["ready"] = [
-        issue(f"ready {n}", seat_id) for n in range(maxima["ready"] + extra)
+        issue(f"ready {n}", seat_id, body=opening_body)
+        for n in range(maxima["ready"] + extra)
     ]
 
     # Review requests: one candidate, by the operator, asked of the seat on

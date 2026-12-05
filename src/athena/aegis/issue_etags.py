@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from athena.aegis import issues
 from athena.core import etag, labels
 
 _ISSUE_FIELDS = (
@@ -69,3 +70,22 @@ def resource_and_etag(
 def current_etag(conn: sqlite3.Connection, issue: dict) -> str:
     """Return the strong validator for the issue's current public state."""
     return resource_and_etag(conn, issue)[1]
+
+
+def current_etags(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, str]:
+    """Each issue's :func:`current_etag`, by id, in two statements (the issues,
+    then their labels) rather than two per issue: for a lane that names several
+    issues, such as the ready lane (M1). An id with no issue has no entry. The
+    caller decides which issues it may show; this checks no visibility."""
+    if not issue_ids:
+        return {}
+    placeholders = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        f"{issues.select_sql()} WHERE i.id IN ({placeholders})", list(issue_ids)
+    ).fetchall()
+    found = [issues.to_issue(row) for row in rows]
+    label_rows = labels.labels_for_issues(conn, [issue["id"] for issue in found])
+    return {
+        issue["id"]: representation_and_etag(issue, label_rows.get(issue["id"], []))[1]
+        for issue in found
+    }

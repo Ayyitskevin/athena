@@ -306,6 +306,14 @@ def test_a_full_worker_registry_carries_its_limit(pair, monkeypatch):
 def test_a_full_run_check_in_table_carries_its_limit(pair, monkeypatch):
     monkeypatch.setattr(config, "AGENT_RUN_MAX_CHECKINS_PER_AGENT", 1)
     headers = bearer(pair.ada)
+    # The one row is a run holding a live lease, which a new run never evicts
+    # (D94): only then is a full table a refusal.
+    claimed = pair.client.post(
+        f"/issues/{pair.issue_id}/claim",
+        json={},
+        headers={**headers, "X-Athena-Run": "run-1", "If-Match": pair.etag(headers)},
+    )
+    assert claimed.status_code == 201, claimed.text
     first = pair.client.put(
         "/agent-runs/heartbeat", json={"run_id": "run-1"}, headers=headers
     )

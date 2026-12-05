@@ -339,10 +339,12 @@ def _plan(world: dict[str, Any], admin: TestClient) -> list[Step]:
         ),
         (
             "resume_claim_handoff",
+            # The seat's own handoff is resumed by its claim (D91): the one
+            # it resumes here is another account's, handed over to it.
             lambda s: {
                 "issue_id": big,
-                "handoff_token": s["yield_claim"]["handoff_token"],
-                "generation": s["reclaim"](),
+                "generation": s["handed_over"](),
+                "handoff_token": s["handoff_token"],
             },
         ),
         ("complete_claim", lambda s: {"issue_id": big, "generation": s["generation"]}),
@@ -426,6 +428,32 @@ def _play_every_tool(tmp_path, monkeypatch, *, maxima: bool, clock=None):
             state["generation"] = held.json()["generation"]
             return state["generation"]
 
+        def handed_over():
+            """The seat holding the large issue under an open handoff the
+            admin wrote: the seat's own, yielded above, is resumed by its
+            next claim (D91), so it is taken, put down, and handed over."""
+            reclaim()
+            done = seat_http.post(
+                f"/issues/{big}/complete", json={"generation": state["generation"]}
+            )
+            assert done.status_code == 200, done.text
+            taken = admin.post(f"/issues/{big}/claim", headers={"If-Match": etag()})
+            assert taken.status_code == 201, taken.text
+            handed = admin.post(
+                f"/issues/{big}/yield",
+                json={
+                    "generation": taken.json()["generation"],
+                    "reason": "blocked",
+                    "attempted_work": "read the large issue",
+                    "evidence": ["the body is long"],
+                    "blocking_question": "which half first?",
+                    "resume_instructions": "start at the top",
+                },
+            )
+            assert handed.status_code == 201, handed.text
+            state["handoff_token"] = handed.json()["handoff_token"]
+            return reclaim()
+
         def notification():
             rows = seat_http.get("/notifications", params={"unread": True}).json()
             assert rows, "the seeded mention did not reach the seat's inbox"
@@ -449,6 +477,7 @@ def _play_every_tool(tmp_path, monkeypatch, *, maxima: bool, clock=None):
             large_notebook=large_notebook,
             etag=etag,
             reclaim=reclaim,
+            handed_over=handed_over,
             notification=notification,
             latest_event=latest_event,
         )
@@ -606,6 +635,9 @@ def test_nothing_the_budget_cut_is_cut_silently(budget_run):
         "get_issue_work_context",
         "list_issue_comments",
         "get_issue_prior_text",
+        # The claim answers with the large issue's brief work context (M2),
+        # whose description gives way to the lease, and get_issue reads on.
+        "claim_issue",
     ):
         assert name in cut, sorted(cut)
     # With every desk lane at its maximum, the desk and a project floor are cut

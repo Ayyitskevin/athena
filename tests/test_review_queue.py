@@ -471,10 +471,12 @@ def test_completion_insertion_failure_rolls_back_release_audit_and_rows(
 def test_open_handoff_requires_explicit_resume_before_submission(board):
     conn, _, project = board
     build = issue(conn, project)
-    held = claim(conn, build)
+    # Another account's handoff (the admin's): one the builder wrote itself
+    # would be resumed by its own claim (D91).
+    held = claim(conn, build, actor_id=1)
     handoff = lease_commands.yield_claim(
         conn,
-        actor=actor(conn),
+        actor=actor(conn, 1),
         issue_id=build["id"],
         generation=held["generation"],
         reason="needs_input",

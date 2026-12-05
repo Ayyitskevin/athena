@@ -33,6 +33,15 @@ An event recorded under a W3C trace carries its ``trace_id`` (0099, operator
 specification O5), and ``trace_id`` filters the feed to one trace's events:
 the way back from a trace to what the agent did in Athena. A trace is a hint,
 never authorization; the filter narrows what the caller may already read.
+
+A read with no ``after`` starts at the first event the caller may see, which on
+an old workspace is a year or more behind (measured specification M9: a
+one-year ledger was 1,439 reads from now). That answer carries ``behind``: how
+many events it starts behind (counted to ``BEHIND_CAP``), when its first event
+happened, and ``from_now``, the ``after`` that reads only what happens next:
+the newest event the caller may see, the desk's ``latest_visible_event_id``.
+``next_after`` still continues from the batch. Nothing else changes: the
+default stays the first event.
 """
 
 from __future__ import annotations
@@ -52,6 +61,11 @@ from athena.core.packet_time import Timestamp
 from athena.core.refusals import Refusal
 
 router = APIRouter(prefix="/events", tags=["core"])
+
+#: How far ``behind`` counts: past it, it says ``capped``. An exact five-figure
+#: backlog is noise; "at least 500, from a year ago" is what a reader acts on,
+#: the same bound the desk counts ``events_since_cursor`` to.
+BEHIND_CAP = 500
 
 
 class EventOut(BaseModel):
@@ -105,6 +119,22 @@ class WaitOut(BaseModel):
     outcome: event_wait.WaitOutcome
 
 
+class FromNow(BaseModel):
+    # The `after` that reads only events that happen from now on: the newest
+    # event the caller may see.
+    after: int
+
+
+class EventsBehind(BaseModel):
+    # How far a read with no `after` starts behind now: the visible events from
+    # its first to the newest (counted to BEHIND_CAP; `capped` past it), and
+    # when the first happened.
+    events: int
+    capped: bool
+    oldest_at: Timestamp
+    from_now: FromNow
+
+
 class EventFeed(BaseModel):
     # The batch, oldest-first, plus the cursor to resume from. next_after is the id
     # to pass as ?after= next time: the last event in this batch, or — when the
@@ -118,6 +148,9 @@ class EventFeed(BaseModel):
     # read answers exactly as before: the key is absent, not null (the route
     # excludes unset fields, the same way the bulk issue routes do).
     wait: WaitOut | None = None
+    # Present only on a read with no `after` that returned events: how far
+    # behind now it starts, and the `after` that starts from now instead.
+    behind: EventsBehind | None = None
 
 
 @router.get("", response_model=EventFeed, response_model_exclude_unset=True)
@@ -191,8 +224,12 @@ async def events(
 
     # Over-fetch by one to learn whether a further batch is waiting without a second
     # count query (the same trick the web activity feed uses), then trim it off.
+    # A read from the first event reads on to BEHIND_CAP in the same query, to
+    # say how far behind it starts.
     # The read runs on a worker thread, as it did when this handler was synchronous;
     # the coroutine only exists so a parked request can sleep without holding one.
+    fetched = limit + 1 if after is not None else max(limit, BEHIND_CAP) + 1
+
     async def read_batch() -> list[dict]:
         return await asyncio.to_thread(
             activity.list_events,
@@ -208,7 +245,7 @@ async def events(
             project_id=project_id,
             mine_of=int(actor["id"]) if mine else None,
             trace_id=trace_id,
-            limit=limit + 1,
+            limit=fetched,
             actor=actor,
         )
 
@@ -264,7 +301,23 @@ async def events(
     feed: dict = {"events": batch, "next_after": next_after, "has_more": has_more}
     if waited is not None:
         feed["wait"] = waited
+    if after is None and batch:
+        feed["behind"] = await asyncio.to_thread(_behind, conn, rows, actor)
     return feed
+
+
+def _behind(conn: sqlite3.Connection, rows: list[dict], actor: dict) -> dict:
+    """How far a read from the first event starts behind now (M9): the events
+    it read on to (at most BEHIND_CAP), its first event's time, and the newest
+    event the caller may see, as the `after` that starts from now."""
+    newest = activity.list_activity(conn, limit=1, actor=actor)
+    latest = int(newest[0]["id"]) if newest else int(rows[-1]["id"])
+    return {
+        "events": min(len(rows), BEHIND_CAP),
+        "capped": len(rows) > BEHIND_CAP,
+        "oldest_at": rows[0]["created_at"],
+        "from_now": {"after": max(latest, int(rows[-1]["id"]))},
+    }
 
 
 def _asked(request: Request) -> bool:

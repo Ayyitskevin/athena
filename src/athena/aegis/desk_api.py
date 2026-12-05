@@ -89,7 +89,8 @@ def read_desk(
     group: Literal["issue", "none"] = Query(
         "none",
         description="issue: signals.notifications one row per target, as "
-        "GET /notifications/grouped answers (AD12); the MCP desk's default",
+        "GET /notifications/grouped answers (AD12), each group's newest event "
+        "as verb, by, at and detail (M5); the MCP desk's default",
     ),
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
@@ -105,9 +106,11 @@ def read_desk(
         desk_commands.read_desk(conn, actor=actor, now=now), now=now
     )
     if group == "issue":
+        # The desk's preview carries each group's newest event compactly
+        # (M5); GET /notifications/grouped keeps the whole row.
         signals = desk["signals"]
         signals["notifications"] = notification_groups.group_rows(
-            signals["notifications"]
+            signals["notifications"], compact=True
         )
     return answer_glossary.lean(desk) if lean else desk
 

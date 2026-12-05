@@ -286,6 +286,35 @@ async def reply_to_my_question(agent: DayAgent, handoff: dict, issue_id: int) ->
     return comments["items"][-1]["excerpt"]
 
 
+async def work_of(agent: DayAgent, picked: dict) -> dict:
+    """The brief work context of the issue a claim took: from the claim when it
+    carries it (M2 of docs/plans/MEASURED_SPEC.md), else read."""
+    work = picked.get("work")
+    if isinstance(work, dict) and "issue" in work:
+        return work
+    return await agent.call(
+        "get_issue_work_context", issue_id=picked["issue"]["id"], brief=True
+    )
+
+
+async def resumed_with_the_claim(agent: DayAgent, picked: dict, issue_id: int) -> dict:
+    """The handoff the seat picked its own question back up with: resumed by
+    the claim when it says so (M3, D91 of docs/plans/MEASURED_SPEC.md), else
+    open on the lease and resumed by hand."""
+    if picked.get("resumed"):
+        return picked["resumed_handoff"]
+    handoff = picked["lease"]["open_claim_handoff"]
+    await agent.call(
+        "resume_claim_handoff",
+        issue_id=issue_id,
+        handoff_token=handoff["handoff_token"],
+        generation=picked["lease"]["generation"],
+        resume_note="Going with 15 minutes.",
+        idempotency_key="day-resume-1",
+    )
+    return handoff
+
+
 async def contract_of(agent: DayAgent, packet: dict) -> dict:
     """The acceptance criteria the slice is held to: its own work order, else
     the one it inherits (AD7), else the parent's body read by hand."""
@@ -398,15 +427,14 @@ async def seat_picks_up_and_asks(day: Day, seat: DayAgent) -> None:
     assert picked["claimed"] and picked["issue"]["id"] == day.facts["slice"]["id"], (
         picked
     )
-    packet = await seat.call("get_issue_work_context", issue_id=picked["issue"]["id"])
-    brief = await seat.call(
-        "get_issue_work_context", issue_id=picked["issue"]["id"], brief=True
-    )
+    day.facts["first_pick"] = picked
+    # The slice's brief packet carries what the seat goes on: its inherited
+    # contract (AD7) and the generation it holds (AD8).
+    brief = await work_of(seat, picked)
     day.sizes["work_context_brief_bytes"] = size(brief)
     day.facts["brief_packet"] = brief
-    day.facts["slice_packet"] = packet
-    day.facts["contract"] = await contract_of(seat, packet)
-    generation = await held_generation(seat, packet, picked["issue"]["id"])
+    day.facts["contract"] = await contract_of(seat, brief)
+    generation = await held_generation(seat, brief, picked["issue"]["id"])
     await seat.call(
         "yield_claim",
         issue_id=picked["issue"]["id"],
@@ -438,18 +466,10 @@ async def seat_resumes_and_closes(day: Day, seat: DayAgent) -> None:
     picked = await seat.call("claim_next_ready", idempotency_key="day-next-2")
     slice_id = day.facts["slice"]["id"]
     assert picked["claimed"] and picked["issue"]["id"] == slice_id, picked
-    handoff = picked["lease"]["open_claim_handoff"]
+    handoff = await resumed_with_the_claim(seat, picked, slice_id)
     day.facts["reclaimed_handoff"] = handoff
     reply = await reply_to_my_question(seat, handoff, slice_id)
     assert reply.startswith("15 minutes"), reply
-    await seat.call(
-        "resume_claim_handoff",
-        issue_id=slice_id,
-        handoff_token=handoff["handoff_token"],
-        generation=picked["lease"]["generation"],
-        resume_note="Going with 15 minutes.",
-        idempotency_key="day-resume-1",
-    )
     await seat.call(
         "complete_claim",
         issue_id=slice_id,
@@ -621,7 +641,8 @@ def test_ad2_explain_answers_the_full_answer_and_the_default_is_its_lean_shape(d
         "brief": (
             "get_issue_work_context",
             {"issue_id": issue_id, "brief": True},
-            f"/issues/{issue_id}/work-context?brief=true",
+            # The brief packet athena-mcp reads carries its project (D95).
+            f"/issues/{issue_id}/work-context?brief=true&rules=true",
         ),
     }
 
@@ -653,14 +674,15 @@ def test_ad2_explain_answers_the_full_answer_and_the_default_is_its_lean_shape(d
         assert default["schema"] == shape.lean_schema, name
         if name == "desk":
             # The MCP desk also folds its notification preview one row per
-            # target (AD12), as GET /desk?group=issue does.
+            # target (AD12), each group's newest event compact (M5), as GET
+            # /desk?group=issue does.
             signals = explained["signals"]
             explained = {
                 **explained,
                 "signals": {
                     **signals,
                     "notifications": notification_groups.group_rows(
-                        signals["notifications"]
+                        signals["notifications"], compact=True
                     ),
                 },
             }
@@ -702,10 +724,13 @@ def test_ad5_a_delegates_question_is_on_the_delegators_desk(day):
 
 
 def test_ad6_the_reply_comes_back_with_the_handoff(day):
-    """AD6: the open handoff Sol reclaims carries Nova's reply, by its author,
-    and nothing Sol wrote itself."""
+    """AD6: the handoff Sol reclaims carries Nova's reply, by its author, and
+    nothing Sol wrote itself. Sol's own, it comes back resumed by the claim
+    (M3)."""
     play(day, the_day)
     handoff = day.facts["reclaimed_handoff"]
+    assert handoff["state"] == "resumed"
+    assert handoff["resumed"]["actor_id"] == day.user_id("seat")
     (reply,) = handoff["replies"]
     assert handoff["replies_total"] == 1
     assert reply["excerpt"].startswith("15 minutes"), reply
@@ -715,9 +740,17 @@ def test_ad6_the_reply_comes_back_with_the_handoff(day):
 
 def test_ad7_a_slice_shows_its_parents_contract(day):
     """AD7: the slice's packet, full and brief, shows the outcome's goal and
-    success criteria with their text and who wrote them."""
+    success criteria with their text and who wrote them. The brief one is the
+    work the seat's claim answered with (M2); the full one is read here, as
+    the seat no longer needs to."""
     play(day, the_day)
-    for packet in (day.facts["slice_packet"], day.facts["brief_packet"]):
+    seat_rest = client_as(day.app, token=day.seeded["agent_token"])
+    full = day.ok(
+        seat_rest.get(
+            f"/issues/{day.facts['slice']['id']}/work-context", params={"lean": "true"}
+        )
+    )
+    for packet in (full, day.facts["brief_packet"]):
         inherited = packet["work_order"]["inherited"]
         assert inherited["from"]["key"] == day.facts["outcome"]["key"]
         assert inherited["present"] == ["goal", "success_criteria"]
@@ -745,10 +778,11 @@ def test_ad8_the_packet_knows_its_reader_holds_the_lease(day):
     assert packet["how_to_claim"]["claimant_prerequisite"]["next_operation"].startswith(
         "you hold it"
     )
-    # The brief packet carries it too.
+    # The brief packet carries it too: the work a claim answers with (M2)
+    # names the generation that claim took.
     assert (
         day.facts["brief_packet"]["your_lease"]["generation"]
-        == (day.facts["slice_packet"]["your_lease"]["generation"])
+        == (day.facts["first_pick"]["lease"]["generation"])
     )
 
 
