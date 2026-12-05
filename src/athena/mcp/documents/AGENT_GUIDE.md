@@ -226,7 +226,10 @@ your account holds any active lease. The bound 1–5 controls candidate attempts
 No caller `If-Match` is accepted on that route: the server selects the revision.
 Over MCP the answer carries `work`: the issue's brief work context, the packet
 `get_issue_work_context(issue_id=..., brief=true)` answers, with its body, ETag,
-dependencies, warnings, work order and the generation you now hold. So no
+dependencies, warnings, work order and the generation you now hold. Its
+`project` is the project's own rules (its description and the pages that
+links): whole on your session's first claim there, read them before you start;
+afterwards one stub, `unchanged: true`, whose `next` sends them again. So no
 `get_issue` follows a claim. Read the full context when you need its comments,
 activity or an open handoff, and resume an open handoff. The REST answer does
 not carry `work`.
@@ -251,7 +254,8 @@ issue is blocked; when it claims nothing and the desk asks you for a review, its
 [DESK.md](DESK.md#the-ready-lane).
 
 Each issue in the desk's ready lane carries its `opening`, the start of its body
-(about 300 characters, cut at a line; `clipped` and `next` read the rest), and the
+(whole when the queue's openings fit 3,000 characters together, else cut at a
+line, never below about 300; `clipped` and `next` read the rest), and the
 session-start hook shows the same. Read them before you claim: what a queued issue
 needs from the operator, ask now (claim it, then `yield_claim` with the question),
 since the answer comes at the operator's next check-in, and work on the rest
@@ -539,9 +543,11 @@ including yours, until another account answers: a comment, a status or assignmen
 change, or a claim. A `blocked` or `capacity` yield is ready again at once.
 
 When another account has answered, your desk says so first (`next`: "your
-question on issue #N has an answer"), and `work.waiting_on_operator` marks the
+question on issue #N has an answer", naming the `claim_issue` call that takes
+the issue again, with its tag), and `work.waiting_on_operator` marks the
 question `answered`. The ready lane's `open_handoff`, and the answer of
-`claim_next_ready`, carry the `blocking_question` and the `replies` posted since.
+that claim or of `claim_next_ready`, carry the `blocking_question` and the
+`replies` posted since: no read is needed before the claim.
 
 Your own handoff comes back with your claim once it is answered. When you claim an
 issue whose open handoff you wrote, and another account has acted on the issue since

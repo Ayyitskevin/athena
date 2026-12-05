@@ -88,9 +88,11 @@ texts, so lean it only drops its null keys.
   acquires (`claim_issue` without a generation, a successful
   `claim_next_ready`) answers with the lean brief packet as `work`, the same
   object, so no read of the issue follows a claim (M2 of
-  [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). Over the tool's budget it
-  gives up its dependency rows first and its description last, each cut naming
-  the call that reads it on.
+  [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). It carries the project's
+  rules the first time a session is sent them ([read once a
+  session](#read-once-a-session), D95). Over the tool's budget it gives up its
+  project's page bodies first, then its dependency rows, and its description
+  last, each cut naming the call that reads it on.
 - REST: `GET /issues/{ref}/work-context` answers the full packet unless you
   send `?lean=true` (with or without `brief=true`). Both carry the same `ETag`:
   the tag is the snapshot's, not the shape's.
@@ -517,6 +519,31 @@ new process, such as a restarted session, is sent every page whole, and REST
 always answers the whole packet. A page is remembered only as the answer carried
 it, after the tool's budget, and only whole, so a page the packet or the budget
 cut is never a stub. `explain=true` answers what REST answers, whole.
+
+**A claim's work carries the rules once** (D95). The brief packet has no
+`project`, and once a claim answered with it (M2) seats stopped reading the
+full packet: the project's conventions page reached them nowhere, and their
+commits stopped following it. So over MCP the brief packet (a claim's `work`,
+and `get_issue_work_context(brief=true)`) is read with `rules=true` and
+carries `project`, second as in the full packet, under the same memory, which
+the read and the claims share. The first claim of a session carries the
+description and pages whole. Once the description and every page have been
+sent whole and are unchanged, the block is one stub:
+
+```json
+{"id": 1, "key": "TALLY", "name": "Tally",
+ "authored_by": {"id": 1, "is_agent": false}, "unchanged": true,
+ "next": {"tool": "get_issue_work_context",
+          "arguments": {"issue_id": 7, "brief": true, "repeat": true},
+          "hint": "this project's description and pages were sent whole earlier in this session and have not changed since; this call sends them again"}}
+```
+
+A changed page is sent whole with the description it hangs from, and a
+changed description with its unchanged pages as page stubs. A claim's budget
+is half the read's: rules too long for it give up their page bodies first,
+each down to 1,000 characters, and the cut names
+`get_issue_work_context(issue_id, brief=true)`, which sends them whole. Over
+REST, `?brief=true` is what it was; `?brief=true&rules=true` adds `project`.
 
 ## Definition of done
 

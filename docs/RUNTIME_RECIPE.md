@@ -182,9 +182,13 @@ its issue and marked as its author's words, a cut one with the `get_issue` call
 that reads the rest, and one sentence: what the queued issues need from the
 operator, ask now (claim the issue, then `yield_claim` with the question),
 since answers come at the operator's next check-in; then work on the rest
-([DESK.md](DESK.md#the-ready-lane)). The text stays under 4,000 characters:
+([DESK.md](DESK.md#the-ready-lane)). The text stays under 6,000 characters:
 when the queue does not fit, its last openings give way first, each named and
-left to `my_desk`. When the agent is about to end its turn while it
+left to `my_desk`. A session whose desk asks nothing (no claim held, nothing
+queued, no move but the wait) is told so instead: that nothing is asked of
+it, what the newest unread notice on each issue is (with what was said when
+it is a comment, as data), the one `mark_notification_read` call that marks
+them read, and that it can end. When the agent is about to end its turn while it
 holds a claim, or the operator's run control is open, the stop hook tells it,
 once, the call that settles each (`complete_claim` or `yield_claim`;
 `acknowledge_run_control`, then `complete_run_control` or

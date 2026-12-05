@@ -51,6 +51,7 @@ def grouped_inbox(
         before_id=before,
     )
     rows = notification_state.annotate_inbox(conn, actor["id"], rows)
+    rows = notification_state.with_comments(conn, rows)
     return {
         "items": group_rows(rows)[:limit],
         "complete": len(rows) < SCAN_ROWS,
@@ -99,8 +100,10 @@ def compact_event(row: dict) -> dict:
     timestamp are left out: in the measured runs a seat's desk was 3.9 KB,
     half of it notification groups each repeating a whole event envelope.
     ``authored_by`` stays with the detail, which is the actor's words (A10),
-    and goes with it when there is none: an empty detail (a comment's event
-    keeps its words on the issue, not in the trail) is no text to attribute.
+    and goes with it when there is none. A comment's event keeps its words on
+    the issue, not in the trail: its notice carries them as ``said``
+    (``notification_state.with_comments``), the first 200 characters, with
+    ``clipped`` and the ``get_issue_comment`` call when there are more.
 
     A detail longer than :data:`DETAIL_CHARS` is cut at a word; a completion's
     (its lease generation and its whole report as JSON) is said in one line,
@@ -111,6 +114,22 @@ def compact_event(row: dict) -> dict:
     row."""
     event = {"verb": row["verb"], "by": row["actor_name"], "at": row["event_at"]}
     detail = row.get("detail")
+    said = row.get("comment")
+    if not detail and said:
+        # A comment's notice: what was said (D97), and the call that reads
+        # the comment whole when this is its start.
+        event["said"] = said["excerpt"]
+        if said["body_chars"] > len(said["excerpt"]):
+            event["clipped"] = True
+            event["next"] = {
+                "tool": "get_issue_comment",
+                "arguments": {
+                    "issue_id": int(row["target_id"]),
+                    "comment_id": said["id"],
+                },
+            }
+        event[authorship.KEY] = row.get(authorship.KEY)
+        return event
     if not detail:
         return event
     shown = (

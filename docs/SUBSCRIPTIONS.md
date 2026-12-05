@@ -109,8 +109,14 @@ oldest one scanned: a target may appear again there, counted from those rows.
 specification M9). `GET /notifications` is unchanged. The desk's grouped
 preview (`GET /desk?group=issue`, the MCP desk's default) is the same groups
 with each newest row compact: `verb`, `by`, `at`, and `detail` with its
-`authored_by` when the event has a detail (a comment's event does not: its
-words stay on the issue) (M5), since the group already names the target. A
+`authored_by` when the event has a detail (M5), since the group already names
+the target. A comment's event has none (its words stay on the issue), so a
+group's newest row, when it is a comment's notice, carries what was said
+(D97): `comment` (`id`, `excerpt`, the first 200 characters, and
+`body_chars`) on the whole row, and `said` in the compact one, with `clipped`
+and the `get_issue_comment` call when the comment is longer. A seat with
+nothing left to do read each such thread to learn that every comment was a
+sign-off. A
 detail over 200 characters is cut at a word, and a completion's is one line
 (its verdict, and that the report is on the issue), each with `clipped: true`
 and the `wait_for_events` call that reads the event whole.

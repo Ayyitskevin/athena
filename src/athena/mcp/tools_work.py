@@ -17,7 +17,7 @@ from athena.core.request_models import CoordinationRootSelector
 from athena.mcp import results
 from athena.mcp.client import AthenaError
 from athena.mcp.results import ListResult, listing
-from athena.mcp.tools_read import BRIEF_WORK, as_answered
+from athena.mcp.tools_read import BRIEF_WORK, SessionMemory, as_answered, read_once
 from athena.mcp.server import (
     ADDS,
     CONDUCTOR,
@@ -65,18 +65,29 @@ QUESTION_ONLY_WORK = "Nothing is handed back: this yield only asks a question."
 QUESTION_ONLY_RESUME = "Read the answer, then go on from where the issue stands."
 
 
-def with_work(answer: dict, issue_id: int, read: Callable[[], Any]) -> dict:
+def with_work(
+    answer: dict, issue_id: int, read: Callable[[], Any], sent: dict[Any, str]
+) -> dict:
     """A claim's answer with the claimed issue's brief work context as
     ``work`` (M2): ``read`` makes the read get_issue_work_context(brief=true)
     makes, here, so the REST claim answer stays as it was (D90), and the two
     answer one object. Of the issues an Athena seat landed, 14 of 29 get_issue
     reads came straight after a claim that answered with the lease alone.
 
+    The work carries its project's rules the first time this session is sent
+    them, and a stub after (D95, ``sent`` is the session's memory): once a
+    claim answered with the work, seats stopped reading the full work
+    context (4 to 7 sessions a run fell to 1 or 2), which was the only place
+    the project's conventions page reached them, and commits under the
+    harness's default name rose from none to 2, 3 and 9 a run.
+
     The claim stands whatever this read meets: a refused or failed read is
     said in ``work``, with the call that makes it, never raised over a lease
     the seat now holds."""
     try:
-        work = as_answered(read(), explain=False)
+        work = read_once(
+            as_answered(read(), explain=False), sent, again=False, under=("work",)
+        )
     except (AthenaError, httpx.HTTPError) as exc:
         work = {
             "unread": getattr(exc, "code", None) or type(exc).__name__,
@@ -116,7 +127,10 @@ ReportFindings = Annotated[
 ]
 
 
-def register_work_tools(tool, mutation_tool, client) -> None:
+def register_work_tools(
+    tool, mutation_tool, client, memory: SessionMemory | None = None
+) -> None:
+    pages_sent = (memory or SessionMemory()).pages_sent
     # --- issue writes -------------------------------------------------------
 
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
@@ -340,6 +354,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
             claimed,
             issue_id,
             lambda: client.get_issue_work_context(str(issue_id), **BRIEF_WORK),
+            pages_sent,
         )
 
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
@@ -379,6 +394,7 @@ def register_work_tools(tool, mutation_tool, client) -> None:
             picked,
             taken,
             lambda: client.get_issue_work_context(str(taken), **BRIEF_WORK),
+            pages_sent,
         )
 
     @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)

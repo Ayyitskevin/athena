@@ -5,10 +5,19 @@ checked each finished issue with ``get_issue``, ``list_issue_comments`` and a
 comment, about three calls an issue, where the folder an agent fleet could use
 instead is one file. The To check row named the issue, who completed it and
 when, and nothing of what was done. Each row now carries what a check reads:
-the completion report as its completer wrote it, the commits a forge's CI
-reported for the issue with what it said of each, and the issue's success
-criteria when its body has that heading. A row too long for its share of the
-lane says so and names ``get_issue_work_context``; checking stays a comment.
+the completion report as its completer wrote it and the commits a forge's CI
+reported for the issue with what it said of each. A row too long for its
+share of the lane says so and names ``get_issue_work_context``; checking
+stays a comment.
+
+The first build carried the issue's success criteria and no more of what it
+asked. In the acceptance runs after it the operator still read each finished
+issue with ``get_issue`` and ``list_issue_comments`` (24 to 46 of its 56 to
+95 Athena calls a run): the criteria often said only "the rules above hold",
+7 of 11 completions in one run were filed with no report, and what the agent
+did say was in a comment. So a row carries the issue's body whole, the
+completer's newest comment as ``note`` and the issue's comment count, and a
+row that is not clipped is checked from the desk alone.
 """
 
 from __future__ import annotations
@@ -191,10 +200,13 @@ def test_a_to_check_row_carries_what_the_check_reads(tmp_path):
             for item in report["evidence"]
         ] == [EVIDENCE[0], {"kind": "note", "note": EVIDENCE[1]}]
 
-        # The issue's success criteria, from its body, under the issue whose
-        # text it is.
-        assert row["issue"]["success_criteria"] == CRITERIA
+        # What the issue asked, whole, under the issue whose text it is. The
+        # success criteria are part of it, so they are not said twice.
+        assert row["issue"]["body"] == BODY.strip()
+        assert "success_criteria" not in row["issue"]
         assert row["issue"]["authored_by"] == {"id": 1, "is_agent": False}
+        # Nobody commented, and the row says so: there is no thread to read.
+        assert row["comments"] == 0 and "note" not in row
 
         # Every commit CI reported for it, newest first, with the checks
         # combined and counted by state; the newest is the row's `ci`.
@@ -223,12 +235,15 @@ def test_a_to_check_row_carries_what_the_check_reads(tmp_path):
             {"issue_id": issue["id"]},
         )
         assert "left it open for you" in move["why"]
-        assert "its report is in work.to_check" in move["why"]
+        assert (
+            "what it asked and what was said of it are in work.to_check"
+            in (move["why"])
+        )
 
         # The lean desk the operator's my_desk answers carries the same.
         lean = _ok(client.get("/desk", params={"lean": "true"}, headers=ADMIN))
         assert _row(lean)["report"]["results"] == report["results"]
-        assert _row(lean)["issue"]["success_criteria"] == CRITERIA
+        assert _row(lean)["issue"]["body"] == BODY.strip()
 
         # One comment checks it, and takes it off.
         _ok(
@@ -244,7 +259,64 @@ def test_a_to_check_row_carries_what_the_check_reads(tmp_path):
         )
 
 
-def test_a_row_without_a_report_or_criteria_names_the_work_context(tmp_path):
+def _said(client, token_or_headers, issue, body) -> dict:
+    return _ok(
+        client.post(
+            f"/issues/{issue['id']}/comments",
+            json={"body": body},
+            headers=token_or_headers,
+        ),
+        201,
+    )
+
+
+def test_a_row_without_a_report_carries_what_was_asked_and_said(tmp_path):
+    """The usual completion in the measured runs: no report, a comment saying
+    what was done, and criteria that point back at the body. The row is the
+    whole check, so its move is the comment."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        seat = bearer(made["sol"])
+        body = (
+            "Deleting takes an id.\n\nRules:\n- an unknown id exits 1\n\n"
+            "## Success criteria\nThe rules above hold."
+        )
+        issue = _filed(client, made, body=body)
+        _said(client, seat, issue, "First pass pushed.")
+        _said(client, ADMIN, issue, "Keep the exit code.")
+        _said(client, seat, issue, "  Done in 3f2a9c1: unknown ids exit 1.\n")
+        _completed(client, made, issue)
+
+        answer = _ok(client.get("/desk", headers=ADMIN))
+        row = _row(answer)
+        for absent in ("report", "ci_commits", "clipped", "next"):
+            assert absent not in row, absent
+        assert row["issue"]["body"] == body
+        assert "success_criteria" not in row["issue"]
+        # The completer's newest comment, with whose words it is; the count
+        # is every comment on the issue, the checker's own included.
+        sol = {"id": made["sol"]["user"]["id"], "is_agent": True}
+        note = row["note"]
+        assert note["text"] == "Done in 3f2a9c1: unknown ids exit 1."
+        assert note["authored_by"] == sol
+        assert isinstance(note["comment_id"], int) and note["at"]
+        assert row["comments"] == 3
+        move = answer["next"][0]
+        assert (move["tool"], move["arguments"]) == (
+            "comment_on_issue",
+            {"issue_id": issue["id"]},
+        )
+
+        # A comment its completer writes after completing is the newest, and
+        # does not answer the completion: the row stays.
+        _said(client, seat, issue, "Also covered the empty file.")
+        row = _row(_ok(client.get("/desk", headers=ADMIN)))
+        assert row["note"]["text"] == "Also covered the empty file."
+        assert row["comments"] == 4
+
+
+def test_a_bare_row_says_there_is_nothing_more_to_read(tmp_path):
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:
         made = _workspace(client)
@@ -252,14 +324,11 @@ def test_a_row_without_a_report_or_criteria_names_the_work_context(tmp_path):
         _completed(client, made, issue)
         answer = _ok(client.get("/desk", headers=ADMIN))
         row = _row(answer)
-        for absent in ("report", "ci_commits", "clipped", "next"):
+        for absent in ("report", "note", "ci_commits", "clipped", "next"):
             assert absent not in row, absent
-        assert "success_criteria" not in row["issue"]
-        move = answer["next"][0]
-        assert (move["tool"], move["arguments"]) == (
-            "get_issue_work_context",
-            {"issue_id": issue["id"]},
-        )
+        assert row["issue"]["body"] == "Just fix it."
+        assert row["comments"] == 0
+        assert answer["next"][0]["tool"] == "comment_on_issue"
 
 
 def _detail_size(row: dict) -> int:
@@ -293,7 +362,9 @@ def test_a_row_longer_than_its_share_is_clipped_and_says_where_the_rest_is(tmp_p
         }
         # Within its share of the lane: the whole lane, for a lane of one.
         assert _detail_size(row) <= ready_queue.TO_CHECK_DETAIL_CHARS
-        # What is kept is the start of what was written; a cut text says so.
+        # A body that must be cut gives way to its success criteria, and
+        # what is kept is the start of what was written; a cut text says so.
+        assert "body" not in row["issue"]
         criteria = row["issue"]["success_criteria"]
         assert long_criteria.startswith(criteria.removesuffix("…"))
         assert criteria.endswith("…")
@@ -315,6 +386,30 @@ def test_a_row_longer_than_its_share_is_clipped_and_says_where_the_rest_is(tmp_p
         assert [r["issue"]["id"] for r in rows] == [first["id"], second["id"]]
         assert _detail_size(rows[0]) <= ready_queue.TO_CHECK_DETAIL_CHARS // 2
         assert "clipped" not in rows[1]
+
+
+def test_a_long_body_with_no_criteria_and_a_long_note_are_cut(tmp_path):
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        made = _workspace(client)
+        lines = "\n".join(f"line {n}: " + "b" * 90 for n in range(200))
+        issue = _filed(client, made, body=lines)
+        said = "s" * 9_000
+        _said(client, bearer(made["sol"]), issue, said)
+        _completed(client, made, issue)
+        row = _row(_ok(client.get("/desk", headers=ADMIN)))
+        assert row["clipped"] is True
+        assert row["next"]["tool"] == "get_issue_work_context"
+        assert _detail_size(row) <= ready_queue.TO_CHECK_DETAIL_CHARS
+        # No criteria to fall back on: the body's own start, cut at a line.
+        body = row["issue"]["body"]
+        assert body.endswith("…") and lines.startswith(body.removesuffix("…"))
+        assert body.removesuffix("…").splitlines()[-1].startswith("line ")
+        text = row["note"]["text"]
+        assert text.endswith("…") and said.startswith(text.removesuffix("…"))
+        # The note still says whose words it is, and which comment to open.
+        assert row["note"]["authored_by"]["id"] == made["sol"]["user"]["id"]
+        assert row["note"]["comment_id"]
 
 
 def test_what_the_reader_may_not_see_stays_out(tmp_path):
@@ -345,6 +440,7 @@ def test_what_the_reader_may_not_see_stays_out(tmp_path):
             ),
             201,
         )
+        _said(client, bearer(made["sol"]), issue, "ZEBRA-NOTE")
         _completed(
             client,
             made,
@@ -354,6 +450,7 @@ def test_what_the_reader_may_not_see_stays_out(tmp_path):
         _ci(db_file, issue["id"], ("test", SHA_A, "success", "2026-12-01T10:00:00Z"))
         mine = _ok(client.get("/desk", headers=as_user(mo["id"])))
         assert _row(mine)["report"]["results"][0]["condition"] == "ZEBRA-RESULT"
+        assert _row(mine)["note"]["text"] == "ZEBRA-NOTE"
 
         _ok(
             client.put(
@@ -365,7 +462,7 @@ def test_what_the_reader_may_not_see_stays_out(tmp_path):
         hidden = _ok(client.get("/desk", headers=as_user(mo["id"])))
         assert hidden["work"]["to_check"]["items"] == []
         text = json.dumps(hidden)
-        for secret in ("ZEBRA-RESULT", "ZEBRA-CRITERIA", SHA_A):
+        for secret in ("ZEBRA-RESULT", "ZEBRA-CRITERIA", "ZEBRA-NOTE", SHA_A):
             assert secret not in text, secret
         # The operator, who sees the project, still has it.
         assert _row(_ok(client.get("/desk", headers=ADMIN)))["report"]

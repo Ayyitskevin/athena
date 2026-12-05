@@ -9,6 +9,14 @@ MCP desk's default) now carries the newest event as what happened, who did it,
 when, and the detail text with that text's author; the group keeps its target
 and the ``unread_ids`` that acknowledge it. ``GET /notifications/grouped`` and
 ``list_notifications``, where a reader goes for the rows, keep the whole row.
+
+A comment's event keeps its words on the issue, so its notice said only that
+someone commented. In the acceptance runs a seat with nothing left to do read
+each such thread (four ``list_issue_comments`` calls a session, nine to eleven
+Athena calls in all) to learn that every comment was the operator's "Checked".
+A group's newest notice of a comment now says what was said (D97): ``said`` in
+the desk's preview, ``comment`` on the whole row; and a desk with nothing
+asked names the one call that marks what it showed read.
 """
 
 from __future__ import annotations
@@ -38,9 +46,11 @@ from athena.mcp import server as mcp_server
 OWNER = as_user(2)
 
 #: What the compact newest event holds: always what, who and when; the detail
-#: and its author when the event has a detail.
+#: and its author when the event has a detail; what was said and its author
+#: when the event is a comment's.
 BARE_KEYS = {"verb", "by", "at"}
 COMPACT_KEYS = BARE_KEYS | {"detail", "authored_by"}
+SAID_KEYS = BARE_KEYS | {"said", "authored_by"}
 #: The envelope's own keys, which the group around it already says or which
 #: name rows the reader never acts on.
 ENVELOPE_KEYS = {
@@ -125,6 +135,12 @@ def test_the_desk_carries_the_newest_event_as_verb_by_at_and_detail(inbox):
         if row["detail"]:
             # The detail is the actor's words: it keeps its author (A10).
             expected |= {"detail": row["detail"], "authored_by": row["authored_by"]}
+        elif row["verb"] == "commented":
+            # A comment's words are on the issue: the notice carries them.
+            expected |= {
+                "said": row["comment"]["excerpt"],
+                "authored_by": row["authored_by"],
+            }
         assert newest == expected
         shapes.add(frozenset(newest))
         # The group around it is the grouped inbox's group, ids and all.
@@ -132,14 +148,63 @@ def test_the_desk_carries_the_newest_event_as_verb_by_at_and_detail(inbox):
             key: value for key, value in whole.items() if key != "newest"
         }
     # Both kinds are here: a status change says what changed and who said it;
-    # a comment's event has no words to carry, nor an author for them.
-    assert shapes == {frozenset(COMPACT_KEYS), frozenset(BARE_KEYS)}
+    # a comment's notice says what was said (the newest of the three), and
+    # who said it.
+    assert shapes == {frozenset(COMPACT_KEYS), frozenset(SAID_KEYS)}
     assert desk[0]["newest"]["verb"] == "changed_status"
     assert desk[1]["newest"] == {
         "verb": "commented",
         "by": "Ann",
         "at": rows[1]["newest"]["event_at"],
+        "said": f"the admin's note 2 on #{inbox['busy']}",
+        "authored_by": {"id": 1, "is_agent": False},
     }
+    assert rows[1]["newest"]["comment"] == {
+        "id": rows[1]["newest"]["comment"]["id"],
+        "excerpt": f"the admin's note 2 on #{inbox['busy']}",
+        "body_chars": len(f"the admin's note 2 on #{inbox['busy']}"),
+        "authored_by": {"id": 1, "is_agent": False},
+    }
+    # Only a group's newest row is read for: the row inbox is as it was.
+    listed = client.get("/notifications", params={"unread": True}, headers=OWNER)
+    assert all("comment" not in row for row in listed.json())
+
+
+def test_a_long_comment_is_said_from_its_start_and_names_the_call_for_the_rest(inbox):
+    client = inbox["client"]
+    long = "Checked: " + "all three rules hold by hand. " * 20
+    posted = client.post(
+        f"/issues/{inbox['busy']}/comments", json={"body": long}, headers=ADMIN
+    )
+    assert posted.status_code == 201, posted.text
+    newest = next(
+        group["newest"]
+        for group in _desk_groups(client)
+        if group["target_id"] == inbox["busy"]
+    )
+    assert newest["said"] == long[:200] and newest["clipped"] is True
+    assert newest["next"] == {
+        "tool": "get_issue_comment",
+        "arguments": {"issue_id": inbox["busy"], "comment_id": posted.json()["id"]},
+    }
+    assert newest["authored_by"] == {"id": 1, "is_agent": False}
+
+
+def test_notices_are_signals_and_the_idle_desks_move_stays_the_wait(inbox):
+    """Nothing is asked of the owner and nothing is ready: the notices are
+    beside the desk's moves, never one of them. The session-start hook is
+    what says an idle session can mark them read and end
+    (tests/test_hooks.py)."""
+    client = inbox["client"]
+    for issue in (inbox["busy"], inbox["quiet"]):
+        closed = client.patch(
+            f"/issues/{issue}", json={"status": "done"}, headers=ADMIN
+        )
+        assert closed.status_code == 200, closed.text
+    desk = client.get("/desk", params={"group": "issue"}, headers=OWNER).json()
+    (only,) = desk["next"]
+    assert only["tool"] == "wait_for_events"
+    assert sum(len(g["unread_ids"]) for g in desk["signals"]["notifications"]) == 9
 
 
 def test_the_grouped_inbox_keeps_the_whole_row(inbox):

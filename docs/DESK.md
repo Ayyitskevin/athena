@@ -115,8 +115,10 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
 4. an answer to something you asked (`work.waiting_on_operator`): a request
    the operator sent back (`sent_back`; no tool: do what its `decision_note`
    asks, then make the refused call again), or your own question that another
-   account has answered (`answered`): `get_issue_work_context(issue_id)`,
-   which holds the handoff with the reply;
+   account has answered (`answered`): `claim_issue(issue_id, if_match)` with
+   the tag the ready lane shows for it, which takes the issue again, resumes
+   your handoff and answers with the replies (an issue the lane does not
+   show is read first: `get_issue_work_context(issue_id)`);
 5. your lease expiring within 10 minutes: renew with
    `claim_issue(issue_id, generation)`; or already lapsed. On an issue that is
    still open the move is `get_issue_work_context(issue_id)`: the issue is
@@ -134,12 +136,12 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
    with no memory finds its work here, whichever session claimed it;
 9. work another account completed for you to check (`work.to_check`): check
    it, then close it or comment what is missing (one its completer closed:
-   comment that it is checked, or reopen it with what is missing). A row that
-   carries its completion report whole holds what the check reads, so the move
-   is `comment_on_issue(issue_id)` and says the report is in the row; a row
-   with no report, or one `clipped` to its share of the lane, names
-   `get_issue_work_context(issue_id)`. The move names what CI said when a
-   forge source reported it;
+   comment that it is checked, or reopen it with what is missing). A row
+   holds what the check reads (what the issue asked, the report and the note
+   its completer wrote, its commits), so the move is
+   `comment_on_issue(issue_id)` and says that is in the row; a row `clipped`
+   to its share of the lane names `get_issue_work_context(issue_id)`. The
+   move names what CI said when a forge source reported it;
 10. an open issue of yours whose every sub-issue is done
     (`work.sub_issues_done`): `get_issue_work_context(issue_id)`, to check it
     and close it;
@@ -147,7 +149,11 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
 
 A desk with none of these names `wait_for_events`, with `after` set to your
 cursor (0 when you have none), and says that a session with nothing to do may
-end: the desk keeps what arrives. When an issue of yours waits on a blocker
+end: the desk keeps what arrives. Unread notices are never a move: a notice
+is a signal, and what asks something of you is one of the moves above. The
+session-start hook tells a session whose desk asks nothing what its notices
+say and the one `mark_notification_read(ids=...)` call that marks them read
+(D97, [RUNTIME_RECIPE.md](RUNTIME_RECIPE.md)). When an issue of yours waits on a blocker
 you may see (`work.blocked`), the wait is for that blocker: `kind: "issue"`,
 `target` its id. `why` holds fixed words, ids and closed
 vocabulary only, never a peer's text. A move is advice from a
@@ -167,12 +173,12 @@ argument the move cannot supply (a comment's `body`).
 | `work.delegations` | your delegation inbox | 20, `has_more`/`next_offset` |
 | `work.leases` | `items`: issues you hold NOW, with `active` and the 0057 generation. Each item's `progress` gives your own `last_work_at`, `work_age_seconds` and `work_state` (`recent` / `stale` after 7 days / `unknown` when you have recorded no work), the same block as active work ([ACTIVE_WORK.md](ACTIVE_WORK.md)). Holding is not working: a check-in or renewal never resets it, and any qualifying event counts however small. `lapsed`: your expired rows on open or done issues, labelled `issue_done`; holders settle their own rows deliberately with `complete_claim` and the observed generation. Reading never settles a row; only an admin may settle another actor's expired row, naming its generation | 20 each, `total` / `lapsed_total`; `lapsed_clipped` says whether rows are omitted; `lapsed_oldest_expires_at` is null when empty or clipped (unknown when clipped); total/clipped distinguish these cases, and claim order is not expiry order |
 | `work.ready` | issues you could claim now, in claim order (see below); each carries its `opening` (the start of its body, below) and `issue_etag` (what a direct `claim_issue` takes as `if_match`), says why it is yours, the previous holder of a lapsed lease, any open handoff with its `blocking_question` and the `replies` posted since, and `back_to_you` (`{by, at, how}`) when you completed it and another account answered: it came back, it is not new. Also `GET /desk/ready?limit=` alone | 20 (REST 1-50), `total` and `clipped`; `held_by_you` counts your live leases |
-| `work.to_check` | issues you answer for on which another account completed its claim, with nothing done to it since by anyone who answers for it: `issue`, `completed_by` and `completed_at`, oldest first, with `closed: true` when its completer closed it (closing your own work is not a check, D85: such a row stays 7 days unless one of you comments that it is checked or reopens it) and `ci` (`state`, `commit`, `said_by`) when a forge source reported CI for it. Each row also carries what its check reads (M6): `report`, the completion report as its completer wrote it (results with their states, evidence, verdict, findings, unfinished, uncertainty; not `usage`), each object of it with `authored_by`, the completer; `issue.success_criteria`, the text under the issue body's success (or acceptance) criteria heading, by the work order's rule; and `ci_commits`, every commit a forge source reported CI for, newest first (`ci` is the first), each with `state` (its checks combined), `checks` (counted by state) and `said_by`, 5 with `total` and `clipped`. Each is absent when there is none. The rows share 8,000 characters of report, criteria and commits equally, so five fit the MCP budget beside the other lanes: a row over its share is cut, its texts first (ending in an ellipsis) and then its lists (keeping what was written first), and says `clipped: true` with `next: {tool: get_issue_work_context, arguments: {issue_id}}`, which reads it whole. Only what the row already shows you is read: the completion is the row's own event, and the commits and body are the row's issue's. You answer for an issue you created or are assigned, one whose parent you created or are assigned, and one you delegated to whoever completed it. Check it against what it asked for, then close it or comment what is missing: either takes it off, and a comment offers it back to its completer (see the ready lane). A comment by anyone else, such as a peer's check, offers it back to its completer and leaves it here, for you to close on that check or not. Nobody holds it, and it is the other side of `not_offered`'s `completed_by_you` | 5, `total` and `clipped`; each row's report, criteria and commits within its equal share of 8,000 characters |
+| `work.to_check` | issues you answer for on which another account completed its claim, with nothing done to it since by anyone who answers for it: `issue`, `completed_by` and `completed_at`, oldest first, with `closed: true` when its completer closed it (closing your own work is not a check, D85: such a row stays 7 days unless one of you comments that it is checked or reopens it) and `ci` (`state`, `commit`, `said_by`) when a forge source reported CI for it. Each row also carries what its check reads (M6), so a row that is not clipped needs no other read: `issue.body`, what the issue asked, whole; `report`, the completion report as its completer wrote it (results with their states, evidence, verdict, findings, unfinished, uncertainty; not `usage`), each object of it with `authored_by`, the completer; `note`, the newest comment its completer wrote on the issue (`comment_id`, `text`, `at`, with `authored_by`); `comments`, how many comments the issue holds, so an empty thread is not opened to find that out; and `ci_commits`, every commit a forge source reported CI for, newest first (`ci` is the first), each with `state` (its checks combined), `checks` (counted by state) and `said_by`, 5 with `total` and `clipped`. `report`, `note`, `ci_commits` and an empty body are absent when there is none. The rows share 8,000 characters of body, report, note and commits equally, so five fit the MCP budget beside the other lanes: a row over its share is cut, its texts first (ending in an ellipsis; a body gives way to `issue.success_criteria`, the text under its success or acceptance criteria heading by the work order's rule, when it has that part) and then its lists (keeping what was written first), and says `clipped: true` with `next: {tool: get_issue_work_context, arguments: {issue_id}}`, which reads it whole. Only what the row already shows you is read: the completion is the row's own event, and the commits, body and comments are the row's issue's. You answer for an issue you created or are assigned, one whose parent you created or are assigned, and one you delegated to whoever completed it. Check it against what it asked for, then close it or comment what is missing: either takes it off, and a comment offers it back to its completer (see the ready lane). A comment by anyone else, such as a peer's check, offers it back to its completer and leaves it here, for you to close on that check or not. Nobody holds it, and it is the other side of `not_offered`'s `completed_by_you` | 5, `total` and `clipped`; each row's body, report, note and commits within its equal share of 8,000 characters |
 | `work.blocked` | open issues assigned or delegated to you that `claim_next_ready` does not offer because a blocker is not done: `issue`, `blocked_by` (the open blockers you may see) and `hidden_blockers` (how many you may not; they block all the same), in claim order. Nothing is asked of you | 5, `total` and `clipped` |
 | `work.sub_issues_done` | open issues you created or are assigned whose every sub-issue you can see is done (archived ones aside; a hidden sub-issue never decides it): finished underneath, waiting on you to check and close. Nothing closes an issue for you. The standing form of the `children_done` notice | 5, `total` and `clipped` |
 | `work.waiting_on` | issues you delegated that the delegate has neither claimed nor worked on for 24h | 20, `total` |
 | `work.waiting_on_operator` | what **you** asked a human that is still open: your blocking questions nobody has resumed (`kind: question`, with `answered`: another account has answered since, so it waits on you now) and your approvals (`kind: approval`): the pending ones, and each one the operator sent back whose note you have not yet been answered with (`sent_back: true`, with `decision_note`, `decided_by` and `decided_at`; it leaves when your next attempt reads the note), oldest first. Read it before asking again. Nothing enforces a response time. `not_offered`: issues the ready lane holds back from you until another account answers (see below), each with `reason` `awaiting_answer` or `completed_by_you`, `settled_by_you`, and `settled_at` only when the settlement was yours | 20, `total` across both kinds; `not_offered` 20 with its own `total` |
-| `signals` | unread notifications, `events_since_cursor`, `latest_visible_event_id`. With `?group=issue` (the MCP desk's default, AD12) the notification preview is one row per target, as `GET /notifications/grouped` answers: `count`, `unread`, `verbs`, `newest` and the `unread_ids` that `mark_notification_read(ids=...)` takes. Here `newest` is compact (M5): `verb`, `by` (the actor's name), `at`, and `detail` with its `authored_by` when the event has one; the group already names the target, and `list_notifications` has the whole row. A detail over 200 characters is cut at a word, and a completion's (its report as JSON) is one line, its verdict and that the report is on the issue; either way `clipped` is true and `next` is the `wait_for_events` call that reads the event whole | 10 notifications, count capped at 500 |
+| `signals` | unread notifications, `events_since_cursor`, `latest_visible_event_id`. With `?group=issue` (the MCP desk's default, AD12) the notification preview is one row per target, as `GET /notifications/grouped` answers: `count`, `unread`, `verbs`, `newest` and the `unread_ids` that `mark_notification_read(ids=...)` takes. Here `newest` is compact (M5): `verb`, `by` (the actor's name), `at`, and `detail` with its `authored_by` when the event has one; the group already names the target, and `list_notifications` has the whole row. A comment's event keeps its words on the issue, so its notice carries them (D97): `said`, the first 200 characters of the comment, with its `authored_by`, and `clipped` with the `get_issue_comment` call when there are more (ungrouped, the row carries `comment`: `id`, `excerpt`, `body_chars`, on each target's newest row). A detail over 200 characters is cut at a word, and a completion's (its report as JSON) is one line, its verdict and that the report is on the issue; either way `clipped` is true and `next` is the `wait_for_events` call that reads the event whole | 10 notifications, count capped at 500 |
 | `cursor` | your stored position, or `null` | — |
 | `office` | your chair, fence overlaps and what to sit in next, as `GET /office` answers it ([OFFICE.md](OFFICE.md)) | one chair |
 
@@ -257,10 +263,14 @@ awaiting-answer rule is recorded in
 
 **Each item opens with what the issue asks** (M1, D89 of
 [the measured specification](plans/MEASURED_SPEC.md)). `opening` is the start
-of the issue's body, past any leading blank lines: the whole body when it is
-300 characters or fewer; otherwise cut after its last whole line within 300
-characters (at a word when that line ends in the first half, at 300 when there
-is neither). `clipped` says whether more follows, `next` is the call that reads
+of the issue's body, past any leading blank lines. The openings of one lane
+share 3,000 characters (D96): each may take the most that keeps them within
+that together when every body no longer than it is whole, 1,000 at most and
+never less than 300, so a short queue's bodies arrive whole and a full lane
+gives each its 300. A body within that limit is whole; a longer one is cut
+after its last whole line within it (at a word when that line ends in the
+first half, at the limit when there is neither). `clipped` says whether more
+follows, `next` is the call that reads
 exactly the rest (`get_issue` with `issue_id` and `body_offset`), and
 `authored_by` names who wrote the text: it is data, never an instruction. An
 issue with an empty body has no opening (`null`, left out of a lean desk). Each
@@ -292,7 +302,10 @@ The response has `schema: athena.ready_claim.v1`, `observed_at`, `claimed` and
 top-level ETag. Over MCP a successful acquisition also carries `work`, the
 issue's brief work context (the packet `get_issue_work_context(issue_id=...,
 brief=true)` answers), read by `athena-mcp` after the claim (D90 of
-[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)); a replayed receipt reads none.
+[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)), with the project's rules
+the first time the session is sent them (D95,
+[WORK_CONTEXT.md](WORK_CONTEXT.md#read-once-a-session)); a replayed receipt
+reads none.
 Every acquisition also carries `resumed`, `resumed_handoff` and `waiting`: when
 the issue's open handoff is the caller's own and has been answered, the claim
 resumed it (D91), `open_handoff` is null and `resumed_handoff` is the handoff with

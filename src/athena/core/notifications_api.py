@@ -35,6 +35,16 @@ NOTIFICATION_AUTHOR = (
 )
 
 
+class NotificationCommentOut(BaseModel):
+    """The comment a ``commented`` notice is about: its actor's words, as the
+    row's ``authored_by`` says."""
+
+    id: int
+    excerpt: str = Field(description="the first 200 characters of the comment")
+    body_chars: int
+    authored_by: AuthoredBy | None = authorship.field(NOTIFICATION_AUTHOR)
+
+
 class NotificationOut(BaseModel):
     id: int
     event_id: int
@@ -52,6 +62,12 @@ class NotificationOut(BaseModel):
     # the inbox list route.
     target_state: Literal["archived", "completed_by_you", "closed"] | None = None
     authored_by: AuthoredBy | None = authorship.field(NOTIFICATION_AUTHOR)
+    # What was said, on a group's newest row when it is a comment's notice
+    # (athena.aegis.notification_state.with_comments). Additive; absent
+    # otherwise.
+    comment: NotificationCommentOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class UnreadCount(BaseModel):

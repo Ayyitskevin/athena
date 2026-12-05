@@ -6,12 +6,19 @@ that read every issue up front asked the operator about TALLY-10 in round 1 in
 5 of 6 runs; an Athena seat, which saw titles only and claimed one issue at a
 time, asked in round 1 in 1 of 7, so the answer came one to two check-ins
 later. The ready lane (the desk's ``work.ready``, ``GET /desk/ready``) and the
-session-start hook now give each queued issue's opening: about 300 characters
-of its body, cut at a line, with ``clipped`` and the call that reads the rest,
+session-start hook now give each queued issue's opening: the start of its
+body, cut at a line, with ``clipped`` and the call that reads the rest,
 and the hook says once to ask the operator now. Athena does not guess which
 issues need the operator (D89): it shows the opening, where operators write
 "ask me", and the issues shown are the ready rule's, so a seat sees no body it
 could not read.
+
+The first build cut every opening at 300 characters. The measured issues ran
+268 to 698, four to a seat, so seven of eight were cut, and a seat read three
+to six of them with ``get_issue`` before it asked or claimed anything. The
+openings of one lane now share 3,000 characters (D96): a short queue's bodies
+arrive whole, one opening takes 1,000 at most, and a lane too long for that
+gives each its 300, as before.
 """
 
 from __future__ import annotations
@@ -142,7 +149,8 @@ ROUNDING = (
     "rounding before anything is built: ask him first.\n\n"
     "## Success criteria\n- totals follow the rule Kevin picks\n"
     "- a test pins one half-way case each way\n\n"
-    "## Notes\n" + "The rounding lives in tally/money.py, in quantize(). " * 6
+    # Longer than one opening may be (OPENING_MAX), so this one is cut.
+    "## Notes\n" + "The rounding lives in tally/money.py, in quantize().\n" * 20
 )
 
 
@@ -244,6 +252,87 @@ def test_the_call_an_opening_names_reads_the_rest_of_the_body_over_mcp(queue):
     offset = clipped["next"]["arguments"]["body_offset"]
     assert rest["body"] == ROUNDING[offset:]
     assert ROUNDING[:offset].rstrip() == clipped["text"]
+
+
+# --- the lane's share (D96) --------------------------------------------------------
+
+
+def test_short_bodies_leave_their_share_to_the_longer_ones():
+    share = ready_queue.opening_share
+    most, floor = ready_queue.OPENING_MAX, ready_queue.OPENING_CHARS
+    budget = ready_queue.OPENINGS_BUDGET
+    assert share([]) == most
+    # The measured seats' queues: every body whole.
+    assert share([268, 464, 547, 580]) == most
+    assert share([501, 589, 638, 698]) == most
+    # Four long bodies split the budget; a short one beside them gives the
+    # rest of its share away.
+    assert share([900] * 4) == budget // 4
+    assert share([100, 900, 900, 900, 900]) == (budget - 100) // 4
+    # One body takes at most OPENING_MAX, however long it is.
+    assert share([200, 200, 50_000, 50_000]) == most
+    # A long lane gives each opening what it had before anything was shared.
+    assert share([400] * ready_queue.READY_LIMIT) == floor
+    assert share([floor + 1] * (budget // floor)) == floor
+    # Whatever the bodies, the lane's openings stay within the larger of the
+    # budget and a full lane at the floor.
+    for lengths in ([650] * 5, [299, 301, 5_000] * 3, [1_000] * 20, [10, 2_990, 3]):
+        limit = share(lengths)
+        assert floor <= limit <= most
+        assert sum(min(n, limit) for n in lengths) <= max(budget, floor * len(lengths))
+
+
+def test_a_short_queue_arrives_whole_and_needs_no_read(tmp_path):
+    """Four issues the size of the measured ones: none is cut, so none names
+    a get_issue call."""
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as client:
+        bootstrap(client)
+        seat = onboard_agent(client, email="terra@e.com", name="Terra")
+        bodies = [
+            f"Issue {n}. " + "A rule the work must follow.\n" * lines
+            for n, lines in enumerate((17, 20, 22, 24))
+        ]
+        assert [len(body) > ready_queue.OPENING_CHARS for body in bodies] == [True] * 4
+        assert sum(map(len, bodies)) <= ready_queue.OPENINGS_BUDGET
+        for n, body in enumerate(bodies):
+            _issue(
+                client,
+                f"Piece {n}",
+                body,
+                priority="medium",
+                assignee_id=seat["user"]["id"],
+            )
+        ready = client_as(app, token=seat).get("/desk/ready").json()["items"]
+        assert [item["opening"]["text"] for item in ready] == [
+            body.rstrip() for body in bodies
+        ]
+        assert all(
+            item["opening"]["clipped"] is False and item["opening"]["next"] is None
+            for item in ready
+        )
+        # A fifth, long one: the bodies within the lane's share stay whole,
+        # the longer ones are cut to it, and together they keep the budget.
+        _issue(
+            client,
+            "Piece 4",
+            "word " * 1_000,
+            priority="low",
+            assignee_id=seat["user"]["id"],
+        )
+        ready = client_as(app, token=seat).get("/desk/ready").json()["items"]
+        openings = [item["opening"] for item in ready]
+        limit = ready_queue.opening_share([*map(len, bodies), 5_000])
+        assert len(bodies[0]) < limit < len(bodies[-1])
+        for body, opening in zip([*bodies, "word " * 1_000], openings, strict=True):
+            if len(body) <= limit:
+                assert opening["text"] == body.rstrip() and not opening["clipped"]
+            else:
+                assert opening["clipped"] is True and len(opening["text"]) <= limit
+                assert body.startswith(opening["text"])
+        clipped = [opening["clipped"] for opening in openings]
+        assert clipped[0] is False and clipped[-1] is True
+        assert sum(len(o["text"]) for o in openings) <= ready_queue.OPENINGS_BUDGET
 
 
 def test_each_queued_issue_carries_the_tag_a_claim_takes(queue):

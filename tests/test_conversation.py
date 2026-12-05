@@ -188,11 +188,19 @@ def test_pickup_carries_the_question_and_the_operators_answer(tmp_path):
         desk = _desk(client, sol)
         (question,) = desk["work"]["waiting_on_operator"]["items"]
         assert question["answered"] is True
-        assert _moves(desk)[0] == (
-            "get_issue_work_context",
-            f"your question on issue #{work['id']} has an answer",
-        )
         (ready,) = desk["work"]["ready"]["items"]
+        # The move is the claim that resumes it, with the tag the lane shows:
+        # no read in between (the measured seats read the work context here,
+        # 6.5 to 9.5 KB, and the claim then answered with the work again).
+        move = desk["next"][0]
+        assert move["tool"] == "claim_issue"
+        assert move["arguments"] == {
+            "issue_id": work["id"],
+            "if_match": ready["issue_etag"],
+        }
+        assert move["why"].startswith(
+            f"your question on issue #{work['id']} has an answer: this claim"
+        )
         offered = ready["open_handoff"]
         assert offered["handoff_token"] == handoff["handoff_token"]
         assert offered["blocking_question"] == "Which rounding?"

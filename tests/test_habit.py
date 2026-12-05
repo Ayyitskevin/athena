@@ -616,9 +616,11 @@ def test_work_left_open_is_on_the_desk_of_whoever_answers_for_it(tmp_path):
         assert row["issue"]["key"] == piece["key"]
         assert row["completed_by"] == {"id": sol["user"]["id"], "name": "Sol"}
         assert row["completed_at"].endswith("Z")
+        # The row carries what the issue asked and what was said of it (M6,
+        # tests/test_to_check_detail.py), so the move is the check itself.
         move = desk["next"][0]
         assert (move["tool"], move["arguments"]) == (
-            "get_issue_work_context",
+            "comment_on_issue",
             {"issue_id": piece["id"]},
         )
         assert "left it open for you" in move["why"]
@@ -934,11 +936,13 @@ def test_a_projects_rules_travel_with_its_work(tmp_path):
         assert first["body"]["text"] == "Repository: /srv/git/tally.git"
         assert first["authored_by"] == {"id": 1, "is_agent": False}
         assert "Rotate" not in json.dumps(packet)
-        # The brief packet stays brief.
+        # The brief packet stays brief: the session was sent its project's
+        # rules above, so here the project is one stub (D95).
         brief = _ok(
             seat, "get_issue_work_context", issue_id=made["issue"]["id"], brief=True
         )
-        assert "project" not in brief
+        assert brief["project"]["unchanged"] is True
+        assert "pages" not in brief["project"]
 
 
 def test_a_page_the_issue_links_itself_is_not_repeated(tmp_path):

@@ -423,15 +423,16 @@ class AthenaClient:
         return lease if isinstance(lease, dict) and lease.get("generation") else {}
 
     def get_issue_work_context(
-        self, ref: str, *, brief: bool = False, lean: bool = False
+        self, ref: str, *, brief: bool = False, rules: bool = False, lean: bool = False
     ) -> Any:
         """Get the bounded work-context packet for one visible issue. ``brief``
-        keeps only the issue, its ETag, dependencies, warnings and work order;
-        ``lean`` drops the fixed explanations and null keys (the answer
-        glossary lists what)."""
+        keeps only the issue, its ETag, dependencies, warnings and work order,
+        and with ``rules`` its project's description and pages; ``lean`` drops
+        the fixed explanations and null keys (the answer glossary lists
+        what)."""
         params = {
             name: "true"
-            for name, wanted in (("brief", brief), ("lean", lean))
+            for name, wanted in (("brief", brief), ("rules", rules), ("lean", lean))
             if wanted
         }
         if params:

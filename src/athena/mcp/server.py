@@ -613,14 +613,17 @@ def _decorators(sink: ToolSink) -> tuple[Callable[..., Any], Callable[..., Any]]
 
 def _register_all(tool: Any, mutation_tool: Any, client: Any) -> None:
     """Run every tools_*.py registrar, in the order the tools are listed."""
-    from athena.mcp.tools_read import register_read_tools
+    from athena.mcp.tools_read import SessionMemory, register_read_tools
     from athena.mcp.tools_admin import register_admin_tools
     from athena.mcp.tools_work import register_work_tools
     from athena.mcp.tools_pages import register_page_tools
 
-    register_read_tools(tool, mutation_tool, client)
+    # One server is one agent session: what it was sent is remembered once,
+    # for the read and the claims alike (D95).
+    memory = SessionMemory()
+    register_read_tools(tool, mutation_tool, client, memory)
     register_admin_tools(tool, mutation_tool, client)
-    register_work_tools(tool, mutation_tool, client)
+    register_work_tools(tool, mutation_tool, client, memory)
     register_page_tools(tool, mutation_tool, client)
 
 
@@ -903,8 +906,10 @@ _WORK_DEPENDENCY_CUTS = ("relates", "blocks", "blocked_by", "open_blockers")
 
 
 def _claim_work_cuts(work: dict[str, Any]) -> list[results.Cut]:
-    """A claim's ``work`` gives up its dependency rows first, each group read
-    whole again by the brief work context, and its description last, down to
+    """A claim's ``work`` gives up its project's page bodies first (D95), each
+    down to ``results.TEXT_FLOOR`` and read whole again by the brief work
+    context, whose budget is twice a claim's; then its dependency rows, each
+    group read whole again the same way; and its description last, down to
     ``results.TEXT_FLOOR``, read on by get_issue. The lease and any handoff
     beside it are the claim itself: no declared cut gives them up for the
     work, and what is still over budget is cut by shape."""
@@ -913,6 +918,12 @@ def _claim_work_cuts(work: dict[str, Any]) -> list[results.Cut]:
         "tool": "get_issue_work_context",
         "arguments": {"issue_id": issue_id, "brief": True},
     }
+
+    def pages_cut(fitted: dict[str, Any], kept: int) -> None:
+        for page in fitted["work"]["project"]["pages"]["items"]:
+            body = page.get("body")
+            if isinstance(body, dict):
+                body["truncated"] = len(body["text"]) < body["total_chars"]
 
     def group_cut(group: str) -> results.Cut:
         def clipped(fitted: dict[str, Any], kept: int) -> None:
@@ -926,6 +937,13 @@ def _claim_work_cuts(work: dict[str, Any]) -> list[results.Cut]:
         fitted["work"]["issue"]["description"]["truncated"] = True
 
     return [
+        results.Cut(
+            ("work", "project", "pages", "items"),
+            lambda kept: again,
+            pages_cut,
+            each=("body", "text"),
+            floor=results.TEXT_FLOOR,
+        ),
         *(group_cut(group) for group in _WORK_DEPENDENCY_CUTS),
         results.Cut(
             ("work", "issue", "description", "text"),

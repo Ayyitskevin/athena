@@ -833,9 +833,16 @@ BRIEF_KEYS = ("issue", "issue_etag", "dependencies", "warnings", "work_order")
 BRIEF_OPTIONAL_KEYS = ("your_lease",)
 
 
-def brief_work_context(payload: dict[str, Any]) -> dict[str, Any]:
+def brief_work_context(
+    payload: dict[str, Any], *, rules: bool = False
+) -> dict[str, Any]:
     """The compact packet: the issue, its ETag, its dependencies, warnings and
-    work-order report."""
+    work-order report. With ``rules``, its project's description and pages
+    too, second as in the full packet: for a reader that has not been sent
+    them and keeps its own memory of what it was (athena-mcp, D95). A claim
+    that answered with the brief packet alone left a seat without its
+    project's conventions: it stopped reading the full packet, and its
+    commits stopped carrying its own name."""
     brief: dict[str, Any] = {
         "schema": payload["schema"],
         "scope": payload["scope"],
@@ -843,6 +850,8 @@ def brief_work_context(payload: dict[str, Any]) -> dict[str, Any]:
     }
     for key in BRIEF_KEYS:
         brief[key] = payload[key]
+        if key == "issue_etag" and rules and "project" in payload:
+            brief["project"] = payload["project"]
     for key in BRIEF_OPTIONAL_KEYS:
         if key in payload:
             brief[key] = payload[key]
@@ -884,10 +893,12 @@ def build_work_context(
     *,
     actor: dict | None,
     brief: bool = False,
+    rules: bool = False,
 ) -> dict[str, Any] | None:
     """Build one deterministic snapshot, or None for missing and hidden roots alike.
 
-    ``brief`` returns :func:`brief_work_context` of the same snapshot."""
+    ``brief`` returns :func:`brief_work_context` of the same snapshot, with
+    its project's rules when ``rules``."""
     with db.transaction(conn):
         issue = issues.get_by_ref(conn, ref)
         if issue is None or not access.can_see_project_or_backlog(
@@ -1012,7 +1023,7 @@ def build_work_context(
             payload["definition_of_done"] = checklist
         # Present only when the project has a description (habit E8.1), for the
         # same reason: a project without one answers what it always did.
-        rules = _project_rules(
+        project_rules = _project_rules(
             conn,
             issue["project_id"],
             actor,
@@ -1022,8 +1033,8 @@ def build_work_context(
                 if item["kind"] == "page"
             },
         )
-        if rules is not None:
-            payload["project"] = rules
+        if project_rules is not None:
+            payload["project"] = project_rules
         _mark_authors(conn, payload, actor)
 
         warnings: list[str] = []
@@ -1052,7 +1063,7 @@ def build_work_context(
         # Brief warnings are computed from the unchanged brief-era payload.
         # New bounded review history cannot introduce context_clipped there.
         if brief:
-            return brief_work_context(payload)
+            return brief_work_context(payload, rules=rules)
         if ci is not None and ci["checks"]["clipped"]:
             if "context_clipped" not in warnings:
                 warnings.append("context_clipped")

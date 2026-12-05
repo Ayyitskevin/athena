@@ -258,7 +258,8 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     # target and verbs; its newest event carries authored_by with its detail.
     "desk:.signals.notifications[].target_kind": (CLOSED, "issue, page or space"),
     "desk:.signals.notifications[].verbs": (CLOSED, "the group's event verbs"),
-    # A compact newest event with no detail (M5): no text of the actor's.
+    # A compact newest event with no detail (M5): no text of the actor's. A
+    # comment's notice carries what was said with its authored_by (D97).
     "desk:.signals.notifications[].newest.verb": (CLOSED, "the event's verb"),
     "desk:.signals.notifications[].newest.by": (
         NAME,
@@ -744,8 +745,9 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         )
         # Terra completes its ready issue, so the ready rule holds it back from
         # Terra (work.waiting_on_operator.not_offered), and it is on the
-        # operator's desk to check with Terra's report and success criteria
-        # long enough that the row is clipped (work.to_check, M6).
+        # operator's desk to check with Terra's report, Terra's note and
+        # success criteria long enough that the row is clipped (work.to_check,
+        # M6).
         ready = seeded["ids"]["demo_issue"]
         etag = client.get(f"/issues/{ready}", headers=operator).headers["etag"]
         ok(
@@ -759,6 +761,14 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         lease = ok(
             client.post(
                 f"/issues/{ready}/claim", json={}, headers={**terra, "If-Match": etag}
+            ),
+            201,
+        )
+        ok(
+            client.post(
+                f"/issues/{ready}/comments",
+                json={"body": "The form posts; pushed."},
+                headers=terra,
             ),
             201,
         )
@@ -839,11 +849,11 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
         back = ok(
             client.post(
                 "/issues",
-                # A body past the ready lane's opening (M1), so Sol's ready
-                # item carries an opening that is cut and names the rest.
+                # A body past the most one opening takes (M1, D96), so Sol's
+                # ready item carries an opening that is cut and names the rest.
                 json={
                     "title": "came back",
-                    "body": "Add the tests.\n" + "More detail. " * 40,
+                    "body": "Add the tests.\n" + "More detail. " * 120,
                     "project_id": project,
                 },
                 headers=operator,
@@ -882,6 +892,25 @@ def _seeded_desks(tmp_path) -> dict[str, dict]:
             ),
             201,
         )
+        # An event with no words at all, newest on its issue: given to Sol and
+        # taken back. Its notice is the bare compact event (M5); a comment's
+        # notice is no longer one, since it says what was said (D97).
+        passing = ok(
+            client.post(
+                "/issues",
+                json={"title": "given and taken back", "project_id": project},
+                headers=operator,
+            ),
+            201,
+        )
+        for assignee in (2, None):
+            ok(
+                client.put(
+                    f"/issues/{passing['id']}/assignee",
+                    json={"assignee_id": assignee},
+                    headers=operator,
+                )
+            )
         conn = db.connect(tmp_path / "desk.sqlite")
         try:
             conn.execute(
@@ -960,10 +989,12 @@ def test_every_peer_text_in_a_seeded_desk_carries_its_author_or_is_classified(
     assert desks["operator"]["work"]["waiting_on"]["items"]
     # The habit specification's lanes (E4.3, E5.1, E5.3) are reached too.
     assert desks["operator"]["work"]["to_check"]["items"]
-    # A to-check row's report is its completer's words, and the issue's
-    # success criteria the issue's (M6); the row is clipped, so its cut paths
-    # are reached as well.
+    # A to-check row's report and note are its completer's words, and the
+    # issue's success criteria the issue's (M6); the row is clipped, so its
+    # cut paths are reached as well.
     (check,) = desks["operator"]["work"]["to_check"]["items"]
+    assert check["note"]["text"] == "The form posts; pushed."
+    assert check["note"][AUTHOR] == {"id": 3, "is_agent": True}
     assert check["report"][AUTHOR] == {"id": 3, "is_agent": True}
     assert check["report"]["results"][0][AUTHOR] == {"id": 3, "is_agent": True}
     assert check["report"]["evidence"][0][AUTHOR] == {"id": 3, "is_agent": True}

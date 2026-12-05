@@ -168,7 +168,9 @@ you have read them, re-read an issue with
 `GET /issues/{ref}/work-context?brief=true`). The answer keeps `issue`,
 `issue_etag`, `dependencies`, `warnings` and `work_order`, the same values as the full packet
 from the same snapshot, and nothing else; `issue_etag` is still the `if_match`
-for `claim_issue`. The default packet is unchanged.
+for `claim_issue`. Over MCP it also carries `project`, the project's rules,
+whole until your session has been sent them and one `unchanged` stub after
+(REST: add `rules=true` for it). The default packet is unchanged.
 Use the full packet for restart recovery: brief mode omits comments, activity and
 claim handoffs, including the handoff that a new claimant must read and resume.
 

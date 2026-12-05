@@ -641,7 +641,8 @@ def test_ad2_explain_answers_the_full_answer_and_the_default_is_its_lean_shape(d
         "brief": (
             "get_issue_work_context",
             {"issue_id": issue_id, "brief": True},
-            f"/issues/{issue_id}/work-context?brief=true",
+            # The brief packet athena-mcp reads carries its project (D95).
+            f"/issues/{issue_id}/work-context?brief=true&rules=true",
         ),
     }
 

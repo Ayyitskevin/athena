@@ -39,6 +39,7 @@ from athena.aegis import (
     delegations,
     issue_activity,
     leases,
+    notification_state,
     office,
     ready_queue,
     review_request_projection,
@@ -436,8 +437,18 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             "unread_notifications": notifications.unread_count(
                 conn, user_id, actor=actor
             ),
-            "notifications": notifications.list_notifications(
-                conn, user_id, unread_only=True, limit=NOTIFICATIONS_LIMIT, actor=actor
+            # Each target's newest notice of a comment says what was said
+            # (D97): the desk's preview answers "does this ask anything of
+            # me" without a read of the thread.
+            "notifications": notification_state.with_comments(
+                conn,
+                notifications.list_notifications(
+                    conn,
+                    user_id,
+                    unread_only=True,
+                    limit=NOTIFICATIONS_LIMIT,
+                    actor=actor,
+                ),
             ),
             # Null (not zero) when no cursor is set: "never looked" is not
             # "nothing new".
@@ -553,6 +564,11 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {"control_id": control["id"]},
             )
     held = {lease["issue_id"]: lease for lease in work["leases"]["items"]}
+    ready_tags = {
+        item["issue"]["id"]: item["issue_etag"]
+        for item in work["ready"]["items"]
+        if item.get("issue_etag")
+    }
     for handoff in asks["claim_handoffs"]["items"]:
         lease = held.get(handoff["issue_id"])
         add(
@@ -577,14 +593,30 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {},
             )
         # Your own question, answered by another account since (Q5.2): it waits
-        # on you now. The work context holds the handoff with the reply and the
-        # tag a claim needs.
+        # on you now. The answer lifted the ready rule's hold, so the issue is
+        # in the ready lane with its tag and the replies, and the claim that
+        # takes it resumes your handoff and answers with them (D91): the move
+        # is that claim. It named the work context, and in the measured runs
+        # a seat read it (6.5 to 9.5 KB) before each such claim, which then
+        # answered with the work again. An issue the lane does not show
+        # (held, blocked, past the lane's limit) is still read first.
         if item["kind"] == "question" and item.get("answered"):
-            add(
-                f"your question on issue #{item['issue']['id']} has an answer",
-                "get_issue_work_context",
-                {"issue_id": item["issue"]["id"]},
-            )
+            number = item["issue"]["id"]
+            tag = ready_tags.get(number)
+            if tag is None:
+                add(
+                    f"your question on issue #{number} has an answer",
+                    "get_issue_work_context",
+                    {"issue_id": number},
+                )
+            else:
+                add(
+                    f"your question on issue #{number} has an answer: this "
+                    "claim takes the issue again, resumes your handoff and "
+                    "answers with the replies",
+                    "claim_issue",
+                    {"issue_id": number, "if_match": tag},
+                )
     for lease in work["leases"]["items"]:
         # The desk's own clock read: the answer's expires_in_seconds is stamped
         # later, from this same instant.
@@ -655,11 +687,18 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         said = (
             "" if ci is None else f"; its CI says {ci['state']} on {ci['commit'][:12]}"
         )
-        # A row that carries its report whole is what the check reads (M6):
-        # the move is the check itself, a comment. In the measured run the
-        # operator read each finished issue with two calls before it.
-        whole = "report" in item and not item.get("clipped")
-        here = "; its report is in work.to_check" if whole else ""
+        # A row that is whole is what the check reads (M6): what the issue
+        # asked, what its completer reported or said, and its commits. The
+        # move is the check itself, a comment. In the measured runs the
+        # operator read each finished issue with two calls before it, and
+        # went on doing so while the row carried only a report, because most
+        # completions were filed without one.
+        whole = not item.get("clipped")
+        here = (
+            "; what it asked and what was said of it are in work.to_check"
+            if whole
+            else ""
+        )
         if item.get("closed"):
             # Closed by its completer, which is not a check of it (D85).
             what = (
@@ -768,18 +807,21 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     )
     for item in sent_back:
         item[authorship.KEY] = deciders.get(item["decided_by"]["id"])
-    # A to-check row's report is its completer's words (M6): the report and
-    # each result and evidence item in it say so, as every desk object that
-    # holds another account's text does.
+    # A to-check row's report and note are its completer's words (M6): each,
+    # and each result and evidence item in the report, says so, as every desk
+    # object that holds another account's text does. The row's body is its
+    # issue's, stamped with the issue ref above.
     completers = authorship.accounts(
         conn,
         (item["completed_by"]["id"] for item in work["to_check"]["items"]),
     )
     for item in work["to_check"]["items"]:
+        author = completers.get(item["completed_by"]["id"])
+        if "note" in item:
+            item["note"][authorship.KEY] = author
         report = item.get("report")
         if report is None:
             continue
-        author = completers.get(item["completed_by"]["id"])
         report[authorship.KEY] = author
         for name in ("results", "evidence"):
             for entry in report.get(name, []):

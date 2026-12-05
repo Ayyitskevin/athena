@@ -187,9 +187,12 @@ def test_the_memory_is_the_processes_and_explain_answers_whole(team):
     # explain=true answers what REST answers.
     explained, _ = _read(seat, issue_id=item["id"], explain=True)
     assert _pages(explained)["How we work"]["body"]["text"] == CONVENTIONS
-    # The brief packet carries no project, and is untouched.
+    # The brief packet carries the project so a session is sent its rules
+    # once (D95, tests/test_claim_carries_project_rules.py): all of it went
+    # above, so here it is one stub.
     brief, _ = _read(seat, issue_id=item["id"], brief=True)
-    assert "project" not in brief
+    assert brief["project"]["unchanged"] is True
+    assert "description" not in brief["project"]
 
 
 def test_a_page_the_packet_clipped_is_never_a_stub(team):

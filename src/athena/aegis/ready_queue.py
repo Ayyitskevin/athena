@@ -53,6 +53,7 @@ import sqlite3
 
 from athena.aegis import (
     claim_handoffs,
+    comments,
     dependencies,
     forge,
     issue_etags,
@@ -72,11 +73,20 @@ SCHEMA = "athena.ready_queue.v1"
 READY_LIMIT = 20
 MAX_READY_LIMIT = 50
 
-#: How much of an issue's body each ready item opens with (M1, D89): about
-#: this many characters, cut at a line. Operators write "ask me before you
-#: build" in an issue's opening lines; a seat that saw titles alone learned an
-#: issue wanted the operator only when it reached the issue, a round later.
+#: How much of an issue's body each ready item opens with at least (M1, D89):
+#: about this many characters, cut at a line. Operators write "ask me before
+#: you build" in an issue's opening lines; a seat that saw titles alone learned
+#: an issue wanted the operator only when it reached the issue, a round later.
 OPENING_CHARS = 300
+#: What the openings of one lane share (D96), and the most one of them takes.
+#: A full lane (READY_LIMIT issues at OPENING_CHARS each) is 6,000 characters;
+#: a short queue shares half of that, so its bodies arrive whole when they are
+#: short. In the measured runs the issues ran 268 to 698 characters and each
+#: seat had four queued: the 300-character openings cut seven of the eight,
+#: and a seat read three to six of them with get_issue before it asked or
+#: claimed anything.
+OPENINGS_BUDGET = 3_000
+OPENING_MAX = 1_000
 
 #: What the ready lane means, and what the lane of work it holds back means.
 #: The answer glossary (aegis/answer_glossary.py) serves both once; a lean desk
@@ -88,9 +98,11 @@ READY_MEANING = (
     "you are the assignee, a delegated contributor or an admin, and not "
     "awaiting an answer (the desk's not_offered says why). `total` counts "
     "the same rule before `limit` and is what claim_next_ready can serve. "
-    "Each item's `opening` is the start of the issue's body, about 300 "
-    "characters cut at a line, in its author's words: `clipped` says there "
-    "is more and `next` reads the rest. `issue_etag` is the If-Match a direct "
+    "Each item's `opening` is the start of the issue's body, in its author's "
+    "words: whole when the lane's openings fit 3,000 characters together "
+    "(1,000 at most each), else cut at a line, never below about 300 "
+    "characters; `clipped` says there is more and `next` reads the rest. "
+    "`issue_etag` is the If-Match a direct "
     "claim_issue takes, as get_issue's `_etag`. What an issue needs from the "
     "operator, ask before you build: claim_issue with that tag, then "
     "yield_claim with the question. "
@@ -117,11 +129,12 @@ BLOCKED_MEANING = (
     "Nothing is asked of you: wait for the blocker (wait_for_events with kind "
     "issue and target), or do other work."
 )
-#: What the desk's To check rows carry of their report, success criteria and
-#: commits together, in characters of compact JSON (M6 of
-#: docs/plans/MEASURED_SPEC.md). Each row shown has an equal share, so five
-#: rows fit the MCP desk's 16,000 characters beside the other lanes, and a
-#: lone row may be as long as a whole report the claim command accepts.
+#: What the desk's To check rows carry of their issue's body, their report,
+#: their completer's note and their commits together, in characters of compact
+#: JSON (M6 of docs/plans/MEASURED_SPEC.md). Each row shown has an equal
+#: share, so five rows fit the MCP desk's 16,000 characters beside the other
+#: lanes, and a lone row may be as long as a whole report the claim command
+#: accepts.
 TO_CHECK_DETAIL_CHARS = 8_000
 TO_CHECK_MEANING = (
     "issues you answer for (you created or are assigned the issue or its "
@@ -133,17 +146,19 @@ TO_CHECK_MEANING = (
     "completed it. A row marked closed was closed by its completer, which is "
     "not a check: it stays 7 days unless one of you comments that it is "
     "checked or reopens it with what is missing. Each row carries what its "
-    "check reads: report, the completion report as its completer wrote it "
-    "(results with their states, evidence, verdict, findings, unfinished, "
-    "uncertainty; not usage); issue.success_criteria, the text under the issue "
-    "body's success or acceptance criteria heading; and ci_commits, every "
-    "commit a forge source reported CI for, newest first, each with its checks "
-    "combined and counted by state, and its source. ci is the newest of them "
-    "in brief; the work context lists its checks. The rows share "
-    f"{TO_CHECK_DETAIL_CHARS:,} characters of report, criteria and commits "
-    "equally; a row over its share is cut (a cut text ends in an ellipsis, a "
-    "list keeps its first items) and says clipped, with next naming "
-    "get_issue_work_context, which reads it whole."
+    "check reads, so a row that is not clipped needs no other read: "
+    "issue.body, what the issue asked; report, the completion report as its "
+    "completer wrote it (results with their states, evidence, verdict, "
+    "findings, unfinished, uncertainty; not usage); note, the newest comment "
+    "its completer wrote on it; comments, how many the issue holds; and "
+    "ci_commits, every commit a forge source reported CI for, newest first, "
+    "each with its checks combined and counted by state, and its source. ci "
+    "is the newest of them in brief; the work context lists its checks. The "
+    f"rows share {TO_CHECK_DETAIL_CHARS:,} characters of these equally; a row "
+    "over its share is cut (its body down to issue.success_criteria when it "
+    "has that part; a cut text ends in an ellipsis, a list keeps its first "
+    "items) and says clipped, with next naming get_issue_work_context, which "
+    "reads it whole."
 )
 #: How long a completion its completer closed stays to check (D85): long
 #: enough for a weekly look, and bounded, since a closed issue its checker is
@@ -675,8 +690,9 @@ def _openings(
     conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict
 ) -> dict[int, dict]:
     """Each issue's :func:`opening`, by id; an issue whose body is empty (or
-    blank) has none. One read of at most ``OPENING_CHARS`` + 1 characters per
-    issue past its leading blank space, by key, and one for the authors.
+    blank) has none. One read of at most ``OPENING_MAX`` + 1 characters per
+    issue past its leading blank space, by key, and one for the authors. The
+    lane's openings share :data:`OPENINGS_BUDGET` (:func:`opening_share`).
 
     The issues are the lane's own rows, which the ready rule already limited
     to what the actor may see, so this shows no body the actor could not read
@@ -690,7 +706,7 @@ def _openings(
         "SELECT id, body, length(body) AS total, "
         "length(body) - length(ltrim(body, char(32, 9, 10, 13))) AS lead "
         f"FROM issues WHERE id IN ({placeholders}))",
-        [OPENING_CHARS + 1, *issue_ids],
+        [OPENING_MAX + 1, *issue_ids],
     ).fetchall()
     found = {
         int(row["id"]): row
@@ -698,6 +714,9 @@ def _openings(
         if row["head"] and row["total"] > row["lead"]
     }
     authors = authorship.issue_text_authors(conn, list(found), actor=actor)
+    limit = opening_share(
+        [int(row["total"]) - int(row["lead"]) for row in found.values()]
+    )
     return {
         issue_id: opening(
             row["head"],
@@ -705,41 +724,67 @@ def _openings(
             start=int(row["lead"]),
             rest=int(row["total"]) - int(row["lead"]),
             author=authors.get(issue_id),
+            limit=limit,
         )
         for issue_id, row in found.items()
     }
 
 
+def opening_share(lengths: list[int]) -> int:
+    """How many characters each opening of one lane may take (D96), given the
+    length of each body: the most that keeps them within
+    :data:`OPENINGS_BUDGET` together when every body no longer than it is
+    whole, between ``OPENING_CHARS`` and ``OPENING_MAX``. Short bodies leave
+    their unused share to the longer ones. A lane with more bodies than the
+    budget holds at ``OPENING_CHARS`` each gives each that much, as a lane did
+    before the openings shared anything."""
+    remaining, left = OPENINGS_BUDGET, len(lengths)
+    for length in sorted(min(length, OPENING_MAX) for length in lengths):
+        share = remaining // left
+        if length > share:
+            return max(OPENING_CHARS, share)
+        remaining -= length
+        left -= 1
+    return OPENING_MAX
+
+
 def opening(
-    head: str, *, issue_id: int, start: int, rest: int, author: dict | None
+    head: str,
+    *,
+    issue_id: int,
+    start: int,
+    rest: int,
+    author: dict | None,
+    limit: int = OPENING_CHARS,
 ) -> dict:
     """The opening of an issue's body (M1): ``text``, ``clipped``, the call
     that reads the rest (``next``, null when nothing is cut) and the text's
     ``authored_by``.
 
     ``head`` is the body from ``start`` (past its leading blank space) on, at
-    least ``OPENING_CHARS`` + 1 characters of it when there are that many;
-    ``rest`` is how many characters the body has from ``start``. A body that
-    fits is whole. A longer one is cut after its last line within
-    ``OPENING_CHARS`` characters, so no line is shown in part; when that line
-    ends in the window's first half (a heading over one long paragraph), it is
-    cut at the last space instead, and failing that at the limit itself.
-    ``next`` is ``get_issue`` with ``body_offset`` at the first character not
-    shown, so it reads exactly the rest."""
-    if rest <= OPENING_CHARS:
+    least ``limit`` + 1 characters of it when there are that many; ``rest`` is
+    how many characters the body has from ``start``. A body that fits is
+    whole. A longer one is cut after its last line within ``limit``
+    characters, so no line is shown in part; when that line ends in the
+    window's first half (a heading over one long paragraph), it is cut at the
+    last space instead, and failing that at the limit itself. ``next`` is
+    ``get_issue`` with ``body_offset`` at the first character not shown, so it
+    reads exactly the rest. ``limit`` is the lane's share
+    (:func:`opening_share`)."""
+    if rest <= limit:
         return {
             "text": head.rstrip(),
             "clipped": False,
             "next": None,
             authorship.KEY: author,
         }
-    window = head[: OPENING_CHARS + 1]
-    half = OPENING_CHARS // 2
+    window = head[: limit + 1]
+    half = limit // 2
     cut = window.rfind("\n")
     if cut < half:
         cut = window.rfind(" ")
     if cut < half:
-        shown, resume = OPENING_CHARS, OPENING_CHARS
+        shown, resume = limit, limit
     else:
         shown, resume = cut, cut + 1
     return {
@@ -1125,7 +1170,7 @@ def build_to_check(
             if report:
                 item["report"] = report
         items.append(item)
-    _with_criteria(conn, items)
+    _with_asked_and_said(conn, items)
     # What the forge's CI said of each commit it reported (operator
     # specification O6, M6): absent when no source reported any. ``ci`` is
     # the newest commit in brief, as the work context's own block names it.
@@ -1146,11 +1191,18 @@ def build_to_check(
     }
 
 
-def _with_criteria(conn: sqlite3.Connection, items: list[dict]) -> None:
-    """Each row's issue's success criteria (M6): the text under its body's
-    success or acceptance criteria heading, by the work order's own rule
-    (``work_order.sections``), on the issue ref whose text it is. Absent when
-    the body has no such part. The bodies of the rows shown, by key."""
+def _with_asked_and_said(conn: sqlite3.Connection, items: list[dict]) -> None:
+    """What each row's issue asked and what its completer said of it (M6).
+
+    ``issue.body`` is the issue's body, on the issue ref whose text it is:
+    a check compares the work with what was asked, and the success criteria
+    alone often say only "the rules above hold". ``note`` is the newest
+    comment the completer wrote on the issue, when there is one, and
+    ``comments`` how many the issue holds, so a checker can tell an empty
+    thread from one worth reading. In the measured runs the operator read
+    each finished issue with ``get_issue`` and ``list_issue_comments`` (24 to
+    46 calls a run, about half of what it asked Athena) because the row
+    carried neither. The rows shown, each by key."""
     if not items:
         return
     ids = [item["issue"]["id"] for item in items]
@@ -1161,17 +1213,25 @@ def _with_criteria(conn: sqlite3.Connection, items: list[dict]) -> None:
             f"SELECT id, body FROM issues WHERE id IN ({placeholders})", ids
         )
     }
+    counts = comments.count_on(conn, ids)
     for item in items:
-        criteria = work_order.sections(bodies.get(item["issue"]["id"])).get(
-            "success_criteria"
-        )
-        if criteria:
-            item["issue"]["success_criteria"] = criteria
+        issue_id = item["issue"]["id"]
+        body = (bodies.get(issue_id) or "").strip()
+        if body:
+            item["issue"]["body"] = body
+        item["comments"] = counts.get(issue_id, 0)
+        said = comments.newest_by(conn, issue_id, item["completed_by"]["id"])
+        if said is not None and said["body"].strip():
+            item["note"] = {
+                "comment_id": int(said["id"]),
+                "text": said["body"].strip(),
+                "at": said["created_at"],
+            }
 
 
 #: The keys of a to-check row that its check reads, beside its issue's
-#: ``success_criteria``; together they are what its share bounds.
-_CHECK_DETAIL = ("report", "ci_commits")
+#: ``body``; together they are what its share bounds.
+_CHECK_DETAIL = ("report", "note", "ci_commits")
 #: How a row over its share is cut: every text to the first of these lengths
 #: that fits, its lists whole; then every list to the first of these lengths
 #: that fits, its texts at the shortest.
@@ -1181,11 +1241,13 @@ _CUT = "\u2026"
 
 
 def check_detail_text(row: dict) -> str:
-    """A to-check row's report, success criteria and commits, as the compact
-    JSON :data:`TO_CHECK_DETAIL_CHARS` measures."""
+    """A to-check row's body (or the success criteria a cut left of it),
+    report, note and commits, as the compact JSON
+    :data:`TO_CHECK_DETAIL_CHARS` measures."""
     detail = {key: row[key] for key in _CHECK_DETAIL if key in row}
-    if "success_criteria" in row["issue"]:
-        detail["success_criteria"] = row["issue"]["success_criteria"]
+    for part in ("body", "success_criteria"):
+        if part in row["issue"]:
+            detail[part] = row["issue"][part]
     return json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -1220,12 +1282,22 @@ def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
     for key in _CHECK_DETAIL:
         if key in whole:
             row[key] = copy.deepcopy(whole[key])
-    if "success_criteria" in whole["issue"]:
-        row["issue"]["success_criteria"] = _cut_text(
-            whole["issue"]["success_criteria"], cap, at_line=True
-        )
+    body = whole["issue"].get("body")
+    if body is not None:
+        # A body that must be cut gives way to its success criteria, the part
+        # a check reads first, by the work order's own rule; a body with no
+        # such part is cut at a line.
+        criteria = work_order.sections(body).get("success_criteria")
+        row["issue"].pop("body", None)
+        row["issue"].pop("success_criteria", None)
+        if criteria:
+            row["issue"]["success_criteria"] = _cut_text(criteria, cap, at_line=True)
+        else:
+            row["issue"]["body"] = _cut_text(body, cap, at_line=True)
     if "report" in row:
         row["report"] = _capped(row["report"], cap)
+    if "note" in row:
+        row["note"]["text"] = _cut_text(row["note"]["text"], cap, at_line=False)
     if keep is None:
         return
     report = row.get("report", {})
@@ -1239,8 +1311,8 @@ def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
 
 
 def fit_to_check(lane: dict) -> None:
-    """Hold each row's report, success criteria and commits to its equal share
-    of :data:`TO_CHECK_DETAIL_CHARS` (M6), in place. A row over its share is
+    """Hold each row's body, report, note and commits to its equal share of
+    :data:`TO_CHECK_DETAIL_CHARS` (M6), in place. A row over its share is
     cut, least first: its texts, then its lists, keeping what was written
     first. It then says ``clipped`` and names, as ``next``, the work context
     that reads the issue whole. The desk calls this once its rows carry their
