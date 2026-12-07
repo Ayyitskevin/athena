@@ -127,8 +127,12 @@ def test_every_text_a_lean_answer_leaves_out_is_in_the_glossary(workspace):
     seeded, sol, _anonymous = workspace
     rendered = answer_glossary.render()
     seen: set[tuple[str, tuple[str, ...]]] = set()
-    for name, route in _routes(seeded).items():
-        full = _ok(sol.get(route))
+    # The operator's desk too: an administrator's lane (P3) is on no other.
+    operator = client_as(sol.app, user_id=seeded["ids"]["operator"])
+    reads = [(name, sol, route) for name, route in _routes(seeded).items()]
+    reads.append(("operator desk", operator, "/desk"))
+    for name, reader, route in reads:
+        full = _ok(reader.get(route))
         for entry, value in answer_glossary.explanations(full):
             path = answer_glossary.dotted(entry.path)
             assert value == entry.text, (name, path)

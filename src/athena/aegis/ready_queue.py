@@ -136,6 +136,8 @@ BLOCKED_MEANING = (
 #: lanes, and a lone row may be as long as a whole report the claim command
 #: accepts.
 TO_CHECK_DETAIL_CHARS = 8_000
+#: How many of the reader's own comments a to-check row shows (P1).
+TO_CHECK_YOURS_LIMIT = 3
 TO_CHECK_MEANING = (
     "issues you answer for (you created or are assigned the issue or its "
     "parent, or delegated it) on which another account completed its claim, "
@@ -150,21 +152,39 @@ TO_CHECK_MEANING = (
     "issue.body, what the issue asked; report, the completion report as its "
     "completer wrote it (results with their states, evidence, verdict, "
     "findings, unfinished, uncertainty; not usage); note, the newest comment "
-    "its completer wrote on it; more_comments, how many other comments on it "
-    "you did not write (0: the row shows all that was said to you); and "
-    "ci_commits, every commit a forge source reported CI for, newest first, "
-    "each with its checks combined and counted by state, and its source. ci "
-    "is the newest of them in brief; the work context lists its checks. The "
-    f"rows share {TO_CHECK_DETAIL_CHARS:,} characters of these equally; a row "
-    "over its share is cut (its body down to issue.success_criteria when it "
-    "has that part; a cut text ends in an ellipsis, a list keeps its first "
-    "items) and says clipped, with next naming get_issue_work_context, which "
-    "reads it whole."
+    "its completer wrote on it; yours, your own newest "
+    f"{TO_CHECK_YOURS_LIMIT} comments on it, newest first (what you answered, "
+    "approved or changed, which the work is checked against too); "
+    "more_comments, how many comments on it the row does not show (0: the row "
+    "shows the whole thread); and ci_commits, every commit a forge source "
+    "reported CI for, newest first, each with its checks combined and counted "
+    "by state, and its source. ci is the newest of them in brief; the work "
+    f"context lists its checks. The rows share {TO_CHECK_DETAIL_CHARS:,} "
+    "characters of these, a row that needs less than an equal share leaving "
+    "the rest to the others; a row over its share is cut (its body down to "
+    "issue.success_criteria when it has that part; a cut text ends in an "
+    "ellipsis, a list keeps its first items) and says clipped, with next "
+    "naming get_issue_work_context, which reads it whole."
 )
 #: How long a completion its completer closed stays to check (D85): long
 #: enough for a weekly look, and bounded, since a closed issue its checker is
 #: content with has nothing that takes it off but a comment.
 TO_CHECK_CLOSED_WINDOW = timedelta(days=7)
+#: How many answered completions the checked lane shows (P2).
+CHECKED_LIMIT = 10
+#: How much of an answering comment a checked row quotes.
+CHECKED_SAID_CHARS = 120
+CHECKED_MEANING = (
+    "the other side of to_check: completions on issues you answer for, from "
+    "the last 7 days, that you or another account who answers for them has "
+    "answered since, the newest answer first. Each row names the issue, who "
+    "completed it and when, closed when it is, and its answer: by, at, how "
+    "(commented, changed_status, assigned, unassigned or claimed) and text, "
+    "a comment's opening words (with its comment_id) or the act's own words, "
+    "such as a status change. Nothing waits on you here: it says what was "
+    "checked or sent back, so a thread need not be opened to find that out. "
+    "Read-only."
+)
 #: Who answers a completion for ``build_to_check``: the act ``rqa`` is by the
 #: issue's or its parent's creator or assignee, or by the account that
 #: delegated the issue to its completer (``tc``). Over the query's aliases
@@ -294,15 +314,57 @@ def answered_sql(
         if humans_only
         else ""
     )
+    where, params = _answer_where(
+        issue_ref=issue_ref,
+        after_ref=after_ref,
+        settler_ref=settler_ref,
+        answerer_sql=answerer_sql,
+        humans=humans,
+    )
     return (
-        "EXISTS (SELECT 1 FROM activity rqa "
-        f"WHERE rqa.target_kind = 'issue' AND rqa.target_id = {issue_ref} "
-        f"AND rqa.id > {after_ref} AND rqa.imported_at IS NULL "
+        "EXISTS (SELECT 1 FROM activity rqa WHERE rqa.imported_at IS NULL "
+        f"AND {where})",
+        params,
+    )
+
+
+def first_answer_sql(
+    *, issue_ref: str, after_ref: str, settler_ref: str, answerer_sql: str
+) -> tuple[str, list]:
+    """The id of the act that answered a settlement, by :func:`answered_sql`'s
+    own rule: the oldest one, or NULL while none has (P2)."""
+    where, params = _answer_where(
+        issue_ref=issue_ref,
+        after_ref=after_ref,
+        settler_ref=settler_ref,
+        answerer_sql=answerer_sql,
+    )
+    return (
+        "(SELECT rqa.id FROM activity rqa WHERE rqa.imported_at IS NULL "
+        f"AND {where} ORDER BY rqa.id LIMIT 1)",
+        params,
+    )
+
+
+def _answer_where(
+    *,
+    issue_ref: str,
+    after_ref: str,
+    settler_ref: str,
+    answerer_sql: str,
+    humans: str = "",
+) -> tuple[str, list]:
+    """What else makes the native act ``rqa`` an answer to the settlement
+    ``after_ref``: each caller states the native filter itself, which the
+    imported-at guard reads in its own text."""
+    return (
+        f"rqa.target_kind = 'issue' AND rqa.target_id = {issue_ref} "
+        f"AND rqa.id > {after_ref} "
         f"AND rqa.verb IN ({_ANSWER_LIST}) "
         f"AND rqa.actor_id != {settler_ref} "
         "AND rqa.actor_id NOT IN (SELECT rqu.id FROM users rqu "
         f"WHERE rqu.email = ? AND rqu.is_agent = 1){humans}"
-        f"{f' AND ({answerer_sql})' if answerer_sql else ''})",
+        f"{f' AND ({answerer_sql})' if answerer_sql else ''}",
         [AUTOMATION_ACTOR_EMAIL],
     )
 
@@ -1192,6 +1254,141 @@ def build_to_check(
     }
 
 
+def build_checked(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    now: datetime | None = None,
+    limit: int = CHECKED_LIMIT,
+) -> dict:
+    """The other side of :func:`build_to_check` (P2): completions from the
+    last :data:`TO_CHECK_CLOSED_WINDOW` on issues the actor answers for that
+    one of the accounts who answer for them has answered, by
+    :func:`answered_sql`'s rule narrowed as the to-check lane narrows it.
+    Each row names the answer, the oldest act after the newest completion:
+    who, when, which verb and, for a comment, its opening words. Newest
+    answer first.
+
+    In the measured runs the operator's last check-in found an empty desk and
+    read the thread of every issue in the project, 10 to 14 calls, to learn
+    what the lane had already decided: that each completion had been checked
+    by it, and which had been sent back. Visibility is the actor's, for the
+    issue and for both events. Read-only; the caller owns the snapshot."""
+    _require_limit(limit)
+    me = int(actor["id"])
+    current = _now(now)
+    since = leases.clock_stamp(current - TO_CHECK_CLOSED_WINDOW)
+    vis_sql, vis_params = _visibility(conn, actor)
+    completed_gate, completed_params = access.event_visibility_clause(
+        conn, actor, alias="tc"
+    )
+    answer_gate, answer_params = access.event_visibility_clause(conn, actor, alias="ra")
+    first, first_params = first_answer_sql(
+        issue_ref="i.id",
+        after_ref="tc.id",
+        settler_ref="tc.actor_id",
+        answerer_sql=ANSWERS_FOR_SQL,
+    )
+    gates = "".join(f" AND ({gate})" for gate in (completed_gate, answer_gate) if gate)
+    rows = conn.execute(
+        # The issues of every native completion in the window, off the verb
+        # and time index, as the to-check lane's own candidate set.
+        "WITH candidate(id) AS ("
+        "SELECT wc.target_id FROM activity wc "
+        "INDEXED BY idx_activity_verb_window "
+        "WHERE wc.verb = 'claim_completed' AND wc.created_at >= ? "
+        "AND wc.imported_at IS NULL AND wc.target_kind = 'issue') "
+        "SELECT i.id, i.title, i.project_seq, p.key AS project_key, "
+        "tc.actor_id AS completer_id, tu.name AS completer_name, "
+        "tc.created_at AS completed_at, i.status_closed, "
+        "ra.id AS answer_id, ra.actor_id AS answerer_id, ru.name AS answerer_name, "
+        "ra.verb AS answer_verb, ra.created_at AS answered_at, "
+        "ra.detail AS answer_detail, "
+        "COUNT(*) OVER () AS lane_total "
+        "FROM (SELECT DISTINCT id FROM candidate) c "
+        "CROSS JOIN issues i ON i.id = c.id "
+        "LEFT JOIN projects p ON p.id = i.project_id "
+        "LEFT JOIN issues tp ON tp.id = i.parent_id "
+        "JOIN activity tc ON tc.id = (SELECT ts.id FROM activity ts "
+        "WHERE ts.target_kind = 'issue' AND ts.target_id = i.id "
+        f"AND ts.verb IN ({_SETTLEMENT_LIST}) AND ts.imported_at IS NULL "
+        "ORDER BY ts.id DESC LIMIT 1) "
+        "JOIN users tu ON tu.id = tc.actor_id "
+        f"JOIN activity ra ON ra.id = {first} "
+        "JOIN users ru ON ru.id = ra.actor_id "
+        "WHERE i.archived_at IS NULL "
+        "AND tc.verb = 'claim_completed' AND tc.actor_id != ? "
+        "AND tc.created_at >= ? "
+        "AND (i.created_by = ? OR i.assignee_id = ? "
+        "OR tp.created_by = ? OR tp.assignee_id = ? "
+        "OR EXISTS (SELECT 1 FROM issue_contributors td "
+        "WHERE td.issue_id = i.id AND td.user_id = tc.actor_id "
+        "AND td.added_by = ?))"
+        f"{vis_sql}{gates} "
+        "ORDER BY ra.id DESC LIMIT ?",
+        [
+            since,
+            *first_params,
+            me,
+            since,
+            *[me] * 5,
+            *vis_params,
+            *completed_params,
+            *answer_params,
+            limit,
+        ],
+    ).fetchall()
+    items = []
+    for row in rows:
+        item: dict = {
+            "issue": {"id": int(row["id"]), "key": _key(row), "title": row["title"]},
+            "completed_by": {
+                "id": int(row["completer_id"]),
+                "name": row["completer_name"],
+            },
+            "completed_at": row["completed_at"],
+        }
+        if row["status_closed"]:
+            item["closed"] = True
+        answer: dict = {
+            "by": {"id": int(row["answerer_id"]), "name": row["answerer_name"]},
+            "at": row["answered_at"],
+            "how": row["answer_verb"],
+        }
+        said = (
+            comments.said_at(
+                conn,
+                int(row["id"]),
+                int(row["answerer_id"]),
+                at=row["answered_at"],
+                event_id=int(row["answer_id"]),
+                chars=CHECKED_SAID_CHARS,
+            )
+            if row["answer_verb"] == "commented"
+            else None
+        )
+        if said is not None:
+            text = said["excerpt"].strip()
+            if said["body_chars"] > CHECKED_SAID_CHARS:
+                text = said["excerpt"].rstrip() + _CUT
+            answer["comment_id"] = said["id"]
+            answer["text"] = text
+        elif row["answer_detail"] and row["answer_verb"] != "commented":
+            answer["text"] = _cut_text(
+                str(row["answer_detail"]), CHECKED_SAID_CHARS, at_line=False
+            )
+        item["answer"] = answer
+        items.append(item)
+    total = int(rows[0]["lane_total"]) if rows else 0
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "clipped": total > len(items),
+        "meaning": CHECKED_MEANING,
+    }
+
+
 def _with_asked_and_said(
     conn: sqlite3.Connection, items: list[dict], *, reader_id: int
 ) -> None:
@@ -1207,8 +1404,17 @@ def _with_asked_and_said(
     issue with ``get_issue`` and ``list_issue_comments`` (24 to 46 calls a
     run, about half of what it asked Athena) because the row carried neither.
     A first build counted every comment: the operator opened each thread
-    whose one comment was its own answer, and none whose count was 0. The
-    rows shown, each by key."""
+    whose one comment was its own answer, and none whose count was 0.
+
+    ``yours`` is what the reader itself wrote on the issue, newest first
+    (P1): an answer, an approval, a change of scope, which the work is
+    checked against as much as the body is. Leaving them uncounted did not
+    stop the reads: an operator that starts each check-in with no memory
+    opened the thread of every issue on which it had answered a question or
+    changed the scope, to compare the work with what it said (17 of 57
+    thread reads in three runs). ``more_comments`` counts what the row does
+    not show, the reader's older comments included. The rows shown, each by
+    key."""
     if not items:
         return
     ids = [item["issue"]["id"] for item in items]
@@ -1228,19 +1434,36 @@ def _with_asked_and_said(
         said = comments.newest_by(conn, issue_id, item["completed_by"]["id"])
         if said is not None and not said["body"].strip():
             said = None
-        # The note is one of the comments the reader did not write.
-        item["more_comments"] = max(counts.get(issue_id, 0) - int(said is not None), 0)
+        mine, written = comments.newest_page_by(
+            conn, issue_id, reader_id, limit=TO_CHECK_YOURS_LIMIT
+        )
+        # The note is one of the comments the reader did not write; the
+        # reader's comments past the newest few are not shown either.
+        item["more_comments"] = max(
+            counts.get(issue_id, 0) - int(said is not None), 0
+        ) + max(written - len(mine), 0)
         if said is not None:
             item["note"] = {
                 "comment_id": int(said["id"]),
                 "text": said["body"].strip(),
                 "at": said["created_at"],
             }
+        yours = [
+            {
+                "comment_id": int(comment["id"]),
+                "text": comment["body"].strip(),
+                "at": comment["created_at"],
+            }
+            for comment in mine
+            if comment["body"].strip()
+        ]
+        if yours:
+            item["yours"] = yours
 
 
 #: The keys of a to-check row that its check reads, beside its issue's
 #: ``body``; together they are what its share bounds.
-_CHECK_DETAIL = ("report", "note", "ci_commits")
+_CHECK_DETAIL = ("report", "note", "yours", "ci_commits")
 #: How a row over its share is cut: every text to the first of these lengths
 #: that fits, its lists whole; then every list to the first of these lengths
 #: that fits, its texts at the shortest.
@@ -1251,7 +1474,7 @@ _CUT = "\u2026"
 
 def check_detail_text(row: dict) -> str:
     """A to-check row's body (or the success criteria a cut left of it),
-    report, note and commits, as the compact JSON
+    report, note, the reader's own comments and commits, as the compact JSON
     :data:`TO_CHECK_DETAIL_CHARS` measures."""
     detail = {key: row[key] for key in _CHECK_DETAIL if key in row}
     for part in ("body", "success_criteria"):
@@ -1307,8 +1530,13 @@ def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
         row["report"] = _capped(row["report"], cap)
     if "note" in row:
         row["note"]["text"] = _cut_text(row["note"]["text"], cap, at_line=False)
+    for comment in row.get("yours", []):
+        comment["text"] = _cut_text(comment["text"], cap, at_line=False)
     if keep is None:
         return
+    if "yours" in row:
+        # Newest first, so the comments kept are the latest said.
+        row["yours"] = row["yours"][: max(keep, 1)]
     report = row.get("report", {})
     for name in ("results", "evidence", "unfinished", "uncertainty"):
         if name in report:
@@ -1319,21 +1547,41 @@ def _cut_row(whole: dict, row: dict, cap: int, keep: int | None) -> None:
         commits["clipped"] = True
 
 
+def _shares(sizes: list[int], total: int) -> list[int]:
+    """Each row's share of ``total``: what it needs when that is no more
+    than an equal share of what is left, the smallest first, and an equal
+    share of the rest for every row that needs more (P1). Rows that all need
+    more than an equal share get exactly that."""
+    shares = [0] * len(sizes)
+    left, rows = total, len(sizes)
+    for index in sorted(range(len(sizes)), key=lambda at: sizes[at]):
+        equal = left // rows
+        shares[index] = min(sizes[index], equal)
+        left -= shares[index]
+        rows -= 1
+    return shares
+
+
 def fit_to_check(lane: dict) -> None:
-    """Hold each row's body, report, note and commits to its equal share of
-    :data:`TO_CHECK_DETAIL_CHARS` (M6), in place. A row over its share is
-    cut, least first: its texts, then its lists, keeping what was written
-    first. It then says ``clipped`` and names, as ``next``, the work context
-    that reads the issue whole. The desk calls this once its rows carry their
-    authors, so a share counts what the desk sends."""
+    """Hold each row's body, report, note, own comments and commits to its
+    share of :data:`TO_CHECK_DETAIL_CHARS` (M6), in place: a row that needs
+    less than an equal share leaves the rest to the rows that need more
+    (P1). A row over its share is cut, least first: its texts, then its
+    lists, keeping what was written first (of the reader's own comments and
+    the commits, the newest). It then says ``clipped`` and names, as
+    ``next``, the work context that reads the issue whole. The desk calls
+    this once its rows carry their authors, so a share counts what the desk
+    sends."""
     items = lane["items"]
     if not items:
         return
-    share = TO_CHECK_DETAIL_CHARS // len(items)
+    shares = _shares(
+        [len(check_detail_text(row)) for row in items], TO_CHECK_DETAIL_CHARS
+    )
     trials = [(cap, None) for cap in _TEXT_CAPS] + [
         (_TEXT_CAPS[-1], keep) for keep in _LIST_KEEPS
     ]
-    for row in items:
+    for row, share in zip(items, shares, strict=True):
         if len(check_detail_text(row)) <= share:
             continue
         whole = copy.deepcopy(row)

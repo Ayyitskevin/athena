@@ -266,6 +266,14 @@ why = """\
 
 [[guarded]]
 module = "ready_queue.py"
+function = "first_answer_sql"
+pattern = 'rqa\.imported_at IS NULL'
+why = """\
+    the act that answered a settlement, by answered_sql's own definition \
+    (P2): an imported comment must not read as the check of a completion"""
+
+[[guarded]]
+module = "ready_queue.py"
 function = "_latest_settlements"
 pattern = 's\.imported_at IS NULL'
 why = """\
@@ -280,6 +288,16 @@ why = """\
     the mark on a ready row that came back reads the reader's own native \
     completion and the first native answer to it, the ready rule's own pair: \
     an imported comment must not read as someone having answered"""
+
+[[guarded]]
+module = "ready_queue.py"
+function = "build_checked"
+pattern = '(?s)first_answer_sql\(.*wc\.imported_at IS NULL.*ts\.imported_at IS NULL'
+why = """\
+    the other side of build_to_check (P2): a native completion in the window, \
+    the newest native settlement, and the first native answer to it \
+    (first_answer_sql's, guarded above). An imported completion or comment \
+    must not read as work that was checked"""
 
 [[guarded]]
 module = "ready_queue.py"

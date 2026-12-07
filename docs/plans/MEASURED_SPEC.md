@@ -7,8 +7,11 @@ can really improve the project while being intentional with agents and solo
 operators in the forefront." M1 to M10 were built and re-measured; their
 acceptance runs met M1 and missed most of the turn targets, so a second round
 (N1 to N5) was built from those runs' transcripts and re-measured. What moved
-and what did not is under [Acceptance](#acceptance-what-moved).** Requirement
-IDs begin `M`, the second round's `N`. Decision IDs continue the operator
+and what did not is under [Acceptance](#acceptance-what-moved). A third round
+(P1 to P4, 2026-12-07) took the operator's remaining extra calls from the
+same runs' transcripts; its results are under
+[Acceptance, round three](#acceptance-round-three).** Requirement IDs begin
+`M`, the second round's `N`, the third's `P`. Decision IDs continue the operator
 specification's, from D88. The run report is
 [reports/measured-2026-12-04.md](reports/measured-2026-12-04.md).
 
@@ -353,6 +356,26 @@ turns, 46 → at most 30.
   the trail. Notices stay signals: a desk's moves never name one, and the
   session-start hook is what tells a session with nothing asked of it that
   it can mark them read and end.
+- **D98. A To check row shows what its checker said on it.** The reader's
+  own newest three comments, beside the completer's note: a check compares
+  the work with what the checker answered or changed as much as with the
+  body, and a session with no memory does not know what it said. Round two
+  left them out on the grounds that the reader wrote them; the operator then
+  opened each such thread to read them (17 of 57 thread reads in three runs).
+- **D99. The lane's characters go where they are needed.** A row that needs
+  less than an equal share of the 8,000 takes what it needs and leaves the
+  rest to the rows that need more; the total does not grow, so the desk
+  still fits the MCP budget beside the other lanes.
+- **D100. The desk says what its empty lanes cover.** The other side of To
+  check (what was answered this week, and how) is a lane, and the idle move
+  says how many it holds; an administrator's desk carries the approval
+  queue and its idle move says nothing in it waits. An empty desk read as
+  "nothing I was shown", so the operator went looking.
+- **D101. A push waits for the one before it.** Two minutes after a push,
+  nothing else is pushed; what still waits then goes, and a question
+  answered meanwhile never does. The first push is never delayed. With the
+  default 60-second pass most questions asked together already share a
+  pass; the hold makes it so for any interval and any timing.
 
 ## Build order and acceptance
 
@@ -549,3 +572,119 @@ candidate cause: the issues built on TALLY-3 say "the rewrite of the entries
 file that TALLY-3 introduces", and in the folder every agent reads every
 issue, while an Athena seat sees an issue it blocks by title only. Not built:
 showing the opening of each issue a claimed issue blocks would test it.
+
+## Round three: the operator
+
+After round two a seat cost about 1.2 times what it cost with the shared
+folder, and the operator still cost about 1.8 times, on 3.5 times the calls.
+Read call by call, the operator's transcripts in X1 runs A9 to A11 show where
+its extra calls went; the folder operator reads one file per check-in and
+makes 18 to 22 calls a run.
+
+- **A second phone session that found nothing to do.** Two agents asked three
+  questions within ten seconds of each other. The first push opened a short
+  session that read the desk, which showed all three, and answered them; the
+  other two pushes opened a second session, which read the desk and the
+  threads to find them answered. Every run: 3 to 6 calls, $0.15 to $0.19.
+- **Threads opened to read the operator's own words.** A To check row carried
+  what the issue asked and what its completer said, not what the operator
+  had answered, approved or changed on it, and the check is against those
+  too ("the warning is exactly what I tell you"). 17 of the 57 thread reads
+  in the three runs were of such issues.
+- **A sweep at the last check-in.** The desk was empty, and in two of three
+  runs the operator read every issue's thread and history (10 and 14 reads)
+  to learn that each completion had been checked, which the to-check lane
+  had already decided.
+- **`list_approvals` in nearly every session** (4 to 6 a run), because the
+  desk never named the approval queue. No approval was pending in any run.
+
+### P1. A To check row carries what its checker said (D98, D99)
+
+Each row carries `yours`, the reader's own newest three comments on the
+issue, newest first; `more_comments` counts what the row does not show. The
+lane's 8,000 characters are shared by need: a row that needs less than an
+equal share leaves the rest to the rows that need more.
+
+*Measure:* operator thread reads (`get_issue`, `list_issue_comments`,
+`get_issue_history`, `get_issue_work_context`) a run.
+
+### P2. The desk says what was checked (D100)
+
+`work.checked`: completions from the last 7 days on issues the reader answers
+for that one of them has answered, newest answer first, with who answered,
+when, how, and a comment's opening words. The idle move says how many there
+are.
+
+*Measure:* thread reads at the last check-in.
+
+### P3. The approval queue is on the operator's desk (D100)
+
+An administrator's desk carries `asks.approvals`, the pending requests oldest
+first, each with a `decide_approval` move, and its idle move says no
+approval, question or finished work waits on them.
+
+*Measure:* operator `list_approvals` calls a run.
+
+### P4. A push waits for the one before it (D101)
+
+A push waits two minutes after the one before it; a question answered in
+the meantime is never pushed.
+
+*Measure:* phone sessions a run, and the operator's cost.
+
+### Acceptance, round three
+
+The harness, issues, hidden tests, briefs and models are the baseline's.
+Round two's tree (`main` at f9f6c77) ran A9 to A11 two days earlier and A12
+and A13 the same day as the after-runs; round three's tree (97ddd13) ran A14
+to A16. Two folder runs, F6 and F7, ran the same day as both.
+
+| X1, per run | Round two (5) | Round three (3) | Folder (6) |
+|---|---|---|---|
+| Issues landed of 8 | 8, 7, 8, 7, 8 | 8, 8, 7 | 8 in each |
+| Phone sessions | 2 in each | 1 in each | (no phone) |
+| Pushes | 3 in each | 1, 2, 1 | |
+| Operator calls | 70, 76, 70, 76, 71 | 64, 45, 54 | 18 to 23 |
+| Operator thread reads | 21, 26, 10, 26, 16 | 14, 4, 7 | |
+| Thread reads, last check-in | 10, 14, 1, 12, 4 | 5, 0, 1 | |
+| `list_approvals` | 4, 4, 6, 4, 4 | 4, 4, 4 | |
+| Operator cost, $ | 1.59, 1.67, 1.65, 2.09, 1.93 | 1.49, 1.22, 1.35 | 0.92 to 1.06 |
+| of it phone sessions, $ | 0.36, 0.42, 0.42, 0.69, 0.72 | 0.20, 0.19, 0.22 | |
+| of it check-ins, $ | 1.23, 1.25, 1.23, 1.40, 1.21 | 1.29, 1.03, 1.13 | 0.92 to 1.06 |
+
+**What an operator would see.** The same work lands, the change of scope is
+honoured in every run, and nothing is pushed before it is approved. The
+operator costs about $1.35 a run where it cost about $1.79, and makes about
+54 calls where it made 73: 1.3 times the folder's cost where it was 1.8
+times, and 2.5 times its calls where it was 3.4 times. A12's and A13's first
+phone sessions each wrote 53 to 55 thousand tokens to the prompt cache where
+every other run's wrote 13 to 16 thousand, which added about $0.30 to each;
+against A9 to A11 alone (about $1.64) the saving is about $0.29 a run, a
+sixth of the operator's cost.
+
+**By requirement.**
+
+| | Measure | Round two | Round three | |
+|---|---|---|---|---|
+| P1 | Operator thread reads a run | 21, 26, 10, 26, 16 | 14, 4, 7 | moved |
+| P2 | Thread reads at the last check-in | 10, 14, 1, 12, 4 | 5, 0, 1 | moved |
+| P3 | Operator `list_approvals` a run | 4, 4, 6, 4, 4 | 4, 4, 4 | not moved |
+| P4 | Phone sessions a run | 2, 2, 2, 2, 2 | 1, 1, 1 | moved |
+
+**What did not move, and why.** *P3.* The operator calls `list_approvals`
+straight after `my_desk` in every session, from habit, whatever its desk
+says, including the idle move that says no approval waits. The lane stays
+(a pending approval is now on the desk with its `decide_approval` move,
+where it was only on the push and the approvals page), and the requirement
+is reopened. *The check-ins* fell less than the phone did (about $0.11 a
+run against $0.20): the operator still reads each finished change in git and
+runs the tests, as its brief asks and as the folder's operator does.
+
+**Caveats.** Three after-runs. The harness passes the push loop every 10
+seconds; at the default of 60, questions asked together already share a pass
+more often, so P4's saving here is larger than it would be in use. The rows
+the after-runs read named the answer's fields flat (`answered_by`, `said`);
+the built tree groups them as `answer`, with its author, as the ready lane's
+`back_to_you` is. TALLY-3's marker line appeared once on each side (A12 and
+A16), the outcome round two records as one to watch.
+

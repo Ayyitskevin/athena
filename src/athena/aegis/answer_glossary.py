@@ -102,6 +102,7 @@ DESK = Shape(
             ("asks", "worker_kill_requests", "meaning"), desk.WORKER_KILL_MEANING
         ),
         Explained(("asks", "claim_handoffs", "meaning"), desk.CLAIM_HANDOFFS_MEANING),
+        Explained(("asks", "approvals", "meaning"), desk.APPROVALS_MEANING),
         Explained(("work", "protocol"), desk.WORK_PROTOCOL),
         Explained(("work", "ready", "meaning"), ready_queue.READY_MEANING),
         Explained(
@@ -113,6 +114,7 @@ DESK = Shape(
             ready_queue.NOT_OFFERED_MEANING,
         ),
         Explained(("work", "to_check", "meaning"), ready_queue.TO_CHECK_MEANING),
+        Explained(("work", "checked", "meaning"), ready_queue.CHECKED_MEANING),
         Explained(
             ("work", "sub_issues_done", "meaning"),
             work_progress.SUB_ISSUES_DONE_MEANING,

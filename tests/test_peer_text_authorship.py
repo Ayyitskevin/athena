@@ -279,6 +279,19 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     "desk:.next[].tool": (SERVER, "the tool a first move names (AD4)"),
     "desk:.next[].arguments.generation": (ID, "a lease generation the server minted"),
     "desk:.next[].arguments.handoff_token": (ID, "a handoff token the server minted"),
+    # The approval queue on an administrator's desk (P3): a request is the
+    # server's record of a gated call, its requester a name beside an id.
+    "desk:.asks.approvals.meaning": (SERVER, "fixed lane text"),
+    "desk:.asks.approvals.items[].action_kind": (
+        CLOSED,
+        "a gated action kind (issue.close, ...)",
+    ),
+    "desk:.asks.approvals.items[].target.kind": (CLOSED, "the target's kind"),
+    "desk:.asks.approvals.items[].requested_by.name": (
+        NAME,
+        "the requester's display name, whose id is beside it",
+    ),
+    "desk:.asks.approvals.items[].requested_at": (TIME, "server clock"),
     "desk:.asks.questions.items[].asked_by.name": (
         NAME,
         "the display name of the asker; the question carries authored_by",
@@ -399,6 +412,18 @@ NOT_PEER_WRITTEN: dict[str, tuple[str, str]] = {
     "desk:.work.to_check.items[].next.tool": (
         SERVER,
         "the tool that reads a clipped row whole, written by the desk (M6)",
+    ),
+    # The other side of To check (P2): who answered a completion is a name
+    # beside its id; the answer's text carries its answerer.
+    "desk:.work.checked.meaning": (SERVER, "fixed lane text"),
+    "desk:.work.checked.items[].completed_by.name": (
+        NAME,
+        "the completer's display name, whose id is beside it",
+    ),
+    "desk:.work.checked.items[].completed_at": (TIME, "server clock"),
+    "desk:.work.checked.items[].answer.by.name": (
+        NAME,
+        "the answering account's display name, whose id is beside it",
     ),
     "desk:.work.blocked.meaning": (SERVER, "fixed lane text"),
     "desk:.work.sub_issues_done.meaning": (SERVER, "fixed lane text"),

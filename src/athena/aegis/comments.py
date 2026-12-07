@@ -108,6 +108,22 @@ def newest_by(conn: sqlite3.Connection, issue_id: int, author_id: int) -> dict |
     return None if row is None else _comment(row)
 
 
+def newest_page_by(
+    conn: sqlite3.Connection, issue_id: int, author_id: int, *, limit: int
+) -> tuple[list[dict], int]:
+    """The newest ``limit`` comments ``author_id`` wrote on the issue, newest
+    first, and how many they wrote on it in all."""
+    rows = conn.execute(
+        f"{_SELECT} WHERE c.issue_id = ? AND c.author_id = ? ORDER BY c.id DESC LIMIT ?",
+        (issue_id, author_id, limit),
+    ).fetchall()
+    total = conn.execute(
+        "SELECT COUNT(*) AS n FROM comments WHERE issue_id = ? AND author_id = ?",
+        (issue_id, author_id),
+    ).fetchone()["n"]
+    return [_comment(row) for row in rows], int(total)
+
+
 def said_at(
     conn: sqlite3.Connection,
     issue_id: int,

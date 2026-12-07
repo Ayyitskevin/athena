@@ -383,6 +383,12 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             # Questions you can answer (AD5): another account's open blocking
             # question on an issue you created, delegated or are assigned to.
             "questions": _questions_for_me(conn, actor=actor, now=lease_now),
+            # The approval queue, on the desk of whoever decides it (P3).
+            **(
+                {"approvals": _approvals_for_me(conn)}
+                if identity.is_admin(actor)
+                else {}
+            ),
         },
         "work": {
             "protocol": dict(WORK_PROTOCOL),
@@ -405,6 +411,8 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
             ),
             # Finished by another account and left open for you (E5.1).
             "to_check": to_check,
+            # Its other side: what was checked or sent back this week (P2).
+            "checked": ready_queue.build_checked(conn, actor=actor, now=lease_now),
             # Finished underneath, waiting on you to close (Q4.1).
             "sub_issues_done": work_progress.sub_issues_done(
                 conn, actor=actor, owner_id=user_id
@@ -475,6 +483,56 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
     ready_queue.fit_to_check(to_check)
     # The first moves, from this same snapshot (AD4), ahead of every lane.
     return {"schema": desk["schema"], "next": next_moves(desk, now=now), **desk}
+
+
+#: How many pending approvals an administrator's desk shows (P3).
+APPROVALS_LIMIT = 10
+APPROVALS_MEANING = (
+    "the approval queue: actions an agent asked to take that wait on an "
+    "administrator's decision, oldest first. Each row is the request's id, "
+    "action_kind, target and requester; list_approvals reads what each asks "
+    "about, and decide_approval decides it (approve, reject, or send_back "
+    "with a note). Present on an administrator's desk only, so an absent "
+    "lane on a lean desk means none is pending."
+)
+
+
+def _approvals_for_me(conn: sqlite3.Connection) -> dict:
+    """The pending approvals, for an administrator, who decides them (P3).
+
+    In the measured runs the operator called ``list_approvals`` in nearly
+    every session (5 a run), because its desk, the read meant to say what
+    waits on it, never named the approval queue; no approval was pending in
+    any of them. The queue is the whole fleet's, as ``list_approvals`` reads
+    it for an administrator."""
+    pending, total = approvals.pending_page(conn, limit=APPROVALS_LIMIT)
+    names = {
+        int(row["id"]): row["name"]
+        for row in conn.execute(
+            "SELECT id, name FROM users WHERE id IN "
+            f"({','.join('?' for _ in pending) or 'NULL'})",
+            [request.requested_by for request in pending],
+        )
+    }
+    return {
+        "items": [
+            {
+                "id": request.id,
+                "action_kind": request.action_kind,
+                "target": {"kind": request.target_kind, "id": request.target_id},
+                "requested_by": {
+                    "id": request.requested_by,
+                    "name": names.get(request.requested_by),
+                },
+                "requested_at": request.created_at,
+            }
+            for request in pending
+        ],
+        "total": total,
+        "limit": APPROVALS_LIMIT,
+        "clipped": total > len(pending),
+        "meaning": APPROVALS_MEANING,
+    }
 
 
 def _questions_for_me(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict:
@@ -664,6 +722,17 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
             "get_issue_work_context",
             {"issue_id": lease["issue_id"]},
         )
+    for request in asks.get("approvals", {}).get("items", []):
+        # Fixed words, ids and the closed action vocabulary: never a name.
+        add(
+            f"approval #{request['id']} waits on your decision: "
+            f"{request['action_kind']} on {request['target']['kind']} "
+            f"#{request['target']['id']}, asked by account "
+            f"#{request['requested_by']['id']}: read it with list_approvals, "
+            "then decide it",
+            "decide_approval",
+            {"request_id": request["id"]},
+        )
     for question in asks.get("questions", {}).get("items", []):
         if question.get("answered"):
             continue  # answered: it waits on its asker now (D87)
@@ -763,9 +832,27 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 {"kind": "issue", "target": blocker, "after": after},
             )
         else:
+            # What the empty lanes cover (P2, P3): at its last check-in the
+            # measured operator read every issue's thread to learn that each
+            # completion had been checked, and it called list_approvals in
+            # every session because its desk never said there were none.
+            checked = work["checked"]["total"]
+            settled = (
+                f"; the {checked} completion{'s' if checked != 1 else ''} you "
+                "answer for from the last 7 days "
+                f"{'have' if checked != 1 else 'has'} each been answered "
+                "(work.checked)"
+                if checked
+                else ""
+            )
+            covered = (
+                " (no approval, question or finished work waits on you)"
+                if "approvals" in asks
+                else ""
+            )
             add(
-                "nothing is asked of you and nothing is ready: wait here, or end "
-                "the session (the desk keeps what arrives)",
+                f"nothing is asked of you{covered} and nothing is ready{settled}: "
+                "wait here, or end the session (the desk keeps what arrives)",
                 "wait_for_events",
                 {"after": after},
             )
@@ -791,6 +878,7 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
     issue_refs.extend(item["issue"] for item in work["waiting_on"]["items"])
     issue_refs.extend(item["issue"] for item in work["sub_issues_done"]["items"])
     issue_refs.extend(item["issue"] for item in work["to_check"]["items"])
+    issue_refs.extend(item["issue"] for item in work["checked"]["items"])
     for item in work["blocked"]["items"]:
         issue_refs.append(item["issue"])
         issue_refs.extend(item["blocked_by"])
@@ -830,10 +918,13 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
         conn,
         (item["completed_by"]["id"] for item in work["to_check"]["items"]),
     )
+    mine = authorship.accounts(conn, [int(actor["id"])]).get(int(actor["id"]))
     for item in work["to_check"]["items"]:
         author = completers.get(item["completed_by"]["id"])
         if "note" in item:
             item["note"][authorship.KEY] = author
+        for comment in item.get("yours", []):
+            comment[authorship.KEY] = mine
         report = item.get("report")
         if report is None:
             continue
@@ -841,6 +932,12 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
         for name in ("results", "evidence"):
             for entry in report.get(name, []):
                 entry[authorship.KEY] = author
+    # A checked row's answer, its text included, is its answerer's (P2).
+    answerers = authorship.accounts(
+        conn, (item["answer"]["by"]["id"] for item in work["checked"]["items"])
+    )
+    for item in work["checked"]["items"]:
+        item["answer"][authorship.KEY] = answerers.get(item["answer"]["by"]["id"])
     # An open control's payload is its requester's; nobody has settled it, so
     # its result_summary is still empty.
     authorship.stamp(conn, desk["asks"]["run_controls"]["items"], id_key="requested_by")

@@ -175,7 +175,7 @@ skip_empty = false
 # 94.92947/87.35200/93.16902 (M1, M4, M5) and 94.93793/87.33797/93.17324
 # (M2, M3, M5), each lane on its own branch.
 [tool.athena.coverage]
-line_floor = 94.49
+line_floor = 94.74
 branch_floor = 87.03
 combined_floor = 92.91
 excluded_line_count = 2
