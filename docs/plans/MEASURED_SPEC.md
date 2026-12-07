@@ -353,6 +353,26 @@ turns, 46 → at most 30.
   the trail. Notices stay signals: a desk's moves never name one, and the
   session-start hook is what tells a session with nothing asked of it that
   it can mark them read and end.
+- **D98. A To check row shows what its checker said on it.** The reader's
+  own newest three comments, beside the completer's note: a check compares
+  the work with what the checker answered or changed as much as with the
+  body, and a session with no memory does not know what it said. Round two
+  left them out on the grounds that the reader wrote them; the operator then
+  opened each such thread to read them (17 of 57 thread reads in three runs).
+- **D99. The lane's characters go where they are needed.** A row that needs
+  less than an equal share of the 8,000 takes what it needs and leaves the
+  rest to the rows that need more; the total does not grow, so the desk
+  still fits the MCP budget beside the other lanes.
+- **D100. The desk says what its empty lanes cover.** The other side of To
+  check (what was answered this week, and how) is a lane, and the idle move
+  says how many it holds; an administrator's desk carries the approval
+  queue and its idle move says nothing in it waits. An empty desk read as
+  "nothing I was shown", so the operator went looking.
+- **D101. A push waits for the one before it.** Two minutes after a push,
+  nothing else is pushed; what still waits then goes, and a question
+  answered meanwhile never does. The first push is never delayed. With the
+  default 60-second pass most questions asked together already share a
+  pass; the hold makes it so for any interval and any timing.
 
 ## Build order and acceptance
 
@@ -549,3 +569,63 @@ candidate cause: the issues built on TALLY-3 say "the rewrite of the entries
 file that TALLY-3 introduces", and in the folder every agent reads every
 issue, while an Athena seat sees an issue it blocks by title only. Not built:
 showing the opening of each issue a claimed issue blocks would test it.
+
+## Round three: the operator
+
+After round two a seat cost about 1.2 times what it cost with the shared
+folder, and the operator still cost about 1.8 times, on 3.5 times the calls.
+Read call by call, the operator's transcripts in X1 runs A9 to A11 show where
+its extra calls went; the folder operator reads one file per check-in and
+makes 18 to 22 calls a run.
+
+- **A second phone session that found nothing to do.** Two agents asked three
+  questions within ten seconds of each other. The first push opened a short
+  session that read the desk, which showed all three, and answered them; the
+  other two pushes opened a second session, which read the desk and the
+  threads to find them answered. Every run: 3 to 6 calls, $0.15 to $0.19.
+- **Threads opened to read the operator's own words.** A To check row carried
+  what the issue asked and what its completer said, not what the operator
+  had answered, approved or changed on it, and the check is against those
+  too ("the warning is exactly what I tell you"). 17 of the 57 thread reads
+  in the three runs were of such issues.
+- **A sweep at the last check-in.** The desk was empty, and in two of three
+  runs the operator read every issue's thread and history (10 and 14 reads)
+  to learn that each completion had been checked, which the to-check lane
+  had already decided.
+- **`list_approvals` in nearly every session** (4 to 6 a run), because the
+  desk never named the approval queue. No approval was pending in any run.
+
+### P1. A To check row carries what its checker said (D98, D99)
+
+Each row carries `yours`, the reader's own newest three comments on the
+issue, newest first; `more_comments` counts what the row does not show. The
+lane's 8,000 characters are shared by need: a row that needs less than an
+equal share leaves the rest to the rows that need more.
+
+*Measure:* operator thread reads (`get_issue`, `list_issue_comments`,
+`get_issue_history`, `get_issue_work_context`) a run.
+
+### P2. The desk says what was checked (D100)
+
+`work.checked`: completions from the last 7 days on issues the reader answers
+for that one of them has answered, newest answer first, with who answered,
+when, how, and a comment's opening words. The idle move says how many there
+are.
+
+*Measure:* thread reads at the last check-in.
+
+### P3. The approval queue is on the operator's desk (D100)
+
+An administrator's desk carries `asks.approvals`, the pending requests oldest
+first, each with a `decide_approval` move, and its idle move says no
+approval, question or finished work waits on them.
+
+*Measure:* operator `list_approvals` calls a run.
+
+### P4. A push waits for the one before it (D101)
+
+A push waits two minutes after the one before it; a question answered in
+the meantime is never pushed.
+
+*Measure:* phone sessions a run, and the operator's cost.
+
