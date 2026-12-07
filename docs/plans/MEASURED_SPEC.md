@@ -7,8 +7,11 @@ can really improve the project while being intentional with agents and solo
 operators in the forefront." M1 to M10 were built and re-measured; their
 acceptance runs met M1 and missed most of the turn targets, so a second round
 (N1 to N5) was built from those runs' transcripts and re-measured. What moved
-and what did not is under [Acceptance](#acceptance-what-moved).** Requirement
-IDs begin `M`, the second round's `N`. Decision IDs continue the operator
+and what did not is under [Acceptance](#acceptance-what-moved). A third round
+(P1 to P4, 2026-12-07) took the operator's remaining extra calls from the
+same runs' transcripts; its results are under
+[Acceptance, round three](#acceptance-round-three).** Requirement IDs begin
+`M`, the second round's `N`, the third's `P`. Decision IDs continue the operator
 specification's, from D88. The run report is
 [reports/measured-2026-12-04.md](reports/measured-2026-12-04.md).
 
@@ -628,4 +631,60 @@ A push waits two minutes after the one before it; a question answered in
 the meantime is never pushed.
 
 *Measure:* phone sessions a run, and the operator's cost.
+
+### Acceptance, round three
+
+The harness, issues, hidden tests, briefs and models are the baseline's.
+Round two's tree (`main` at f9f6c77) ran A9 to A11 two days earlier and A12
+and A13 the same day as the after-runs; round three's tree (97ddd13) ran A14
+to A16. Two folder runs, F6 and F7, ran the same day as both.
+
+| X1, per run | Round two (5) | Round three (3) | Folder (6) |
+|---|---|---|---|
+| Issues landed of 8 | 8, 7, 8, 7, 8 | 8, 8, 7 | 8 in each |
+| Phone sessions | 2 in each | 1 in each | (no phone) |
+| Pushes | 3 in each | 1, 2, 1 | |
+| Operator calls | 70, 76, 70, 76, 71 | 64, 45, 54 | 18 to 23 |
+| Operator thread reads | 21, 26, 10, 26, 16 | 14, 4, 7 | |
+| Thread reads, last check-in | 10, 14, 1, 12, 4 | 5, 0, 1 | |
+| `list_approvals` | 4, 4, 6, 4, 4 | 4, 4, 4 | |
+| Operator cost, $ | 1.59, 1.67, 1.65, 2.09, 1.93 | 1.49, 1.22, 1.35 | 0.92 to 1.06 |
+| of it phone sessions, $ | 0.36, 0.42, 0.42, 0.69, 0.72 | 0.20, 0.19, 0.22 | |
+| of it check-ins, $ | 1.23, 1.25, 1.23, 1.40, 1.21 | 1.29, 1.03, 1.13 | 0.92 to 1.06 |
+
+**What an operator would see.** The same work lands, the change of scope is
+honoured in every run, and nothing is pushed before it is approved. The
+operator costs about $1.35 a run where it cost about $1.79, and makes about
+54 calls where it made 73: 1.3 times the folder's cost where it was 1.8
+times, and 2.5 times its calls where it was 3.4 times. A12's and A13's first
+phone sessions each wrote 53 to 55 thousand tokens to the prompt cache where
+every other run's wrote 13 to 16 thousand, which added about $0.30 to each;
+against A9 to A11 alone (about $1.64) the saving is about $0.29 a run, a
+sixth of the operator's cost.
+
+**By requirement.**
+
+| | Measure | Round two | Round three | |
+|---|---|---|---|---|
+| P1 | Operator thread reads a run | 21, 26, 10, 26, 16 | 14, 4, 7 | moved |
+| P2 | Thread reads at the last check-in | 10, 14, 1, 12, 4 | 5, 0, 1 | moved |
+| P3 | Operator `list_approvals` a run | 4, 4, 6, 4, 4 | 4, 4, 4 | not moved |
+| P4 | Phone sessions a run | 2, 2, 2, 2, 2 | 1, 1, 1 | moved |
+
+**What did not move, and why.** *P3.* The operator calls `list_approvals`
+straight after `my_desk` in every session, from habit, whatever its desk
+says, including the idle move that says no approval waits. The lane stays
+(a pending approval is now on the desk with its `decide_approval` move,
+where it was only on the push and the approvals page), and the requirement
+is reopened. *The check-ins* fell less than the phone did (about $0.11 a
+run against $0.20): the operator still reads each finished change in git and
+runs the tests, as its brief asks and as the folder's operator does.
+
+**Caveats.** Three after-runs. The harness passes the push loop every 10
+seconds; at the default of 60, questions asked together already share a pass
+more often, so P4's saving here is larger than it would be in use. The rows
+the after-runs read named the answer's fields flat (`answered_by`, `said`);
+the built tree groups them as `answer`, with its author, as the ready lane's
+`back_to_you` is. TALLY-3's marker line appeared once on each side (A12 and
+A16), the outcome round two records as one to watch.
 
