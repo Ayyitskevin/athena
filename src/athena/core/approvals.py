@@ -362,6 +362,24 @@ def oldest_pending(conn: sqlite3.Connection) -> tuple[ApprovalRequest | None, in
     return (None if row is None else _row(row)), total
 
 
+def pending_page(
+    conn: sqlite3.Connection, *, limit: int
+) -> tuple[list[ApprovalRequest], int]:
+    """The oldest ``limit`` pending requests, oldest first, and how many are
+    pending in all: the operator's desk lane (P3). Read-only."""
+    rows = conn.execute(
+        "SELECT * FROM approval_requests WHERE state = 'pending' "
+        "ORDER BY created_at, id LIMIT ?",
+        (max(1, int(limit)),),
+    ).fetchall()
+    total = int(
+        conn.execute(
+            "SELECT COUNT(*) AS n FROM approval_requests WHERE state = 'pending'"
+        ).fetchone()["n"]
+    )
+    return [_row(row) for row in rows], total
+
+
 def request_counts_by_requester(
     conn: sqlite3.Connection,
 ) -> dict[int, dict[str, int]]:

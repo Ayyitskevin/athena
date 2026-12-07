@@ -385,13 +385,21 @@ def test_a_row_longer_than_its_share_is_clipped_and_says_where_the_rest_is(tmp_p
             {"issue_id": first["id"]},
         )
 
-        # A second row halves each row's share.
+        # A second row takes what it needs of the lane, which is less than
+        # half; the long row keeps the rest (P1), so the two together still
+        # fit the lane.
         second = _filed(client, made, title="Second")
         _completed(client, made, second, results=RESULTS, evidence=EVIDENCE)
         rows = _ok(client.get("/desk", headers=ADMIN))["work"]["to_check"]["items"]
         assert [r["issue"]["id"] for r in rows] == [first["id"], second["id"]]
-        assert _detail_size(rows[0]) <= ready_queue.TO_CHECK_DETAIL_CHARS // 2
         assert "clipped" not in rows[1]
+        assert _detail_size(rows[1]) < ready_queue.TO_CHECK_DETAIL_CHARS // 2
+        assert rows[0]["clipped"] is True
+        assert _detail_size(rows[0]) > ready_queue.TO_CHECK_DETAIL_CHARS // 2
+        assert (
+            _detail_size(rows[0]) + _detail_size(rows[1])
+            <= ready_queue.TO_CHECK_DETAIL_CHARS
+        )
 
 
 def test_a_long_body_with_no_criteria_and_a_long_note_are_cut(tmp_path):

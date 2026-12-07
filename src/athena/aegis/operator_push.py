@@ -14,6 +14,13 @@ one is not. A pass with more than ``BURST`` new rows sends one message that
 counts them, so turning the push on over a backlog sends one message. Only a
 send that succeeded is recorded; a failed one is tried on the next pass.
 
+A push waits ``HOLD_SECONDS`` after the one before it (P4): what became due
+in the meantime goes on the first pass after that, and a question answered
+in the meantime, which no longer waits on the operator, is never sent. In the
+measured runs two agents asked three questions within ten seconds; the
+operator opened Athena on the first push and answered all three, and the
+other two pushes then opened a second session that found nothing to do.
+
 It posts through the webhook subsystem's poster (pinned address, no
 redirects, private hosts only by ``ATHENA_EGRESS_PRIVATE_HOSTS``) and runs as
 a background loop in the one process that holds the loops' lock.
@@ -51,6 +58,8 @@ KINDS: dict[str, tuple[str, str, str]] = {
 }
 #: A pass with more new rows than this sends one message that counts them.
 BURST = 5
+#: How long a push waits after the one before it (P4).
+HOLD_SECONDS = 120
 #: Where a counted message points: the dashboard's attention card.
 DASHBOARD = "/aegis/dashboard#fleet-attention-heading"
 #: The ranked queue's own bound on one read.
@@ -171,7 +180,11 @@ def run_pass(
     now: datetime | None = None,
 ) -> int:
     """Push what is due; the number of rows sent. A failed send stops the
-    pass and records nothing for it, so the next pass sends it again."""
+    pass and records nothing for it, so the next pass sends it again. Within
+    ``HOLD_SECONDS`` of the last push nothing is sent: a pass after that
+    sends what still waits."""
+    if _held(conn):
+        return 0
     sent = 0
     for message in messages(due(conn, now=now)):
         body, headers = wire(message, fmt=fmt, base=base)
@@ -214,6 +227,17 @@ async def push_loop(db_path: str | Path) -> None:
         except Exception:  # noqa: BLE001 — a failed pass must not stop the loop
             logger.warning("operator push pass failed; loop continues", exc_info=True)
         await asyncio.sleep(config.NOTIFY_INTERVAL_SECONDS)
+
+
+def _held(conn: sqlite3.Connection) -> bool:
+    """Whether the last push went out less than ``HOLD_SECONDS`` ago: the
+    newest row, by its key, since rows are only ever added."""
+    row = conn.execute(
+        "SELECT sent_at > datetime('now', ?) AS recent FROM operator_pushes "
+        "ORDER BY id DESC LIMIT 1",
+        (f"-{HOLD_SECONDS} seconds",),
+    ).fetchone()
+    return row is not None and bool(row["recent"])
 
 
 def _key(row: Row) -> tuple[str, str, int, str]:
