@@ -525,13 +525,32 @@ def test_one_injected_clock_reaches_the_verdict_and_the_seconds(tmp_path, monkey
 # --- the lanes ------------------------------------------------------------------
 
 
-def documented_desk_lanes() -> list[tuple[str, ...]]:
-    """The lane column of DESK.md's "The lanes" table, as key paths."""
+#: How DESK.md marks a lane only an administrator's desk carries (P3).
+ADMIN_ONLY = "on an administrator's desk only"
+
+
+def documented_desk_lanes() -> list[tuple[tuple[str, ...], bool]]:
+    """The lane column of DESK.md's "The lanes" table, as key paths, each
+    with whether the table says only an administrator's desk carries it."""
     text = (REPO / "docs" / "DESK.md").read_text()
     table = text.split("## The lanes", 1)[1].split("\n## ", 1)[0]
-    lanes = re.findall(r"^\| `([a-z_.]+)` \|", table, flags=re.MULTILINE)
+    lanes = re.findall(r"^\| `([a-z_.]+)` \| ([^|]*)", table, flags=re.MULTILINE)
     assert len(lanes) >= 10, lanes
-    return [tuple(lane.split(".")) for lane in lanes]
+    return [
+        (tuple(lane.split(".")), what.startswith(ADMIN_ONLY)) for lane, what in lanes
+    ]
+
+
+def _absent(board: dict, lanes) -> list[str]:
+    missing = []
+    for lane in lanes:
+        here: Any = board
+        for step in lane:
+            if not isinstance(here, dict) or step not in here:
+                missing.append(".".join(lane))
+                break
+            here = here[step]
+    return missing
 
 
 def test_every_documented_desk_lane_is_present_when_empty(tmp_path):
@@ -541,15 +560,18 @@ def test_every_documented_desk_lane_is_present_when_empty(tmp_path):
         bootstrap(admin)
         sol = onboard_agent(admin)
         board = _ok(TestClient(app, headers=bearer(sol)).get("/desk"))
-    missing = []
-    for lane in documented_desk_lanes():
-        here: Any = board
-        for step in lane:
-            if not isinstance(here, dict) or step not in here:
-                missing.append(".".join(lane))
-                break
-            here = here[step]
+        admin_board = _ok(admin.get("/desk"))
+    lanes = documented_desk_lanes()
+    every = [lane for lane, admin_only in lanes if not admin_only]
+    admins = [lane for lane, admin_only in lanes if admin_only]
+    missing = _absent(board, every)
     assert missing == [], f"documented lanes absent from an empty desk: {missing}"
+    # A lane only an administrator's desk carries is present there when empty,
+    # and absent from anyone else's: no such thing, not "none".
+    assert admins, "the approval queue is an administrator's lane (P3)"
+    missing = _absent(admin_board, [lane for lane, _ in lanes])
+    assert missing == [], f"documented lanes absent from an empty admin desk: {missing}"
+    assert _absent(board, admins) == [".".join(lane) for lane in admins]
     # Present and empty, in the shape the lane has when it has rows.
     assert board["asks"]["review_requests"] == {
         "items": [],
