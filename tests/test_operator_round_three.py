@@ -171,16 +171,18 @@ def test_a_checked_completion_moves_to_the_checked_lane(tmp_path):
         closed, checked = lane["items"]  # newest answer first
         assert checked["issue"]["id"] == first["id"]
         assert checked["completed_by"]["name"] == "Sol"
-        assert checked["answered_by"] == {"id": 1, "name": "Ann"}
-        assert checked["how"] == "commented"
-        said = checked["said"]
-        assert said["text"].startswith("Checked (4fc8007): budgets.json read")
-        assert said["text"].endswith("…")
-        assert len(said["text"]) <= ready_queue.CHECKED_SAID_CHARS + 1
-        assert said["authored_by"] == {"id": 1, "is_agent": False}
+        answer = checked["answer"]
+        assert answer["by"] == {"id": 1, "name": "Ann"}
+        assert answer["how"] == "commented" and isinstance(answer["comment_id"], int)
+        assert answer["text"].startswith("Checked (4fc8007): budgets.json read")
+        assert answer["text"].endswith("…")
+        assert len(answer["text"]) <= ready_queue.CHECKED_SAID_CHARS + 1
+        assert answer["authored_by"] == {"id": 1, "is_agent": False}
         assert closed["issue"]["id"] == second["id"]
-        assert closed["how"] == "changed_status" and closed["closed"] is True
-        assert "said" not in closed and "done" in closed["detail"]
+        assert closed["closed"] is True
+        assert closed["answer"]["how"] == "changed_status"
+        assert "comment_id" not in closed["answer"]
+        assert "done" in closed["answer"]["text"]
 
         # The idle move says what the empty lanes cover.
         (move,) = found["next"]

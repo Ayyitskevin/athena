@@ -178,12 +178,12 @@ CHECKED_MEANING = (
     "the other side of to_check: completions on issues you answer for, from "
     "the last 7 days, that you or another account who answers for them has "
     "answered since, the newest answer first. Each row names the issue, who "
-    "completed it and when, closed when it is, and the answer: answered_by, "
-    "answered_at, how (commented, changed_status, assigned, unassigned or "
-    "claimed) and, for a comment, said (its comment_id and opening words), "
-    "else detail (the act's own words, such as a status change). Nothing "
-    "waits on you here: it says what was checked or sent back, so a thread "
-    "need not be opened to find that out. Read-only."
+    "completed it and when, closed when it is, and its answer: by, at, how "
+    "(commented, changed_status, assigned, unassigned or claimed) and text, "
+    "a comment's opening words (with its comment_id) or the act's own words, "
+    "such as a status change. Nothing waits on you here: it says what was "
+    "checked or sent back, so a thread need not be opened to find that out. "
+    "Read-only."
 )
 #: Who answers a completion for ``build_to_check``: the act ``rqa`` is by the
 #: issue's or its parent's creator or assignee, or by the account that
@@ -1350,12 +1350,11 @@ def build_checked(
         }
         if row["status_closed"]:
             item["closed"] = True
-        item["answered_by"] = {
-            "id": int(row["answerer_id"]),
-            "name": row["answerer_name"],
+        answer: dict = {
+            "by": {"id": int(row["answerer_id"]), "name": row["answerer_name"]},
+            "at": row["answered_at"],
+            "how": row["answer_verb"],
         }
-        item["answered_at"] = row["answered_at"]
-        item["how"] = row["answer_verb"]
         said = (
             comments.said_at(
                 conn,
@@ -1372,11 +1371,13 @@ def build_checked(
             text = said["excerpt"].strip()
             if said["body_chars"] > CHECKED_SAID_CHARS:
                 text = said["excerpt"].rstrip() + _CUT
-            item["said"] = {"comment_id": said["id"], "text": text}
+            answer["comment_id"] = said["id"]
+            answer["text"] = text
         elif row["answer_detail"] and row["answer_verb"] != "commented":
-            item["detail"] = _cut_text(
+            answer["text"] = _cut_text(
                 str(row["answer_detail"]), CHECKED_SAID_CHARS, at_line=False
             )
+        item["answer"] = answer
         items.append(item)
     total = int(rows[0]["lane_total"]) if rows else 0
     return {

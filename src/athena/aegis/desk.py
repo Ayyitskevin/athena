@@ -932,13 +932,12 @@ def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:
         for name in ("results", "evidence"):
             for entry in report.get(name, []):
                 entry[authorship.KEY] = author
-    # A checked row's quoted comment is its answerer's (P2).
+    # A checked row's answer, its text included, is its answerer's (P2).
     answerers = authorship.accounts(
-        conn, (item["answered_by"]["id"] for item in work["checked"]["items"])
+        conn, (item["answer"]["by"]["id"] for item in work["checked"]["items"])
     )
     for item in work["checked"]["items"]:
-        if "said" in item:
-            item["said"][authorship.KEY] = answerers.get(item["answered_by"]["id"])
+        item["answer"][authorship.KEY] = answerers.get(item["answer"]["by"]["id"])
     # An open control's payload is its requester's; nobody has settled it, so
     # its result_summary is still empty.
     authorship.stamp(conn, desk["asks"]["run_controls"]["items"], id_key="requested_by")
