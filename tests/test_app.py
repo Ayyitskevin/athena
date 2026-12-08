@@ -7,14 +7,13 @@ startup/shutdown — so this also proves migrate-on-startup actually fires.
 import asyncio
 import json
 import os
-from pathlib import Path
+import re
 import sqlite3
-import subprocess
 
 from fastapi.testclient import TestClient
 
 from athena import __version__, config
-from athena.core import db
+from athena.core import db, provenance
 from athena.main import create_app
 
 
@@ -78,26 +77,17 @@ async def _raw_asgi_request(
 def test_version_reports_the_running_checkout_without_opening_the_database(
     tmp_path, monkeypatch
 ):
+    """/version answers the snapshot the process took when it loaded its code.
+
+    WHY the expectation is that snapshot and not a fresh `git rev-parse`: the
+    process reads its commit once, at import (provenance.CURRENT_BUILD), which
+    is what "the code this process is running" means. This test used to ask git
+    again at test time, so a commit made while the suite ran (a gate run beside
+    an edit) failed it with nothing wrong. Reading a checkout's commit and tree
+    state is tested against repositories of its own in tests/test_provenance.py.
+    """
     monkeypatch.setattr(config, "ANONYMOUS_READS", False)
     db_path = tmp_path / "must-not-exist.db"
-    repo_root = Path(__file__).resolve().parents[1]
-    expected_commit = subprocess.run(
-        ["git", "rev-parse", "--verify", "HEAD"],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    ).stdout.strip()
-    git_status = subprocess.run(
-        ["git", "status", "--porcelain=v1", "--untracked-files=normal"],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    ).stdout.strip()
-    expected_tree_state = "dirty" if git_status else "clean"
     app = create_app(db_path)
 
     status, response_body = asyncio.run(
@@ -111,12 +101,13 @@ def test_version_reports_the_running_checkout_without_opening_the_database(
     )
 
     assert status == 200
-    assert json.loads(response_body) == {
-        "version": __version__,
-        "commit": expected_commit,
-        "tree_state": expected_tree_state,
-        "source": "git-checkout",
-    }
+    answer = json.loads(response_body)
+    assert answer == provenance.CURRENT_BUILD.as_dict()
+    # The suite runs from a checkout, so the snapshot names a real commit.
+    assert answer["version"] == __version__
+    assert answer["source"] == "git-checkout"
+    assert re.fullmatch(r"[0-9a-f]{40}", answer["commit"])
+    assert answer["tree_state"] in {"clean", "dirty"}
     assert not db_path.exists()
 
 

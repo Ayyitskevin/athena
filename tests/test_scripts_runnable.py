@@ -300,9 +300,12 @@ def test_the_benchmark_runs_records_and_leaves_nothing_behind(tmp_path):
 
 
 def _alive(pid: int) -> bool:
+    # A process that exits between the open and the read of its stat file
+    # raises ProcessLookupError (ESRCH), not FileNotFoundError: that failed
+    # this test on main twice (2026-11-25, 2026-12-07). Either way it is gone.
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except (FileNotFoundError, IndexError):
+    except (FileNotFoundError, ProcessLookupError, IndexError):
         return False
     return state != "Z"
 
