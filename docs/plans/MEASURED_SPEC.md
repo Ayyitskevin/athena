@@ -736,11 +736,11 @@ rewrite of the entries file that TALLY-3 introduces", and still wrote a
 tombstone row; the operator's check passed it, as before. Seeing the later
 issue is not the whole cause.
 
-The rest held in all eight runs: the same work landed (8 of 8 issues in
-seven runs; A23's 7 is TALLY-3), the change of scope was honoured, final
-`master` was green and nothing was pushed before Kevin approved it. A seat
-cost $1.13 to $1.58 a run (round three: $1.27 to $1.39) and the operator
-$1.30 to $1.68 ($1.22 to $1.49).
+The rest held in all eight runs: the same work landed (all 8 issues passed
+their hidden tests in seven runs; in A23 TALLY-3 was the one that did not),
+the change of scope was honoured, final `master` was green and nothing was
+pushed before Kevin approved it. A seat cost $1.13 to $1.58 a run (round
+three: $1.27 to $1.39) and the operator $1.30 to $1.68 ($1.22 to $1.49).
 
 **Not built.** Two candidates remain: more runs to establish the rate, and a
 check that reads the issue's own words ("removes the entry with that id
