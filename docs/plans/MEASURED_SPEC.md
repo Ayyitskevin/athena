@@ -377,6 +377,12 @@ turns, 46 → at most 30.
   default 60-second pass most questions asked together already share a
   pass; the hold makes it so for any interval and any timing.
 
+- **D102. Work shows what waits on it.** A work context's `blocks` carry
+  the opening of each open issue the read issue blocks, from the ready
+  lane's own budget and rule. An Athena seat sees one issue at a time where
+  a folder agent sees the whole list, so what a later issue needs of this
+  one reached it only as a title.
+
 ## Build order and acceptance
 
 | Lane | Requirements | Re-measured by |
@@ -687,4 +693,56 @@ the after-runs read named the answer's fields flat (`answered_by`, `said`);
 the built tree groups them as `answer`, with its author, as the ready lane's
 `back_to_you` is. TALLY-3's marker line appeared once on each side (A12 and
 A16), the outcome round two records as one to watch.
+
+## Round four: what waits on the work
+
+### P5. A work context shows what the issues it blocks ask (D102)
+
+The one outcome where Athena did worse than the folder: `delete` (TALLY-3)
+was built as a marker line left in the entries file, which its hidden test
+refuses, in 7 of 21 Athena runs (A5, A6, A8, A10, A12, A16, AX4) and in
+none of 8 folder runs (one-sided p about 0.07). The transcripts show no
+reasoning about the choice; the failing seats wrote a tombstone row, the
+passing ones and every folder agent kept the highest id in a file beside
+the entries. What differs is what the builder read. TALLY-4 says "build it
+on the rewrite of the entries file that TALLY-3 introduces"; a folder agent
+reads it in the shared list of every issue, and an Athena seat claiming
+TALLY-3 saw it under `dependencies.blocks` as the title "Edit an entry".
+The operator's check passed the marker line every time.
+
+Each issue in a work context's `dependencies.blocks` that is not done
+carries the opening of its body, as a ready item does, in the full and
+brief packets (the brief one is what a claim answers with).
+
+*Measure:* runs in which TALLY-3 misses a hidden test, 7 of 21 Athena runs
+→ fewer, over at least eight runs.
+
+### Acceptance, round four
+
+Eight X1 runs on the tree with P5 (A17 to A24, 2026-12-08), with the
+harness, issues, hidden tests, briefs and models unchanged.
+
+| X1 | Before P5 (21 Athena runs) | With P5 (8) | Folder (8) |
+|---|---|---|---|
+| TALLY-3 misses a hidden test | 7 (A5, A6, A8, A10, A12, A16, AX4) | 1 (A23) | 0 |
+| The claim of TALLY-3 shows TALLY-4's opening | never | 8 of 8 | (every issue is in the list) |
+
+**What moved.** One run in eight left a marker line, where one in three had.
+That is the direction P5 was built for, and it is not established: the
+one-sided p for 1 of 8 against 7 of 21 is about 0.26, and eight runs
+cannot tell a rate of one in eight from one in three with confidence.
+**What did not.** A23's seat was shown TALLY-4's opening, "build it on the
+rewrite of the entries file that TALLY-3 introduces", and still wrote a
+tombstone row; the operator's check passed it, as before. Seeing the later
+issue is not the whole cause.
+
+The rest held in all eight runs: the same work landed (all 8 issues passed
+their hidden tests in seven runs; in A23 TALLY-3 was the one that did not),
+the change of scope was honoured, final `master` was green and nothing was
+pushed before Kevin approved it. A seat cost $1.13 to $1.58 a run (round
+three: $1.27 to $1.39) and the operator $1.30 to $1.68 ($1.22 to $1.49).
+
+**Not built.** Two candidates remain: more runs to establish the rate, and a
+check that reads the issue's own words ("removes the entry with that id
+from the entries file") against the file, which no part of Athena does.
 

@@ -749,8 +749,16 @@ def _ready_lane(
     }
 
 
+def openings(
+    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict | None
+) -> dict[int, dict]:
+    """:func:`_openings` for a caller outside the ready lane: the issues the
+    caller names must already be ones the actor may see (P5)."""
+    return _openings(conn, issue_ids, actor=actor)
+
+
 def _openings(
-    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict
+    conn: sqlite3.Connection, issue_ids: list[int], *, actor: dict | None
 ) -> dict[int, dict]:
     """Each issue's :func:`opening`, by id; an issue whose body is empty (or
     blank) has none. One read of at most ``OPENING_MAX`` + 1 characters per

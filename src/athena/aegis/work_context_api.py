@@ -98,6 +98,32 @@ class RelatedIssueGroupOut(BaseModel):
     clipped: bool
 
 
+class OpeningNextOut(BaseModel):
+    tool: Literal["get_issue"]
+    arguments: dict[str, int]
+
+
+class IssueOpeningOut(BaseModel):
+    """The start of an issue's body, as a ready item carries it (M1)."""
+
+    text: str
+    clipped: bool
+    next: OpeningNextOut | None
+    authored_by: AuthoredBy | None = authorship.field(authorship.ISSUE_DESCRIPTION)
+
+
+class BlockedIssueOut(RelatedIssueOut):
+    # What an open issue this one blocks asks (P5): the opening of its body,
+    # null once it is done or when it has none.
+    opening: IssueOpeningOut | None = None
+
+
+class BlockedIssueGroupOut(BaseModel):
+    items: list[BlockedIssueOut]
+    visible_total: int
+    clipped: bool
+
+
 class HierarchyOut(BaseModel):
     parent: RelatedIssueOut | None
     children: RelatedIssueGroupOut
@@ -106,7 +132,7 @@ class HierarchyOut(BaseModel):
 class DependenciesOut(BaseModel):
     open_blockers: RelatedIssueGroupOut
     blocked_by: RelatedIssueGroupOut
-    blocks: RelatedIssueGroupOut
+    blocks: BlockedIssueGroupOut
     relates: RelatedIssueGroupOut
 
 

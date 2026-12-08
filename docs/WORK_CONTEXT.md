@@ -241,7 +241,13 @@ characters exist beyond the excerpt.
 - `hierarchy.parent` is one visible related issue or `null`;
   `hierarchy.children` is a related-issue group.
 - `dependencies` contains related-issue groups named
-  `open_blockers`, `blocked_by`, `blocks`, and `relates`.
+  `open_blockers`, `blocked_by`, `blocks`, and `relates`. Each issue
+  in `blocks` that is not done also carries `opening`, the start of its
+  body as a ready item carries it (`text`, `clipped`, `next`: the
+  `get_issue` call that reads the rest, and `authored_by`), so whoever
+  builds this issue reads what will be built on it (P5); it is `null`
+  for a done issue or an empty body. The openings of one packet share
+  the ready lane's budget.
 - A contributor contains `user_id`, `name`, `is_agent`,
   `added_by`, and `added_at`.
 - An attachment contains `id`, `filename`, `content_type`,
