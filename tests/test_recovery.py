@@ -165,7 +165,7 @@ def test_the_idle_move_says_where_to_read_from_and_that_you_may_stop(tmp_path):
 def _wire(server, calls):
     async def run():
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             return [await session.call_tool(name, args) for name, args in calls]
 

@@ -173,7 +173,7 @@ def test_forge_guard_table_is_pinned_to_the_checker():
     assert [mechanism for mechanism, _guard in table] == [
         mechanism for mechanism, _guard in mechanisms
     ]
-    for (_mechanism, cell), (_label, guard) in zip(table, mechanisms):
+    for (_mechanism, cell), (_label, guard) in zip(table, mechanisms, strict=True):
         assert guard in cell
 
 

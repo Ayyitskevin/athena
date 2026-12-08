@@ -270,7 +270,7 @@ def test_the_listing_drops_only_titles_and_indentation():
     listed = {tool.name: tool for tool in asyncio.run(server.list_tools())}
     assert len(listed) == len(mcp_server.declared())
     for name, tool in listed.items():
-        registered = server._tool_manager.get_tool(name)  # noqa: SLF001
+        registered = server._tool_manager.get_tool(name)
         model = registered.fn_metadata.arg_model.model_json_schema(by_alias=True)
         assert model.pop("additionalProperties") is False, name
         assert tool.inputSchema == _an_issue_named_one_way(_without_titles(model)), name

@@ -767,7 +767,7 @@ def create_app(
                     )
                 finally:
                     conn.close()
-            except Exception:  # noqa: BLE001 — the 403 must go out regardless
+            except Exception:  # the 403 must go out regardless
                 _logger.exception("could not record scope denial")
         return JSONResponse(
             status_code=403,
@@ -811,7 +811,7 @@ def create_app(
                 )
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001 — the 429 must go out regardless
+        except Exception:  # the 429 must go out regardless
             _logger.exception("could not record coordination budget exhaustion")
         return JSONResponse(
             status_code=429,
@@ -854,7 +854,7 @@ def create_app(
                     )
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001 — the 429 must go out regardless
+        except Exception:  # the 429 must go out regardless
             _logger.exception("could not record budget exhaustion")
         return JSONResponse(
             status_code=429,
@@ -909,7 +909,7 @@ def create_app(
                 events_after = int(newest[0]["id"]) if newest else 0
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001 — the 202 must go out regardless
+        except Exception:  # the 202 must go out regardless
             _logger.exception("could not record approval request")
         return JSONResponse(
             status_code=202,
@@ -943,7 +943,7 @@ def create_app(
                     approval_commands.deliver_sent_back(conn, exc.request)
                 finally:
                     conn.close()
-            except Exception:  # noqa: BLE001 — the 409 must go out regardless
+            except Exception:  # the 409 must go out regardless
                 _logger.exception("could not record a sent-back approval as read")
         return JSONResponse(
             status_code=409,

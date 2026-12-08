@@ -1390,7 +1390,6 @@ def test_mcp_client_shares_the_rest_rules_and_errors(tmp_path):
     tool surfaces (status + detail) must be the same one REST gives."""
     app, db_file = _app(tmp_path)
     with TestClient(app) as admin_http:
-        admin_http.__enter__
         _bootstrap(admin_http)
         agent = _agent(admin_http)
         admin_token = admin_http.post(

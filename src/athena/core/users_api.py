@@ -373,7 +373,7 @@ def create(
         # email collides with an existing user — reject at the boundary.
         raise Refusal(
             status_code=400, detail="email already in use", code="bad_request"
-        )
+        ) from None
     except ValueError as exc:
         raise Refusal(
             status_code=422, detail=str(exc), code="validation_error"

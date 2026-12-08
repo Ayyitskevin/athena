@@ -135,7 +135,7 @@ def test_a_run_header_the_server_would_drop_or_reshape_is_refused(tmp_path):
 def _call(server, arguments: dict[str, Any]) -> tuple[bool, Any]:
     async def run():
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             current = await session.call_tool("current_run", {})
             beat = await session.call_tool("heartbeat_agent_run", arguments)

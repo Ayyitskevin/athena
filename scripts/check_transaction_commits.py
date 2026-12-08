@@ -260,7 +260,9 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> _Signature | Non
             offset = index - (len(positional) - len(arguments.defaults))
             default = arguments.defaults[offset] if offset >= 0 else None
             return _Signature(index, _default_kind(default))
-    for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults):
+    for argument, default in zip(
+        arguments.kwonlyargs, arguments.kw_defaults, strict=True
+    ):
         if argument.arg == COMMIT_PARAMETER:
             return _Signature(None, _default_kind(default))
     return None

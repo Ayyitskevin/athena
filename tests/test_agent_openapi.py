@@ -512,7 +512,7 @@ def test_the_document_validates_as_openapi_3_1(built):
     # FastAPI's own model of the OpenAPI 3.1 document.
     OpenAPI.model_validate(agent)
     # Every schema is a valid JSON Schema 2020-12 (OpenAPI 3.1's dialect).
-    for name, schema in agent["components"]["schemas"].items():
+    for schema in agent["components"]["schemas"].values():
         jsonschema.Draft202012Validator.check_schema(schema)
 
     # Every reference resolves; operation ids are unique; path parameters are

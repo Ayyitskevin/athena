@@ -99,7 +99,8 @@ def _refusal(exc: BaseException, message: str) -> BaseException:
         refusal = type(exc)(message)
     except TypeError:
         refusal = ValueError(message)
-    setattr(refusal, "athena_refusal_cause", exc)
+    # Not an attribute the exception's type declares, hence setattr.
+    setattr(refusal, "athena_refusal_cause", exc)  # noqa: B010
     return refusal
 
 

@@ -125,7 +125,7 @@ def _call_back(payload: dict) -> tuple[int, str]:
             method="POST",
         )
         try:
-            with _OPENER.open(request, timeout=10) as response:  # noqa: S310
+            with _OPENER.open(request, timeout=10) as response:
                 return response.status, response.read().decode()
         except HTTPError as exc:
             response_body = exc.read().decode(errors="replace")
@@ -196,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_POST(self) -> None:  # noqa: N802 - http.server's naming
+    def do_POST(self) -> None:  # http.server's naming
         if self.path != "/dispatch":
             self._reply(404, {"error": "unknown path"})
             return

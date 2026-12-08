@@ -628,7 +628,7 @@ def process_pending(
                 try:
                     executor(conn, rule, event)
                     fired += 1
-                except Exception as exc:  # noqa: BLE001 — a bad action must not strand the cursor
+                except Exception as exc:  # a bad action must not strand the cursor
                     # At-most-once by design: the cursor still advances past this event
                     # (below) so one bad rule never wedges the loop. But no longer
                     # SILENTLY — log it and stamp the rule so the operator can see a
@@ -1272,7 +1272,7 @@ def _process_schedule_occurrences(
         else:
             try:
                 executor(conn, rule, event)
-            except Exception as exc:  # noqa: BLE001 - retry one target without wedging others
+            except Exception as exc:  # retry one target without wedging others
                 error = f"{type(exc).__name__}: {exc}"
                 logger.warning(
                     "scheduled automation rule %s failed for issue %s: %s",
@@ -1407,6 +1407,6 @@ async def process_loop(db_path: str | Path) -> None:
             await asyncio.to_thread(run_pass, db_path)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — a failed pass must not stop the loop
+        except Exception:  # a failed pass must not stop the loop
             logger.warning("automation pass failed; loop continues", exc_info=True)
         await asyncio.sleep(config.AUTOMATION_INTERVAL_SECONDS)

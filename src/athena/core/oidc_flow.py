@@ -120,7 +120,8 @@ def build_authorization_url(
 
 
 def _get_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    # The one caller is discover(), with the issuer preflight holds to HTTPS.
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})  # noqa: S310
     with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:  # noqa: S310
         return json.loads(resp.read().decode("utf-8"))
 
@@ -136,6 +137,11 @@ def discover(issuer: str) -> dict:
     for required in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         if not doc.get(required):
             raise OidcError(f"discovery document missing {required}")
+        # The client secret is posted to one of these and the signing keys are
+        # read from another. They come from the provider's document, so one
+        # that names plain HTTP or a local file is refused, not followed.
+        if urllib.parse.urlsplit(str(doc[required])).scheme != "https":
+            raise OidcError(f"discovery document {required} is not an HTTPS URL")
     return doc
 
 
@@ -160,7 +166,8 @@ def exchange_code(
             "code_verifier": code_verifier,
         }
     ).encode("ascii")
-    req = urllib.request.Request(
+    # discover() refused the document unless this endpoint was HTTPS.
+    req = urllib.request.Request(  # noqa: S310
         token_endpoint,
         data=body,
         headers={

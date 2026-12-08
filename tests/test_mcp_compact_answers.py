@@ -125,7 +125,7 @@ def _every_tool_answering(body: Any) -> dict[str, Any]:
 
     async def run() -> dict[str, Any]:
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             tools = (await session.list_tools()).tools
             return {

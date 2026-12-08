@@ -181,7 +181,7 @@ def observe_lapses(conn: sqlite3.Connection, actor: dict) -> list[dict]:
             )
             if event is not None:
                 recorded.append(event)
-    except Exception:  # noqa: BLE001 — the read must go out regardless
+    except Exception:  # the read must go out regardless
         if conn.in_transaction:
             conn.rollback()
         _logger.exception("could not record a lapsed lease; the next observer will")

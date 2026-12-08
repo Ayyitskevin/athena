@@ -221,4 +221,4 @@ def resolve_key(
             status_code=404,
             detail="no idempotency key with that id and text has an unknown outcome",
             code="not_found",
-        )
+        ) from None

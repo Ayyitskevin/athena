@@ -620,7 +620,7 @@ async def delivery_loop(db_path: str | Path) -> None:
             await asyncio.to_thread(run_delivery_pass, db_path)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — a failed pass must not stop the loop
+        except Exception:  # a failed pass must not stop the loop
             logger.warning(
                 "webhook delivery pass failed; loop continues", exc_info=True
             )

@@ -613,7 +613,7 @@ class RefusalTraceMiddleware:
                 method=str(scope.get("method", "")),
                 path=str(scope.get("path", "")),
             )
-        except Exception:  # noqa: BLE001 - the refusal must go out regardless
+        except Exception:  # the refusal must go out regardless
             _logger.exception("could not record an agent's refusal")
 
     def _record(self, **refusal) -> None:

@@ -62,7 +62,7 @@ def _http(method: str, url: str, *, token: str | None = None, body: Any = None) 
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(body).encode() if body is not None else None
     request = Request(url, data=data, headers=headers, method=method)
-    with _OPENER.open(request, timeout=5) as response:  # noqa: S310 — loopback
+    with _OPENER.open(request, timeout=5) as response:  # loopback
         return json.loads(response.read() or b"null")
 
 

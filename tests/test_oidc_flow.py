@@ -217,6 +217,28 @@ def test_discover_rejects_issuer_mismatch(monkeypatch):
         oidc_flow.discover(ISS)
 
 
+@pytest.mark.parametrize(
+    "endpoint", ["authorization_endpoint", "token_endpoint", "jwks_uri"]
+)
+@pytest.mark.parametrize(
+    "url", ["http://idp/x", "file:///etc/passwd", "ftp://idp/x", "idp/x"]
+)
+def test_discover_refuses_an_endpoint_that_is_not_https(monkeypatch, endpoint, url):
+    """WHY: the client secret is posted to the token endpoint and the signing
+    keys are read from the JWKS URI. Both come from the provider's document,
+    so a document naming plain HTTP or a local file must be refused, not
+    followed. OpenID Connect Discovery requires HTTPS for all three."""
+    document = {
+        "issuer": ISS,
+        "authorization_endpoint": "https://idp/auth",
+        "token_endpoint": "https://idp/token",
+        "jwks_uri": "https://idp/jwks",
+    }
+    _stub_urlopen(monkeypatch, {**document, endpoint: url})
+    with pytest.raises(oidc_flow.OidcError, match=f"{endpoint} is not an HTTPS URL"):
+        oidc_flow.discover(ISS)
+
+
 def test_exchange_code_requires_id_token(monkeypatch):
     _stub_urlopen(monkeypatch, {"access_token": "x", "token_type": "Bearer"})
     with pytest.raises(oidc_flow.OidcError):

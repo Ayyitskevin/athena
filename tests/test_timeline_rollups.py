@@ -12,6 +12,8 @@ one child's category for all of them — a parent with one done child out of two
 read "2/2 done".
 """
 
+import itertools
+
 from fastapi.testclient import TestClient
 import pytest
 
@@ -87,7 +89,7 @@ def test_lanes_run_in_date_order_with_undated_then_backlog_last(tmp_path):
     # Lanes are evenly spaced: width is not a duration, so equal columns are the
     # honest rendering of "these came in this order".
     xs = [lane["x"] for lane in drawn["lanes"]]
-    gaps = {round(b - a, 2) for a, b in zip(xs, xs[1:])}
+    gaps = {round(b - a, 2) for a, b in itertools.pairwise(xs)}
     assert len(gaps) == 1
     assert {earlier["id"], later["id"], undated["id"]}  # ids exist, unused further
 

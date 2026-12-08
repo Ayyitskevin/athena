@@ -589,7 +589,7 @@ def _literal_package_from_globals(
         raise ImportContractError(message)
 
     package_node: ast.expr | None = None
-    for key, value in zip(node.keys, node.values):
+    for key, value in zip(node.keys, node.values, strict=True):
         if key.value == "__package__":
             package_node = value
     if not isinstance(package_node, ast.Constant) or not isinstance(

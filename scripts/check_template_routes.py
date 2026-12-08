@@ -110,7 +110,8 @@ def _matches(candidate: str, method: str, table) -> bool:
         if len(rsegs) != len(segs):
             continue
         if all(
-            rs.startswith("{") or "\0" in ts or rs == ts for rs, ts in zip(rsegs, segs)
+            rs.startswith("{") or "\0" in ts or rs == ts
+            for rs, ts in zip(rsegs, segs, strict=True)
         ):
             return True
     return False

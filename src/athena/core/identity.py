@@ -139,7 +139,7 @@ def current_actor(
                 status_code=401,
                 detail=f"{ACTOR_HEADER} must be an integer user id",
                 code="unauthenticated",
-            )
+            ) from None
         actor = users.get_user(conn, actor_id)
         if actor is None:
             raise Refusal(

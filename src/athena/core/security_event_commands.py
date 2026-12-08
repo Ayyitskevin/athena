@@ -37,5 +37,5 @@ def record_failure(
             detail=detail,
             commit=True,
         )
-    except Exception:  # noqa: BLE001 — the refusal must go out regardless
+    except Exception:  # the refusal must go out regardless
         _logger.exception("could not record auth failure event (%s)", verb)

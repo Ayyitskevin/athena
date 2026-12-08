@@ -495,7 +495,7 @@ def _play_every_tool(tmp_path, monkeypatch, *, maxima: bool, clock=None):
 
         async def run() -> None:
             async with create_connected_server_and_client_session(
-                server._mcp_server  # noqa: SLF001 — the protocol server under test
+                server._mcp_server  # the protocol server under test
             ) as session:
                 for name, arguments in plan:
                     result = await session.call_tool(name, arguments(state))
@@ -649,7 +649,7 @@ def test_nothing_the_budget_cut_is_cut_silently(budget_run):
 
     async def read_on() -> None:
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             for name, (answer,) in budget_run["answers"].items():
                 for where, mark in _marks(answer):

@@ -456,7 +456,7 @@ async def mcp_sessions(*servers: FastMCP) -> AsyncIterator[list[ClientSession]]:
         yield [
             await stack.enter_async_context(
                 create_connected_server_and_client_session(
-                    server._mcp_server  # noqa: SLF001 — the protocol server under test
+                    server._mcp_server  # the protocol server under test
                 )
             )
             for server in servers

@@ -1,0 +1,85 @@
+# How many places in each runtime file build SQL text from strings: ruff's
+# S608, counted by tests/test_sql_string_sites.py.
+#
+# Athena builds SQL from constants and allow-listed names by design: a shared
+# SELECT, a generated CASE, a column list. A value a caller sent is always a
+# bound parameter. S608 cannot tell the two apart, so the rule is not turned
+# on. This file holds each file's count instead, and the test fails when a
+# file has more sites than it records here, or fewer.
+#
+# More: read the new site. If a caller's value reaches the text, bind it. If
+# every piece is a constant or an allow-listed name, raise the count in the
+# same pull request and say so there. Fewer: lower the count, so the room
+# is not there for the next site to take unseen.
+
+[sites]
+"src/athena/aegis/automation.py" = 7
+"src/athena/aegis/claim_handoffs.py" = 1
+"src/athena/aegis/comments.py" = 1
+"src/athena/aegis/dashboard.py" = 6
+"src/athena/aegis/delegations.py" = 2
+"src/athena/aegis/dependencies.py" = 5
+"src/athena/aegis/desk.py" = 4
+"src/athena/aegis/fence_overlaps.py" = 1
+"src/athena/aegis/fleet_attention.py" = 3
+"src/athena/aegis/fleet_metrics.py" = 3
+"src/athena/aegis/fleet_work.py" = 6
+"src/athena/aegis/forge.py" = 2
+"src/athena/aegis/held_reports.py" = 1
+"src/athena/aegis/issue_activity.py" = 1
+"src/athena/aegis/issue_drafts.py" = 1
+"src/athena/aegis/issue_narrative.py" = 1
+"src/athena/aegis/issue_query.py" = 2
+"src/athena/aegis/issues.py" = 6
+"src/athena/aegis/lease_progress.py" = 1
+"src/athena/aegis/leases.py" = 4
+"src/athena/aegis/notification_state.py" = 2
+"src/athena/aegis/operator_since.py" = 4
+"src/athena/aegis/project_brief.py" = 5
+"src/athena/aegis/projects.py" = 2
+"src/athena/aegis/ready_queue.py" = 16
+"src/athena/aegis/related_learnings.py" = 2
+"src/athena/aegis/review_commands.py" = 2
+"src/athena/aegis/review_queue.py" = 2
+"src/athena/aegis/review_request_projection.py" = 2
+"src/athena/aegis/rollups.py" = 2
+"src/athena/aegis/run_state.py" = 7
+"src/athena/aegis/saved_filters.py" = 1
+"src/athena/aegis/similar_issues.py" = 1
+"src/athena/aegis/sprints.py" = 2
+"src/athena/aegis/statuses.py" = 1
+"src/athena/aegis/work_context.py" = 5
+"src/athena/aegis/work_progress.py" = 6
+"src/athena/core/access.py" = 8
+"src/athena/core/activity.py" = 11
+"src/athena/core/agent_run_checkins.py" = 4
+"src/athena/core/agent_signals.py" = 1
+"src/athena/core/answerability.py" = 1
+"src/athena/core/attachments.py" = 3
+"src/athena/core/authorship.py" = 3
+"src/athena/core/db.py" = 1
+"src/athena/core/dispatch.py" = 3
+"src/athena/core/fleet_roster.py" = 3
+"src/athena/core/fleet_seat_commands.py" = 1
+"src/athena/core/graph.py" = 3
+"src/athena/core/idempotency.py" = 2
+"src/athena/core/labels.py" = 3
+"src/athena/core/links.py" = 4
+"src/athena/core/maintenance_commands.py" = 3
+"src/athena/core/mentions.py" = 1
+"src/athena/core/notifications.py" = 10
+"src/athena/core/portability.py" = 11
+"src/athena/core/recovery.py" = 1
+"src/athena/core/run_controls.py" = 3
+"src/athena/core/runbook_hints.py" = 1
+"src/athena/core/search.py" = 12
+"src/athena/core/security_events.py" = 2
+"src/athena/core/tokens.py" = 2
+"src/athena/core/users.py" = 2
+"src/athena/core/webhooks.py" = 4
+"src/athena/core/workers.py" = 1
+"src/athena/demo.py" = 1
+"src/athena/mentor/page_drafts.py" = 1
+"src/athena/mentor/page_templates.py" = 1
+"src/athena/mentor/pages.py" = 3
+"src/athena/mentor/spaces.py" = 2

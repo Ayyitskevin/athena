@@ -295,7 +295,7 @@ def test_the_seat_tool_renews_without_if_match(tmp_path):
 
         async def run():
             async with create_connected_server_and_client_session(
-                server._mcp_server  # noqa: SLF001 — the protocol server under test
+                server._mcp_server  # the protocol server under test
             ) as session:
                 return await session.call_tool(
                     "claim_issue",

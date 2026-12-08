@@ -81,7 +81,7 @@ def _request(
         all_headers["Content-Type"] = "application/json"
     request = Request(url, data=data, headers=all_headers, method=method)
     try:
-        with _OPENER.open(request, timeout=10) as response:  # noqa: S310 - loopback
+        with _OPENER.open(request, timeout=10) as response:  # loopback
             status = response.status
             raw = response.read()
             response_headers = dict(response.headers)
@@ -142,7 +142,7 @@ def _stop(process: subprocess.Popen, name: str) -> None:
         print(f"  !! {name} needed a forced kill on teardown", flush=True)
 
 
-def main() -> int:  # noqa: PLR0915 - a transcript reads top to bottom on purpose
+def main() -> int:  # a transcript reads top to bottom on purpose
     repo = Path(__file__).resolve().parent.parent
     with tempfile.TemporaryDirectory(prefix="athena-field-exercise-") as temp:
         root = Path(temp)
@@ -529,7 +529,7 @@ def main() -> int:  # noqa: PLR0915 - a transcript reads top to bottom on purpos
                 headers=admin_h,
                 method="GET",
             )
-            with _OPENER.open(export_request, timeout=10) as response:  # noqa: S310
+            with _OPENER.open(export_request, timeout=10) as response:
                 document = response.read().decode("utf-8")
                 export_headers = dict(response.headers)
             if "data:image" in document and "/attachments/" in document:

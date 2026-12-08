@@ -215,7 +215,8 @@ def _attach_recovery_phase_results(
     exc: BaseException, phase_results: tuple[RecoveryPhaseResult, ...]
 ) -> None:
     try:
-        setattr(exc, "recovery_phase_results", phase_results)
+        # Not an attribute the exception's type declares, hence setattr.
+        setattr(exc, "recovery_phase_results", phase_results)  # noqa: B010
     except (AttributeError, TypeError):
         pass
 
@@ -2379,7 +2380,7 @@ def recovery_platform_problem() -> str | None:
     if not Path("/proc/self/fd").is_dir():
         return "procfs is not mounted at /proc"
     try:
-        ctypes.CDLL(None, use_errno=True).renameat2
+        _ = ctypes.CDLL(None, use_errno=True).renameat2
     except (AttributeError, OSError):
         return "the C library has no renameat2"
     return None

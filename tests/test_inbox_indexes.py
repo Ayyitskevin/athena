@@ -594,7 +594,7 @@ def test_a_priority_read_few_rows_pass_grows_its_batch_instead_of_crawling(tmp_p
             [(1, "a@e.com", "A", "admin"), (2, "b@e.com", "B", "member")],
         )
         issues.create_issue(conn, title="t", body="", created_by=1, commit=True)
-        for n in range(2000):
+        for _ in range(2000):
             event = activity.record(
                 conn,
                 actor_id=1,

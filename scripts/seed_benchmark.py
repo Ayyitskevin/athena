@@ -60,13 +60,13 @@ import time
 if __package__ is None:  # allow running from a checkout without installing
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from athena.aegis import comment_commands, issue_commands  # noqa: E402
-from athena.aegis import issue_etags, lease_commands  # noqa: E402
-from athena.aegis import issues as issues_mod  # noqa: E402
-from athena.aegis import projects as projects_mod  # noqa: E402
-from athena.core import activity, db, search, tokens, users  # noqa: E402
-from athena.mentor import pages as pages_mod  # noqa: E402
-from athena.mentor import spaces as spaces_mod  # noqa: E402
+from athena.aegis import comment_commands, issue_commands
+from athena.aegis import issue_etags, lease_commands
+from athena.aegis import issues as issues_mod
+from athena.aegis import projects as projects_mod
+from athena.core import activity, db, search, tokens, users
+from athena.mentor import pages as pages_mod
+from athena.mentor import spaces as spaces_mod
 
 # Mixed public/private on purpose: a benchmark where everything is public never
 # exercises the membership half of the visibility predicate.
