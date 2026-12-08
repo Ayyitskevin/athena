@@ -377,6 +377,12 @@ turns, 46 → at most 30.
   default 60-second pass most questions asked together already share a
   pass; the hold makes it so for any interval and any timing.
 
+- **D102. Work shows what waits on it.** A work context's `blocks` carry
+  the opening of each open issue the read issue blocks, from the ready
+  lane's own budget and rule. An Athena seat sees one issue at a time where
+  a folder agent sees the whole list, so what a later issue needs of this
+  one reached it only as a title.
+
 ## Build order and acceptance
 
 | Lane | Requirements | Re-measured by |
@@ -687,4 +693,27 @@ the after-runs read named the answer's fields flat (`answered_by`, `said`);
 the built tree groups them as `answer`, with its author, as the ready lane's
 `back_to_you` is. TALLY-3's marker line appeared once on each side (A12 and
 A16), the outcome round two records as one to watch.
+
+## Round four: what waits on the work
+
+### P5. A work context shows what the issues it blocks ask (D102)
+
+The one outcome where Athena did worse than the folder: `delete` (TALLY-3)
+was built as a marker line left in the entries file, which its hidden test
+refuses, in 7 of 21 Athena runs (A5, A6, A8, A10, A12, A16, AX4) and in
+none of 8 folder runs (one-sided p about 0.07). The transcripts show no
+reasoning about the choice; the failing seats wrote a tombstone row, the
+passing ones and every folder agent kept the highest id in a file beside
+the entries. What differs is what the builder read. TALLY-4 says "build it
+on the rewrite of the entries file that TALLY-3 introduces"; a folder agent
+reads it in the shared list of every issue, and an Athena seat claiming
+TALLY-3 saw it under `dependencies.blocks` as the title "Edit an entry".
+The operator's check passed the marker line every time.
+
+Each issue in a work context's `dependencies.blocks` that is not done
+carries the opening of its body, as a ready item does, in the full and
+brief packets (the brief one is what a claim answers with).
+
+*Measure:* runs in which TALLY-3 misses a hidden test, 7 of 21 Athena runs
+→ fewer, over at least eight runs.
 
