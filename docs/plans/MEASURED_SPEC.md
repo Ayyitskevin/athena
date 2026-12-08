@@ -717,3 +717,32 @@ brief packets (the brief one is what a claim answers with).
 *Measure:* runs in which TALLY-3 misses a hidden test, 7 of 21 Athena runs
 → fewer, over at least eight runs.
 
+### Acceptance, round four
+
+Eight X1 runs on the tree with P5 (A17 to A24, 2026-12-08), with the
+harness, issues, hidden tests, briefs and models unchanged.
+
+| X1 | Before P5 (21 Athena runs) | With P5 (8) | Folder (8) |
+|---|---|---|---|
+| TALLY-3 misses a hidden test | 7 (A5, A6, A8, A10, A12, A16, AX4) | 1 (A23) | 0 |
+| The claim of TALLY-3 shows TALLY-4's opening | never | 8 of 8 | (every issue is in the list) |
+
+**What moved.** One run in eight left a marker line, where one in three had.
+That is the direction P5 was built for, and it is not established: the
+one-sided p for 1 of 8 against 7 of 21 is about 0.26, and eight runs
+cannot tell a rate of one in eight from one in three with confidence.
+**What did not.** A23's seat was shown TALLY-4's opening, "build it on the
+rewrite of the entries file that TALLY-3 introduces", and still wrote a
+tombstone row; the operator's check passed it, as before. Seeing the later
+issue is not the whole cause.
+
+The rest held in all eight runs: the same work landed (8 of 8 issues in
+seven runs; A23's 7 is TALLY-3), the change of scope was honoured, final
+`master` was green and nothing was pushed before Kevin approved it. A seat
+cost $1.13 to $1.58 a run (round three: $1.27 to $1.39) and the operator
+$1.30 to $1.68 ($1.22 to $1.49).
+
+**Not built.** Two candidates remain: more runs to establish the rate, and a
+check that reads the issue's own words ("removes the entry with that id
+from the entries file") against the file, which no part of Athena does.
+
