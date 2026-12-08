@@ -4,10 +4,10 @@ Date: 2026-11-21. Review baseline: `99a0286ba12c7b9250348a61819827ce943f01b9`.
 Status: **decisions accepted; Waves 0, 0b, 1 and 2 built.** On 2026-11-22 the
 owner accepted all fifteen decisions as recommended and authorized Wave 0, then,
 once each had merged, Wave 0b, Wave 1 and Wave 2. See
-[the decision record](../decisions/2026-11-22-agentic-use-decisions.md). Wave 0
+[the decision record](../../decisions/2026-11-22-agentic-use-decisions.md). Wave 0
 landed in PR #466 and its results are under "Wave 0 results" below. Wave 0b
 (A2, under D3) landed in PR #467; its rule is recorded in
-[its own decision record](../decisions/2026-11-22-ready-rule-awaiting-decision.md).
+[its own decision record](../../decisions/2026-11-22-ready-rule-awaiting-decision.md).
 Wave 1 (A4 to A10, A15b, A16 and A17) landed in PR #468 and its results are
 under "Wave 1 results" below. Wave 2 (B2 to B5, B6a and B7 to B10) landed in
 PR #469 and its results are under "Wave 2 results". Waves 3 and 4 are not
@@ -17,7 +17,7 @@ A14, B6b and B11) are carried, with their IDs, into
 `0b42d40`.
 Several requirements change or extend an earlier accepted decision; each says
 so and names the decision it relies on under "Decisions for the owner".
-Evidence: [reports/repo-review-2026-11-21.md](reports/repo-review-2026-11-21.md).
+Evidence: [reports/repo-review-2026-11-21.md](../reports/repo-review-2026-11-21.md).
 Finding IDs such as `MCP-1` refer to that report.
 
 ## Purpose

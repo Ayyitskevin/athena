@@ -710,7 +710,7 @@ def test_real_mcp_claim_and_idempotency_bind_root(client):
     first = asyncio.run(server.call_tool("claim_issue", args))
     replay = asyncio.run(server.call_tool("claim_issue", args))
     # The receipt is the first claim's; the work that claim answered with was
-    # read then (M2 of docs/plans/MEASURED_SPEC.md), and a replay reads none.
+    # read then (M2 of docs/plans/archive/MEASURED_SPEC.md), and a replay reads none.
     receipt = answer_fields(first)
     assert receipt.pop("work")["issue"]["id"] == item
     assert replayed_fields(replay) == receipt

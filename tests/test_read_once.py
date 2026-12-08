@@ -1,4 +1,4 @@
-"""Read once a session (M5 of docs/plans/MEASURED_SPEC.md, its first half).
+"""Read once a session (M5 of docs/plans/archive/MEASURED_SPEC.md, its first half).
 
 WHY: a project's conventions page travels inline with every work context of
 the project's issues (habit E8.1), and a seat read the work context 1.73 times

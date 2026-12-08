@@ -1,4 +1,4 @@
-"""The operator's first minute (K3 of docs/plans/CONSOLIDATION_SPEC.md).
+"""The operator's first minute (K3 of docs/plans/archive/CONSOLIDATION_SPEC.md).
 
 WHY: a review of the running demo found four things an operator meets before
 doing anything. The logo led a signed-in operator to two link cards. No page

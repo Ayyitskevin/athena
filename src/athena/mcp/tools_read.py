@@ -186,7 +186,7 @@ def read_once(
 ) -> Any:
     """The work context with each project page this session was already sent
     whole, and that has not changed since, as a stub that names the call that
-    sends it again (M5 of docs/plans/MEASURED_SPEC.md, D92).
+    sends it again (M5 of docs/plans/archive/MEASURED_SPEC.md, D92).
 
     A project's conventions page travels with every work context of its
     issues: about a quarter of a 6.6 KB packet, read 1.73 times per issue in

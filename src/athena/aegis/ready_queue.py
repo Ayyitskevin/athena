@@ -131,7 +131,7 @@ BLOCKED_MEANING = (
 )
 #: What the desk's To check rows carry of their issue's body, their report,
 #: their completer's note and their commits together, in characters of compact
-#: JSON (M6 of docs/plans/MEASURED_SPEC.md). Each row shown has an equal
+#: JSON (M6 of docs/plans/archive/MEASURED_SPEC.md). Each row shown has an equal
 #: share, so five rows fit the MCP desk's 16,000 characters beside the other
 #: lanes, and a lone row may be as long as a whole report the claim command
 #: accepts.
@@ -1161,7 +1161,7 @@ def build_to_check(
     )
     rows = conn.execute(
         # The issues a row can come from, and no others (M8 of
-        # docs/plans/MEASURED_SPEC.md): the open ones that are not archived,
+        # docs/plans/archive/MEASURED_SPEC.md): the open ones that are not archived,
         # off the open/closed idle index, and the issues of every native
         # completion since the closed window began, off the verb and time
         # index. A closed issue is listed only when its newest settlement is a

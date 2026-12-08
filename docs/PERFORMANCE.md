@@ -1,6 +1,6 @@
 # Hot-path performance: the seeder, the benchmark and the medians
 
-Principle 12 of the [Athena-in-use specification](plans/ATHENA_IN_USE_SPEC.md)
+Principle 12 of the [Athena-in-use specification](plans/archive/ATHENA_IN_USE_SPEC.md)
 says a hot statement does not read history: the desk, pickup, the inbox and
 every write take time that depends on open work, not on everything that ever
 happened. This page says how that is held and how it is measured. They are two

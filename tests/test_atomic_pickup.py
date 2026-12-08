@@ -748,7 +748,7 @@ def test_postcommit_receipt_failure_keeps_claim_and_fails_closed(setup, monkeypa
 
 def test_the_askers_pickup_resumes_its_own_open_handoff(setup):
     """The asker's own handoff survives the yield and is resumed by the pickup
-    that takes the issue back (D91 of docs/plans/MEASURED_SPEC.md): the answer
+    that takes the issue back (D91 of docs/plans/archive/MEASURED_SPEC.md): the answer
     carries it with the reply, and the completion that once needed a resume
     first takes none. Another account's handoff is still offered and resumed
     explicitly (tests/test_own_handoff_resumes.py)."""

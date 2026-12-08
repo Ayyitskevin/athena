@@ -129,7 +129,7 @@ def test_every_write_tool_keeps_a_one_line_pointer_and_nothing_else():
     # Exactly those. The pointer used to ride on every write, and on a write
     # that takes neither it read as "takes idempotency_key": two fresh agents
     # passed one to advance_desk_cursor and were refused (the acceptance run of
-    # docs/plans/CONVERSATION_SPEC.md).
+    # docs/plans/archive/CONVERSATION_SPEC.md).
     assert pointing == takes_key_or_tag, sorted(pointing ^ takes_key_or_tag)
     assert "claim_next_ready" in pointing
     assert not pointing & {"advance_desk_cursor", "heartbeat_agent_run"}
@@ -706,7 +706,7 @@ def test_complete_claim_leads_with_what_it_does_not_do():
         assert said in lead, said
     # The report-format prose lives in the doc now. The description no longer
     # names it: an agent's only way in is the MCP server, which does not serve
-    # that file (docs/plans/RECOVERY_SPEC.md, R5).
+    # that file (docs/plans/archive/RECOVERY_SPEC.md, R5).
     assert "CLOSEOUT_RECIPE" not in description
     assert "Refs are inert data" not in description
     assert "Refs are inert data" in (DOCS / "CLOSEOUT_RECIPE.md").read_text()
@@ -739,7 +739,7 @@ def test_claim_issue_explains_renewal_and_its_roots_doc_holds_the_rest():
     assert "same value" in description  # one ETag, two names
     # The paths/coordination_root paragraph moved to the doc, which explains
     # renewal. The description no longer names a file its reader cannot open
-    # (docs/plans/RECOVERY_SPEC.md, R5).
+    # (docs/plans/archive/RECOVERY_SPEC.md, R5).
     assert "ACTIVE_WORK" not in description
     assert "Unknown nonempty origins" not in description
     roots = (DOCS / "ACTIVE_WORK.md").read_text()

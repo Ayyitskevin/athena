@@ -41,7 +41,7 @@ lapsed lease is an event the conductor receives) and C5 (what the conductor
 gates on is what the requested reviewer reported; the recipe above gates on it).
 
 A scenario for a requirement that is not built yet is marked ``@unmet`` until
-its requirement in docs/plans/ATHENA_IN_USE_SPEC.md lands. None is marked now.
+its requirement in docs/plans/archive/ATHENA_IN_USE_SPEC.md lands. None is marked now.
 A marked scenario must stop by raising ``RequirementUnmet`` at the check that
 states its requirement, and its test passes when it does; any other failure,
 such as a refused setup step, is a real failure. When the requirement lands the
@@ -469,7 +469,7 @@ async def design_resumes(fleet: Fleet, design: FleetAgent) -> None:
     generation = picked["lease"]["generation"]
     await design.call("get_issue_work_context", issue_id=issue_id)
     # The recipe: the claim resumes the seat's own handoff (D91 of
-    # docs/plans/MEASURED_SPEC.md); another account's is resumed explicitly.
+    # docs/plans/archive/MEASURED_SPEC.md); another account's is resumed explicitly.
     if not picked.get("resumed"):
         handoff = picked["lease"].get("open_claim_handoff")
         design.expect(bool(handoff), "the pickup returned no open handoff to resume")

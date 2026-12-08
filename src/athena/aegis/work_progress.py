@@ -319,7 +319,7 @@ def _stale_in_progress(
     # issues.last_work_at: exactly last_work_sql's value, kept by triggers),
     # down the open/closed idle index. This card is polled every ten seconds;
     # it grouped every native work event in the workspace by issue first (23 ms
-    # at a year of one fleet's history, M8 of docs/plans/MEASURED_SPEC.md),
+    # at a year of one fleet's history, M8 of docs/plans/archive/MEASURED_SPEC.md),
     # and a per-issue subquery before that grew with every in-progress issue.
     # ``status_closed = 0`` is implied by the doing category and is what the
     # index seeks on. Same meaning, pinned equal to the per-issue reading by

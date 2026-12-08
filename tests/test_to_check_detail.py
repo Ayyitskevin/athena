@@ -1,6 +1,6 @@
 """The operator checks finished work in one read (M6).
 
-WHY: in the measured run (docs/plans/MEASURED_SPEC.md, F4) the operator
+WHY: in the measured run (docs/plans/archive/MEASURED_SPEC.md, F4) the operator
 checked each finished issue with ``get_issue``, ``list_issue_comments`` and a
 comment, about three calls an issue, where the folder an agent fleet could use
 instead is one file. The To check row named the issue, who completed it and

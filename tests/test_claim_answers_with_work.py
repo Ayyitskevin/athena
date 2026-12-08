@@ -1,4 +1,4 @@
-"""The claim answers with the work (M2 of docs/plans/MEASURED_SPEC.md).
+"""The claim answers with the work (M2 of docs/plans/archive/MEASURED_SPEC.md).
 
 WHY: per landed issue an Athena seat made ``get_issue`` and
 ``list_issue_comments`` 2.46 times, because ``claim_next_ready`` answered with

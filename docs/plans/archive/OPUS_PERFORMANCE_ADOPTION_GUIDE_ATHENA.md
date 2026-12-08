@@ -238,8 +238,8 @@ SECURITY.md.
 ### F-1.2 **[OPERATOR DECISION]** A supported TLS shape — **DONE** (decided: tailnet-only, permanent)
 
 > Decided 2026-11-26 for option (b), on the brief in
-> [`DECISIONS_PENDING.md`](../DECISIONS_PENDING.md), and recorded in
-> [`docs/decisions/2026-11-26-owner-decisions.md`](../decisions/2026-11-26-owner-decisions.md).
+> [`DECISIONS_PENDING.md`](../../DECISIONS_PENDING.md), and recorded in
+> [`docs/decisions/2026-11-26-owner-decisions.md`](../../decisions/2026-11-26-owner-decisions.md).
 > SECURITY.md now states the position in one section ("Transport encryption is the
 > tailnet's job"), and the launcher's `ATHENA_COOKIE_SECURE` refusal names that
 > section, so an installer meets the reason where they meet the refusal. The reasoning:
@@ -399,7 +399,7 @@ exist — pin against `mcp/server.py`'s registry so drift fails the build).
 
 > Landed exactly as scoped: the image and compose file are in the tree, CI builds
 > and boots them, and nothing is pushed anywhere. The publishing question is
-> written up in [`DECISIONS_PENDING.md`](../DECISIONS_PENDING.md) with a
+> written up in [`DECISIONS_PENDING.md`](../../DECISIONS_PENDING.md) with a
 > recommendation rather than left as a line item.
 >
 > The finding worth carrying: **a container cannot usefully publish a port.**
@@ -594,7 +594,7 @@ Barrier-coordinated race tests stay green.
 > during a restore. The cost estimate below was wrong: all three call sites publish
 > directories and `os.link` cannot link a directory anywhere, so a port is a design
 > change that trades away the atomicity guarantee, not a day of work (the brief in
-> [`DECISIONS_PENDING.md`](../DECISIONS_PENDING.md) has the detail). If a port is
+> [`DECISIONS_PENDING.md`](../../DECISIONS_PENDING.md) has the detail). If a port is
 > ever wanted, the symlink swap is the only substitute that keeps atomicity and
 > should be its own item. Original finding follows.
 
@@ -670,7 +670,7 @@ hand to a fleet in the first place.
 ~~F-2.5~~ (done) → ~~F-3.1/F-3.2~~ (done) → ~~F-2.3/F-2.4~~ (done) →
 ~~the three [OPERATOR DECISION] items and F-3.4's first verdicts~~ (decided
 2026-11-26; see
-[`docs/decisions/2026-11-26-owner-decisions.md`](../decisions/2026-11-26-owner-decisions.md)).
+[`docs/decisions/2026-11-26-owner-decisions.md`](../../decisions/2026-11-26-owner-decisions.md)).
 Waves are
 parallelizable across agents except where noted; one item = one PR = one green
 gate.

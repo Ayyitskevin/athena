@@ -1,5 +1,5 @@
 """The operator's pages, where the hand already is (Q6 of
-docs/plans/CONVERSATION_SPEC.md).
+docs/plans/archive/CONVERSATION_SPEC.md).
 
 WHY: in the mock run the operator could see a question and not answer it
 there, could steer a run only from a page two links away and below two other

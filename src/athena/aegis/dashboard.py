@@ -201,7 +201,7 @@ def totals(
 
 def first_steps(conn: sqlite3.Connection) -> dict | None:
     """What a new instance still lacks before an agent can work (Q6.3 of
-    docs/plans/CONVERSATION_SPEC.md): an agent account, and an issue. None
+    docs/plans/archive/CONVERSATION_SPEC.md): an agent account, and an issue. None
     once it has both, so the dashboard's "Start here" goes away by itself.
 
     Counts every account and every issue, hidden or not: it answers "has

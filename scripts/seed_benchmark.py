@@ -4,7 +4,7 @@
 One seeder, two shapes.
 
 ``--shape trail`` (the default) is the shape the activity-feed work in
-docs/plans/OPUS_PERFORMANCE_ADOPTION_GUIDE_ATHENA.md is stated at (10k issues /
+docs/plans/archive/OPUS_PERFORMANCE_ADOPTION_GUIDE_ATHENA.md is stated at (10k issues /
 100k events): issues created directly and a synthetic trail recorded through
 ``activity.record``, so the feed's visibility gate has history to read.
 

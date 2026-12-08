@@ -13,7 +13,7 @@ same runs' transcripts; its results are under
 [Acceptance, round three](#acceptance-round-three).** Requirement IDs begin
 `M`, the second round's `N`, the third's `P`. Decision IDs continue the operator
 specification's, from D88. The run report is
-[reports/measured-2026-12-04.md](reports/measured-2026-12-04.md).
+[reports/measured-2026-12-04.md](../reports/measured-2026-12-04.md).
 
 ## Why this specification
 

@@ -15,7 +15,7 @@ under `not_offered: completed_by_you` and `claim_next_ready` answered
 `nothing_ready`. With the conductor recipe's own `blocked_by` link, pickup also
 answered `nothing_ready` while the desk showed the request, and said nothing
 about it. Requirement F2 of the
-[Athena in use specification](../plans/ATHENA_IN_USE_SPEC.md) fixes both.
+[Athena in use specification](../plans/archive/ATHENA_IN_USE_SPEC.md) fixes both.
 
 ## Decision
 
@@ -50,7 +50,7 @@ that asks for its own review has not.
 
 - D16 in [Athena in use: thirteen decisions accepted by standing instruction](2026-11-22-athena-in-use-decisions.md),
   and D28 in the same record.
-- [Athena in use specification](../plans/ATHENA_IN_USE_SPEC.md), requirement F2;
+- [Athena in use specification](../plans/archive/ATHENA_IN_USE_SPEC.md), requirement F2;
   [review report](../plans/reports/repo-review-2026-11-22-round2.md), finding FLEET-4.
 - Implementation and tests: `src/athena/aegis/ready_queue.py`,
   `src/athena/aegis/ready_claim_commands.py`,

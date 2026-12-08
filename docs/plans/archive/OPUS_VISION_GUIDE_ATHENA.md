@@ -7,12 +7,12 @@
 > exact repository paths, the command/API/MCP/web boundaries it must cross, and the
 > tests and gates that prove it.
 >
-> **Read first, in this order:** [`docs/VISION.md`](VISION.md) (product north
-> star + five steering rules), [`AGENTS.md`](../AGENTS.md) (the build contract —
+> **Read first, in this order:** [`docs/VISION.md`](../../VISION.md) (product north
+> star + five steering rules), [`AGENTS.md`](../../../AGENTS.md) (the build contract —
 > the cardinal rule and the command-ownership rule are non-negotiable),
-> [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/COMMAND_MIGRATION.md`](COMMAND_MIGRATION.md),
-> [`docs/RUNS.md`](RUNS.md), [`docs/ACTIVE_WORK.md`](ACTIVE_WORK.md),
-> [`docs/WORK_CONTEXT.md`](WORK_CONTEXT.md), [`docs/ROADMAP.md`](ROADMAP.md).
+> [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md), [`docs/COMMAND_MIGRATION.md`](../../COMMAND_MIGRATION.md),
+> [`docs/RUNS.md`](../../RUNS.md), [`docs/ACTIVE_WORK.md`](../../ACTIVE_WORK.md),
+> [`docs/WORK_CONTEXT.md`](../../WORK_CONTEXT.md), [`docs/ROADMAP.md`](ROADMAP_2026-08.md).
 >
 > **The five steering rules gate every task below.** (1) API/MCP-first — no
 > capability ships without an MCP tool **and** a REST endpoint; the web page only
@@ -65,14 +65,14 @@ capability) an MCP tool, plus tests. Citations are to files at this commit.
   and its actor-attributed event now share one transaction (fixed F-4).
 - **Human-in-the-loop gating** — ~~the only gate is the per-project blocked-close
   policy~~ — **closed** by the opt-in approval gates in `core/approvals.py`
-  (migration 0063; see [`APPROVALS.md`](APPROVALS.md)). `issue.close` is the only
+  (migration 0063; see [`APPROVALS.md`](../../APPROVALS.md)). `issue.close` is the only
   gateable action kind, so this is a bounded slice rather than a general
   approval-request primitive (§5, §9).
 - **Rate limiting** — per-token and per-anon-IP limits exist, but they are
   **in-process** (`core/rate_limits.py`), reset on restart, and not durable
   budgets (§5).
 - **Reversibility** — ~~no general undo~~ — **partly closed** by undo by
-  compensation (`core/undo.py`, migration 0064; see [`UNDO.md`](UNDO.md)). Four
+  compensation (`core/undo.py`, migration 0064; see [`UNDO.md`](../../UNDO.md)). Four
   verb pairs are reversible. It is still not *general*: reversing `changed_status`
   or `assigned` needs the value in force beforehand, and `activity.detail` is
   human-readable prose, not structured before/after — see §6 for what that would
@@ -86,14 +86,14 @@ capability) an MCP tool, plus tests. Citations are to files at this commit.
 
 - ~~Durable **agent budgets and quotas**~~ — **shipped** as opt-in per-agent
   *action* budgets (`core/budgets.py`, migration 0062, REST + MCP + cockpit; see
-  [`AGENT_BUDGETS.md`](AGENT_BUDGETS.md)). The open decision named in §18 was
+  [`AGENT_BUDGETS.md`](../../AGENT_BUDGETS.md)). The open decision named in §18 was
   resolved deliberately: Athena meters **actions, not tokens/dollars**, because it
   never observes an agent's model spend and must not carry a cost column it cannot
   honestly populate. Token/cost metering stays additive, pending an external meter
   (Stage H). Wall-clock quotas remain unbuilt.
 - ~~General **approval requests**~~ — **shipped** as opt-in per-actor approval
   gates (`core/approvals.py`, migration 0063, REST + MCP + cockpit; see
-  [`APPROVALS.md`](APPROVALS.md)). The design decision this guide left open —
+  [`APPROVALS.md`](../../APPROVALS.md)). The design decision this guide left open —
   deferred execution vs. gate-and-retry — was resolved as **gate + retry**: Athena
   never stores an agent's mutation and replays it later on the agent's behalf,
   because that re-executes a stale payload under authorization evaluated at a
@@ -106,7 +106,7 @@ capability) an MCP tool, plus tests. Citations are to files at this commit.
   authorization); the *coverage* did not. Widening it past state-free inverses
   needs structured prior state recorded at write time, not a bigger registry.
 - ~~**Worker/node registration**~~ — **shipped** as a cooperative registry
-  (`core/workers.py`, migration 0065; see [`WORKERS.md`](WORKERS.md)). Athena now
+  (`core/workers.py`, migration 0065; see [`WORKERS.md`](../../WORKERS.md)). Athena now
   models *where* an agent says it runs and can leave it a kill request. It still
   never models whether a process is alive: presence is `reporting_recently` or
   `stale`, and the kill is an instruction the worker collects and answers, so
@@ -329,7 +329,7 @@ errors, `Idempotency-Key` on mutations, `If-Match` where a precondition applies)
 
 The first two shipped in Stages B and C; the sketches below are replaced by their
 **as-built** contracts, which are the ones to code against —
-[`AGENT_BUDGETS.md`](AGENT_BUDGETS.md) and [`APPROVALS.md`](APPROVALS.md) are
+[`AGENT_BUDGETS.md`](../../AGENT_BUDGETS.md) and [`APPROVALS.md`](../../APPROVALS.md) are
 authoritative. The rest remain proposals.
 
 **Budget — set (admin) and read (self) — as shipped:**
@@ -373,7 +373,7 @@ No `If-Match` on the decision: only a `pending` request is decidable, so a
 re-decide is a 409 on state rather than on a version. The approval authorizes the
 requester's **retry**; there is no stored payload to replay.
 
-**Undo — as shipped** ([`UNDO.md`](UNDO.md) is authoritative):
+**Undo — as shipped** ([`UNDO.md`](../../UNDO.md) is authoritative):
 
 ```
 POST /activity/{event_id}/undo      Idempotency-Key optional

@@ -1,4 +1,4 @@
-"""Your own question resumes with your claim (M3 of docs/plans/MEASURED_SPEC.md).
+"""Your own question resumes with your claim (M3 of docs/plans/archive/MEASURED_SPEC.md).
 
 WHY: in the measured runs a question cost a seat a yield, a claim and a resume,
 and 6 of the 18 refusals the seats met were that order: `claim_required` for a

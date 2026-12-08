@@ -4,7 +4,7 @@ Athena has two transports over one command layer: the server-rendered cockpit
 (everything under ``web/``) and the REST API (every ``*_api.py`` and
 ``api.py``). A capability one of them reaches and the other does not is a gap
 an operator or an agent meets at run time: the review behind C10
-(docs/plans/ATHENA_IN_USE_SPEC.md) found assign-to-seat, rooms and the
+(docs/plans/archive/ATHENA_IN_USE_SPEC.md) found assign-to-seat, rooms and the
 self-service password change only in the cockpit, and the agent loop, Icarus
 dispatch and event sources only in the API, none of it written down. Some of
 those gaps are right and some are not; this check makes each one a decision on

@@ -272,7 +272,7 @@ awaiting-answer rule is recorded in
 [the 2026-11-22 decision](decisions/2026-11-22-ready-rule-awaiting-decision.md).
 
 **Each item opens with what the issue asks** (M1, D89 of
-[the measured specification](plans/MEASURED_SPEC.md)). `opening` is the start
+[the measured specification](plans/archive/MEASURED_SPEC.md)). `opening` is the start
 of the issue's body, past any leading blank lines. The openings of one lane
 share 3,000 characters (D96): each may take the most that keeps them within
 that together when every body no longer than it is whole, 1,000 at most and
@@ -312,7 +312,7 @@ The response has `schema: athena.ready_claim.v1`, `observed_at`, `claimed` and
 top-level ETag. Over MCP a successful acquisition also carries `work`, the
 issue's brief work context (the packet `get_issue_work_context(issue_id=...,
 brief=true)` answers), read by `athena-mcp` after the claim (D90 of
-[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)), with the project's rules
+[plans/archive/MEASURED_SPEC.md](plans/archive/MEASURED_SPEC.md)), with the project's rules
 the first time the session is sent them (D95,
 [WORK_CONTEXT.md](WORK_CONTEXT.md#read-once-a-session)); a replayed receipt
 reads none.

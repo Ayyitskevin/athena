@@ -1,7 +1,7 @@
 # The Final Sprint — one workspace, whole
 
 **Audience:** the implementing session (Opus). Follow the stages in order.
-**Authority:** [`AGENTS.md`](../AGENTS.md) is the contract; [`VISION.md`](VISION.md)
+**Authority:** [`AGENTS.md`](../../../AGENTS.md) is the contract; [`VISION.md`](../../VISION.md)
 is the destination; **the repository is the source of truth** — this guide was
 written against commit `eafd039` and may drift, which is why every stage begins
 with verification. Where this guide and the code disagree, the code wins and

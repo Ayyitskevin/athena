@@ -169,7 +169,7 @@ before renewal or work, using the exact returned generation for possession write
 
 ### Amendment: declared paths (C6, 2026-11-22)
 
-Requirement C6 of `docs/plans/ATHENA_IN_USE_SPEC.md` adds one optional body field,
+Requirement C6 of `docs/plans/archive/ATHENA_IN_USE_SPEC.md` adds one optional body field,
 `paths` (a list of relative POSIX paths), on REST, Python and MCP. The statements
 above that pickup submits no paths are superseded for that field only; generation
 and coordination-root selectors are still not accepted. Paths are validated before

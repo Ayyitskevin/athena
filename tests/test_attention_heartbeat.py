@@ -516,7 +516,7 @@ def test_now_queue_rows_carry_words_the_issue_key_and_title(tmp_path):
         assert "OPS-1" in queue and "Backfill status categories" in queue
         assert "OPS-2" in queue and "Tighten palette CSRF" in queue
         assert "Retention window" in queue
-        # In words, and with the time (docs/plans/RECOVERY_SPEC.md, R4.3): it
+        # In words, and with the time (docs/plans/archive/RECOVERY_SPEC.md, R4.3): it
         # read "missed its check-in", which said neither since when nor what
         # frees the issue.
         assert "no check-in since" in queue

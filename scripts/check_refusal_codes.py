@@ -1,6 +1,6 @@
 """Enforce that every refusal names a code the registry knows.
 
-Requirement A5 (docs/plans/AGENTIC_USE_SPEC_ATHENA.md): every 4xx and 5xx JSON
+Requirement A5 (docs/plans/archive/AGENTIC_USE_SPEC_ATHENA.md): every 4xx and 5xx JSON
 body from a REST route carries a top-level ``code`` from one registry,
 ``src/athena/core/refusal_codes.py``. Refusals are raised at run time, so a
 route table cannot list them; this pass reads the source instead and fails on:

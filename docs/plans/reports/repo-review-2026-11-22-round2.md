@@ -1,13 +1,13 @@
 # Athena in use: review round 2
 
 Date: 2026-11-22. Reviewed commit: `0b42d40` (`main` after Waves 0, 0b, 1 and 2
-of [the agentic-use spec](../AGENTIC_USE_SPEC_ATHENA.md)). The first round is
+of [the agentic-use spec](../archive/AGENTIC_USE_SPEC_ATHENA.md)). The first round is
 [repo-review-2026-11-21.md](repo-review-2026-11-21.md), at `99a0286`.
 
 This round looks where the first did not: several agents working at once,
 operations, performance, and the operator's cockpit. It also re-measures the
 fleet requirements the first spec has not built. The specification that follows
-from it is [ATHENA_IN_USE_SPEC.md](../ATHENA_IN_USE_SPEC.md).
+from it is [ATHENA_IN_USE_SPEC.md](../archive/ATHENA_IN_USE_SPEC.md).
 
 ## Grades
 

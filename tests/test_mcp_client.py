@@ -1733,7 +1733,7 @@ def test_error_surfaces_status_and_detail(tmp_path):
 def _mutation_call(client: _MCPRecordingAthenaClient, tool_name: str) -> tuple:
     """The one recorded call the tool made to its own client method, and the
     record cleared. A claim that acquires reads its work after it (M2 of
-    docs/plans/MEASURED_SPEC.md), so the mutation is not always the last call."""
+    docs/plans/archive/MEASURED_SPEC.md), so the mutation is not always the last call."""
     made = [call for call in client.calls if call[0] == tool_name]
     client.calls.clear()
     assert len(made) == 1, made
@@ -2526,7 +2526,7 @@ def test_mcp_guarded_claim_and_yield_reach_shared_command(tmp_path):
             )
         )
         # The claimant's own question, unanswered: its claim leaves it open
-        # (D91 of docs/plans/MEASURED_SPEC.md), and says it waits.
+        # (D91 of docs/plans/archive/MEASURED_SPEC.md), and says it waits.
         reclaimed = json.loads(content[0].text)
         assert reclaimed["resumed"] is False and reclaimed["waiting"]
         replacement = ath.get_issue_lease(issue["id"])

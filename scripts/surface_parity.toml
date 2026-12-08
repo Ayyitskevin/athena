@@ -40,7 +40,7 @@ kind = "elsewhere"
 cockpit = ["core.approval_commands.deliver_sent_back"]
 reason = """
 Both transports record that a sent-back request's note reached its requester
-(Q3 of docs/plans/CONVERSATION_SPEC.md). The cockpit calls it when an undo
+(Q3 of docs/plans/archive/CONVERSATION_SPEC.md). The cockpit calls it when an undo
 refuses with a sent-back ApprovalRejected; REST reaches it through main.py's
 _approval_rejected exception handler, which answers the 409, and through
 claim_close_commands when a close_status is sent back. As for open_request
@@ -343,7 +343,7 @@ operator reads agents' notebooks in the cockpit as ordinary pages.
 kind = "by-design"
 api = ["aegis.comment_commands.ask_next"]
 reason = """
-It answers only an agent's comment (Q1.2 of docs/plans/CONVERSATION_SPEC.md):
+It answers only an agent's comment (Q1.2 of docs/plans/archive/CONVERSATION_SPEC.md):
 the call that asks a person, when the agent asked in a comment. An agent
 comments over the REST API and MCP. The cockpit's comment form is a person's,
 and a person's comment names nothing.

@@ -1,6 +1,6 @@
 # Measured: the harness behind MEASURED_SPEC
 
-The experiments in [`docs/plans/MEASURED_SPEC.md`](../../docs/plans/MEASURED_SPEC.md)
+The experiments in [`docs/plans/archive/MEASURED_SPEC.md`](../../docs/plans/archive/MEASURED_SPEC.md)
 and [its report](../../docs/plans/reports/measured-2026-12-04.md), kept so they
 can be run again against a later build. Nothing here is part of Athena or its
 gate's test suite: it starts real `claude -p` sessions, which cost money and

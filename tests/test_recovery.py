@@ -1,4 +1,4 @@
-"""What broke is told to the one it broke for (docs/plans/RECOVERY_SPEC.md).
+"""What broke is told to the one it broke for (docs/plans/archive/RECOVERY_SPEC.md).
 
 WHY: a run that broke things on purpose. Two seats were killed mid-claim, the
 server was stopped under a third for three minutes with a steer outstanding,

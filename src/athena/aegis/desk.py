@@ -134,7 +134,7 @@ def _last_run(conn: sqlite3.Connection, user_id: int) -> dict | None:
 
     One seek of the run-tagged rows' own index (0102). Down the account's
     whole trail it stopped at once for a seat and never for the operator,
-    whose events carry no run (M8 of docs/plans/MEASURED_SPEC.md)."""
+    whose events carry no run (M8 of docs/plans/archive/MEASURED_SPEC.md)."""
     row = conn.execute(
         "SELECT run_id, created_at FROM activity "
         "INDEXED BY idx_activity_actor_run "
@@ -713,7 +713,7 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         # completion, a completion is not offered back to its completer, and a
         # seat that came back from an outage cleared its row as told and was
         # then answered nothing_ready for its own unfinished issue (the
-        # acceptance run of docs/plans/CONVERSATION_SPEC.md). A claim replaces
+        # acceptance run of docs/plans/archive/CONVERSATION_SPEC.md). A claim replaces
         # the lapsed row, so going on needs no clearing.
         add(
             f"your lease on issue #{lease['issue_id']} lapsed and the issue is "

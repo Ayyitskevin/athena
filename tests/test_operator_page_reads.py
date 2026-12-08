@@ -5,7 +5,7 @@ every ten seconds by every signed-in operator tab. Measured on a one-year
 ledger of one fleet (73,000 events, 1,500 issues) with three seats each holding
 a claim, the three answered in 128, 37 and 102 ms, and every one of the reads
 below grew with history the page never shows (M8 of
-docs/plans/MEASURED_SPEC.md; the report is docs/plans/reports/measured-2026-12-04.md):
+docs/plans/archive/MEASURED_SPEC.md; the report is docs/plans/reports/measured-2026-12-04.md):
 
 - **A held claim's run state** (``run_state._facts``) asked for the run's newest
   work with ``run_id = ?`` among other terms, and SQLite, without statistics,

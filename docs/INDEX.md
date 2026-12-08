@@ -90,7 +90,7 @@ directory listed below with its rule — and every link resolves;
 | [DOCKER.md](DOCKER.md) | Running Athena in a container under the same fail-closed deployment gate. |
 | [FORGE.md](FORGE.md) | Commits, branches, and PRs visible from the work item that caused them. |
 | [RELEASE_READINESS.md](RELEASE_READINESS.md) | The evidence behind `0.1.0a1` — a checklist, not a production claim. |
-| [ROADMAP.md](ROADMAP.md) | Where this is going: tracker + wiki + notebook, minus the reasons people hate each. |
+| [ROADMAP.md](ROADMAP.md) | Where Athena stands and what comes next, in order: prove it, cut by the evidence, then choose. One page; the August ledger of what was built is in `plans/archive/`. |
 | [PRUNE_LEDGER.md](PRUNE_LEDGER.md) | What we cut and why — VISION.md's "cut or reshape" rule, made visible. |
 | [DECISIONS_PENDING.md](DECISIONS_PENDING.md) | The briefs for three operator decisions, all decided 2026-11-26 and kept as the reasoning. |
 
@@ -99,7 +99,7 @@ directory listed below with its rule — and every link resolves;
 | Path | One line |
 |---|---|
 | [decisions/](decisions/) | Dated decision records with their accepting sources; [its README](decisions/README.md) indexes every record. |
-| [plans/](plans/) | Long-form working guides for major pushes (expansion, remediation, performance/adoption, agentic use, Athena in use, the agent's day, consolidation, conversation) and their reports; listed as a directory, not file by file. |
+| [plans/](plans/) | What is planned and what was: the pilot (`PILOT.md`) and the build-brief template are live; `reports/` holds each push's dated report, the newest being the third review and its ranked list; `archive/` holds the 14 finished specifications and guides, kept for the record and not to be worked from; listed as a directory, not file by file. |
 | [research/](research/) | Roadmap research notes feeding future work; listed as a directory, not file by file. |
 | [evidence-convention/](evidence-convention/) | The inert evidence-manifest schema and its fictional examples and samples, read by EVIDENCE_MANIFEST.md and DOCUMENTARY_READER.md; listed as a directory, not file by file. |
 | [assets/](assets/) | Images used by the docs (the operator-loop diagram); listed as a directory, not file by file. |

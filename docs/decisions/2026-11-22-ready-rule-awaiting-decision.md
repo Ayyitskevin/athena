@@ -14,7 +14,7 @@ lease and leaves the issue open, and the next `claim_next_ready` returns the
 same issue ahead of untouched work. The same followed a `needs_input` yield, and
 the asker could then resume its own handoff and clear its question from the
 operator's view without an answer. Requirement A2 of the
-[agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md) fixes it; its
+[agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md) fixes it; its
 decision D3 asked whether the hold should apply to every account.
 
 ## Decision
@@ -65,7 +65,7 @@ existing `(target_kind, target_id, id)` activity index.
   "After a `needs_input` yield, the issue is not ready for any account until it
   is answered. After a completion, it is not offered back to the account that
   completed it; other accounts are unaffected for now."
-- [Agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md), requirement
+- [Agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md), requirement
   A2; [review report](../plans/reports/repo-review-2026-11-21.md), finding LOOP-1.
 - Implementation and tests: `src/athena/aegis/ready_queue.py`,
   `tests/test_ready_awaiting_answer.py`.

@@ -119,7 +119,7 @@ the sprint lifecycle. Their routes answer 410 with what to use instead, their
 MCP tools leave the listing, and the cockpit stops linking to them; code and
 tables stay. `ATHENA_UNPARK=automation,sprints` (or `all`) serves them again.
 Why each one is parked is in
-[the operator specification](docs/plans/OPERATOR_SPEC.md#o3-subtraction-k4-revised).
+[the operator specification](docs/plans/archive/OPERATOR_SPEC.md#o3-subtraction-k4-revised).
 
 ## Architecture reviewers can challenge
 
@@ -281,7 +281,7 @@ then manage users at `/admin/users` and scoped API tokens at `/settings/tokens`.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — setup, workflow, and architecture guardrails
 - [SECURITY.md](SECURITY.md) — trust boundary and private reporting
 - [CHANGELOG.md](CHANGELOG.md) — release-facing changes
-- [docs/ROADMAP.md](docs/ROADMAP.md) — where this is going, phase by phase
+- [docs/ROADMAP.md](docs/ROADMAP.md) — where this stands and what comes next, in order
 - [docs/AI_DEVELOPMENT.md](docs/AI_DEVELOPMENT.md) — transparent AI-assisted workflow
 - [docs/RUNS.md](docs/RUNS.md) — run replay, lineage, and forking
 - [docs/AUTOMATION_SCHEDULES.md](docs/AUTOMATION_SCHEDULES.md) — bounded UTC schedules and recovery

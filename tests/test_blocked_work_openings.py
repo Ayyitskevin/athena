@@ -1,6 +1,6 @@
 """A claimed issue shows what waits on it (P5).
 
-WHY: in the measured runs (docs/plans/MEASURED_SPEC.md, P5) `delete` was built
+WHY: in the measured runs (docs/plans/archive/MEASURED_SPEC.md, P5) `delete` was built
 as a marker line left in the entries file in 7 of 21 Athena runs and in none
 of 8 folder runs. The issue built on it says "build it on the rewrite of the
 entries file that TALLY-3 introduces"; every folder agent read that in the

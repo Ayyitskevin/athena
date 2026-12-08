@@ -94,13 +94,13 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   and that complete_claim closes the issue only with close_status, where they
   said it never closes it.
 
-- K2 (docs/plans/CONSOLIDATION_SPEC.md) raised bytes_received with the same
+- K2 (docs/plans/archive/CONSOLIDATION_SPEC.md) raised bytes_received with the same
   calls: a completion's `next`, its close's and the ready lane's open handoff
   are calls ({tool, arguments, hint}) where they were sentences, and every
   answer's timestamps are RFC 3339 (one character longer than storage's shape)
   whatever route answered. Seat 22,239 to 22,464, conductor 5,249 to 5,252.
 
-- The conversation specification (docs/plans/CONVERSATION_SPEC.md, Q1, Q4, Q5,
+- The conversation specification (docs/plans/archive/CONVERSATION_SPEC.md, Q1, Q4, Q5,
   Q7) raised five measures with the same calls. instructions_bytes by 202
   (1,908 to 2,110): the instructions say how to ask a person, which a fresh
   agent in the mock run did as a comment nobody was shown. Each listing by 127
@@ -127,7 +127,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   one-line pointer to the retry-key rules, which two fresh agents read as
   "takes idempotency_key" on advance_desk_cursor and were refused; 54 bytes
   each on advance_desk_cursor and heartbeat_agent_run, and on open_my_notebook
-  in seat+knowledge. The recovery specification (docs/plans/RECOVERY_SPEC.md,
+  in seat+knowledge. The recovery specification (docs/plans/archive/RECOVERY_SPEC.md,
   R1, R5) moved six measures with the same calls. bytes_received (seat 22,937
   to 23,094, conductor 5,386 to 5,456) and desk_full_bytes by 157 (3,604 to
   3,761): a desk read while holding a claim names that claim as a move (157
@@ -153,7 +153,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   after it expires, where a seat hurried a steer because nothing said so. The
   seat listing is 8 bytes under its 34,000 target.
 
-- The habit specification (docs/plans/HABIT_SPEC.md, E1, E2, E3) lowered seven
+- The habit specification (docs/plans/archive/HABIT_SPEC.md, E1, E2, E3) lowered seven
   measures with the same calls. The three listings (seat 33,992 to 33,519,
   seat+knowledge 43,204 to 42,779, conductor 46,861 to 46,496): yield_claim
   lists an evidence item as a string or an object, with the object's shape
@@ -209,7 +209,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   in place of removing one link. The seat listing is 186 bytes under its
   34,000 target and 178 under where the habit specification started.
 
-- The operator specification (docs/plans/OPERATOR_SPEC.md, O1) raised
+- The operator specification (docs/plans/archive/OPERATOR_SPEC.md, O1) raised
   seat+knowledge's listing by 663 (43,866 to 44,529): detach_label joins it
   beside attach_label (O1.2), where a profile that could label an issue could
   not unlabel it. It added listing_bytes_operator, the operator profile's
@@ -218,7 +218,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   plays it in the day. Before it, an operator's own session listed full, about
   120,000 bytes.
 
-- M9 of the measured specification (docs/plans/MEASURED_SPEC.md) lowered three
+- M9 of the measured specification (docs/plans/archive/MEASURED_SPEC.md) lowered three
   listings with the same calls (seat 33,814 to 33,811, seat+knowledge 44,529
   to 44,526, operator 77,875 to 77,872) and held the conductor's at 47,808:
   list_notifications and get_issue_history take `cursor`, the read past a
@@ -226,7 +226,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   with no way on; it is listed as plain text (the route bounds it), and the
   two descriptions are shorter by what it costs.
 
-- M4 of the measured specification (docs/plans/MEASURED_SPEC.md, D93) lowered
+- M4 of the measured specification (docs/plans/archive/MEASURED_SPEC.md, D93) lowered
   the seat's bytes_received by 356 (22,998 to 22,642) and desk_full_bytes by
   356 (3,066 to 2,710) with the same calls: an agent's claim, comment, yield
   or completion on an issue marks its own unread notifications about that
@@ -270,7 +270,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   (47,808), the issue_etag sentence's net cost; M2 lowers all four when it
   lands.
 
-- The measured specification (docs/plans/MEASURED_SPEC.md, M2) lowered six
+- The measured specification (docs/plans/archive/MEASURED_SPEC.md, M2) lowered six
   measures. The seat's tool_calls by 2 (18 to 16) and bytes_received by 2,603
   (22,998 to 20,395): a pickup answers with the claimed issue's brief work
   context as work, read in athena-mcp (D90), and the slice's carries the
@@ -475,14 +475,14 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   170,642 to 163,696): each desk read folds its notification preview one row
   per issue.
 
-- K2 (docs/plans/CONSOLIDATION_SPEC.md) raised every role's bytes_received
+- K2 (docs/plans/archive/CONSOLIDATION_SPEC.md) raised every role's bytes_received
   with the same calls (conductor +15, design +292, build +106, review +84;
   total 163,696 to 164,193): a completion's `next`, its close's and the ready
   lane's open handoff are calls ({tool, arguments, hint}) where they were
   sentences, and every answer's timestamps are RFC 3339 (one character longer
   than storage's shape) whatever route answered.
 
-- The conversation specification (docs/plans/CONVERSATION_SPEC.md) raised
+- The conversation specification (docs/plans/archive/CONVERSATION_SPEC.md) raised
   bytes_received with the same 88 calls (conductor +134, design +992, build
   +201, review +201; total 164,193 to 165,721): each desk read carries the
   work.sub_issues_done lane (an open issue of the reader's whose every
@@ -503,7 +503,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   told an MCP agent to PATCH the issue status; 6 bytes shorter on each
   delegation row a seat's desk carries.
 
-- The recovery specification (docs/plans/RECOVERY_SPEC.md, R1.2) raised
+- The recovery specification (docs/plans/archive/RECOVERY_SPEC.md, R1.2) raised
   bytes_received by 350 (conductor 56,217 to 56,357, design 32,401 to 32,471,
   build 31,896 to 31,966, review 45,177 to 45,247; total 165,691 to 166,041)
   with the same 88 calls: the idle move carries the cursor to read from and
@@ -511,7 +511,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   two sessions guessed the cursor and two waited minutes because nothing said
   they could stop.
 
-- The habit specification (docs/plans/HABIT_SPEC.md, E2, E3) lowered every
+- The habit specification (docs/plans/archive/HABIT_SPEC.md, E2, E3) lowered every
   role's bytes_received with the same 88 calls (conductor 56,357 to 56,143,
   design 32,471 to 32,299, build 31,966 to 31,752, review 45,247 to 44,861;
   total 166,041 to 165,055): the lean work context no longer carries the
@@ -529,7 +529,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   their issue open each name who checks it now (to_check_by, and the words in
   the hint).
 
-- M4 of the measured specification (docs/plans/MEASURED_SPEC.md, D93) lowered
+- M4 of the measured specification (docs/plans/archive/MEASURED_SPEC.md, D93) lowered
   the total to 87 calls and 158,017 bytes (from 88 and 158,201): an agent's
   claim, comment, yield or completion on an issue marks its own unread
   notifications about that issue read, so the design seat's put-down has
@@ -582,7 +582,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   notification groups and the budget cut a To check row. The conductor now
   stands 119 bytes over where M4 found it.
 
-- M2 of the measured specification (docs/plans/MEASURED_SPEC.md) raised three
+- M2 of the measured specification (docs/plans/archive/MEASURED_SPEC.md) raised three
   seats' bytes_received with the same 88 calls (design 30,372 to 33,646, build
   29,812 to 33,376, review 43,704 to 47,324; total 158,201 to 168,659): each
   claim a seat makes that acquires answers with the issue's brief work context
@@ -742,13 +742,13 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   valid_arguments, the list an unknown argument's refusal carries now that
   every tool refuses an argument it does not take.
 
-- K2 (docs/plans/CONSOLIDATION_SPEC.md) raised bytes_received with the same
+- K2 (docs/plans/archive/CONSOLIDATION_SPEC.md) raised bytes_received with the same
   calls: a completion's `next`, its close's and the ready lane's open handoff
   are calls ({tool, arguments, hint}) where they were sentences, and every
   answer's timestamps are RFC 3339 (one character longer than storage's shape)
   whatever route answered. 80,317 to 80,748.
 
-- The conversation specification (docs/plans/CONVERSATION_SPEC.md) raised
+- The conversation specification (docs/plans/archive/CONVERSATION_SPEC.md) raised
   bytes_received by 740 (80,748 to 81,488) with the same 55 calls: each desk
   read carries the work.sub_issues_done lane (an open issue of the reader's
   whose every sub-issue is done), and a reader's own open question carries
@@ -774,13 +774,13 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   offered nothing; the longer sentence costs more than the generation argument
   it no longer carries.
 
-- The recovery specification (docs/plans/RECOVERY_SPEC.md, R1) raised
+- The recovery specification (docs/plans/archive/RECOVERY_SPEC.md, R1) raised
   bytes_received by 212 (81,468 to 81,680) with the same 55 calls: a desk read
   while holding a claim names that claim as a move, where a session with no
   memory was told nothing was asked of it, and the idle move carries the
   cursor to read from and says a session may end.
 
-- The habit specification (docs/plans/HABIT_SPEC.md, E3) lowered
+- The habit specification (docs/plans/archive/HABIT_SPEC.md, E3) lowered
   bytes_received by 172 (81,680 to 81,508) with the same 55 calls: the lean
   work context no longer carries the packet's own tag, which no tool takes and
   which a conductor passed to claim_issue as the issue's (412); 86 bytes on
@@ -792,7 +792,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   against that, the six completions that leave their issue open each name who
   checks it now (to_check_by, and the words in the hint).
 
-- M4 of the measured specification (docs/plans/MEASURED_SPEC.md, D93) lowered
+- M4 of the measured specification (docs/plans/archive/MEASURED_SPEC.md, D93) lowered
   bytes_received by 3,280 (78,533 to 75,253) with the same 55 calls: an
   agent's claim, comment, yield or completion on an issue marks its own unread
   notifications about that issue read, so the seats' desk reads no longer
@@ -811,7 +811,7 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   items between them; their issues have no body, so M1's openings added
   nothing here.
 
-- M2 of the measured specification (docs/plans/MEASURED_SPEC.md) raised
+- M2 of the measured specification (docs/plans/archive/MEASURED_SPEC.md) raised
   bytes_received by 9,184 (78,533 to 87,717) with the same 55 calls: each of
   the eight claims the two seats make that acquire (six pickups, two
   claim_issue) answers with the issue's brief work context as work, read in

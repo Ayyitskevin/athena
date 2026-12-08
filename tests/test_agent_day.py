@@ -7,7 +7,7 @@ measured what the day cost: tool definitions read before the first call, a desk
 that is half repeated explanation, calls made only to read a generation, and a
 delegation loop whose question and answer had to be fetched by hand. That was a
 scratch script. This is the same day in process and in the suite, so
-docs/plans/AGENT_DAY_SPEC.md's scorecard is a number a change moves.
+docs/plans/archive/AGENT_DAY_SPEC.md's scorecard is a number a change moves.
 
 The day, on ``athena.demo.seed_demo`` with the clock held still:
 
@@ -288,7 +288,7 @@ async def reply_to_my_question(agent: DayAgent, handoff: dict, issue_id: int) ->
 
 async def work_of(agent: DayAgent, picked: dict) -> dict:
     """The brief work context of the issue a claim took: from the claim when it
-    carries it (M2 of docs/plans/MEASURED_SPEC.md), else read."""
+    carries it (M2 of docs/plans/archive/MEASURED_SPEC.md), else read."""
     work = picked.get("work")
     if isinstance(work, dict) and "issue" in work:
         return work
@@ -299,7 +299,7 @@ async def work_of(agent: DayAgent, picked: dict) -> dict:
 
 async def resumed_with_the_claim(agent: DayAgent, picked: dict, issue_id: int) -> dict:
     """The handoff the seat picked its own question back up with: resumed by
-    the claim when it says so (M3, D91 of docs/plans/MEASURED_SPEC.md), else
+    the claim when it says so (M3, D91 of docs/plans/archive/MEASURED_SPEC.md), else
     open on the lease and resumed by hand."""
     if picked.get("resumed"):
         return picked["resumed_handoff"]
@@ -591,7 +591,7 @@ def test_the_ceilings_file_says_how_it_may_change():
 # --- the requirements the day has met -----------------------------------------------
 
 # AD3: the most tool-listing bytes each profile may cost before its first call,
-# docs/plans/AGENT_DAY_SPEC.md's targets. The ceilings file holds the measured
+# docs/plans/archive/AGENT_DAY_SPEC.md's targets. The ceilings file holds the measured
 # values, which may only go down; these hold the requirement itself, so a
 # ceiling raised with a stated reason still cannot pass a target.
 AD3_LISTING_TARGETS = {
@@ -791,7 +791,7 @@ def test_ad8_the_packet_knows_its_reader_holds_the_lease(day):
     )
 
 
-# --- the contract, finished (K2 of docs/plans/CONSOLIDATION_SPEC.md) -----------------
+# --- the contract, finished (K2 of docs/plans/archive/CONSOLIDATION_SPEC.md) -----------------
 
 #: Storage's timestamp shape, which no answer may carry as a whole value.
 _STORED_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?")

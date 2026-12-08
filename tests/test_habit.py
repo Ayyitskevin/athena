@@ -1,4 +1,4 @@
-"""A tool takes what the agent is already holding (docs/plans/HABIT_SPEC.md).
+"""A tool takes what the agent is already holding (docs/plans/archive/HABIT_SPEC.md).
 
 WHY: ten sessions of agents that had never seen Athena built a small program,
 and every call was logged (docs/plans/reports/habit-study-2026-11-29.md). The
@@ -305,7 +305,7 @@ def test_a_question_is_asked_with_its_text_and_nothing_else(tmp_path):
         tag = _ok(server, "get_issue", issue_id=number)["_etag"]
         reclaimed = _ok(server, "claim_issue", issue_id=number, if_match=tag)
         # Its own question: the claim resumed it (D91 of
-        # docs/plans/MEASURED_SPEC.md), so the resume, once refused for a
+        # docs/plans/archive/MEASURED_SPEC.md), so the resume, once refused for a
         # missing generation, is no call at all.
         assert reclaimed["resumed"] is True
         assert reclaimed["resumed_handoff"]["state"] == "resumed"

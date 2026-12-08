@@ -1037,7 +1037,7 @@ DEFAULT_VISIBILITY = _visibility_env("ATHENA_DEFAULT_VISIBILITY")
 # because the floor is a load statement and not a preference: at 10s each polling
 # admin costs about 2.5 ms of server time per second (the badge and the attention
 # card answer in about 9 and 15 ms with three held claims, on a one-year ledger
-# and a three-year one alike: M8 of docs/plans/MEASURED_SPEC.md), and a 1s
+# and a three-year one alike: M8 of docs/plans/archive/MEASURED_SPEC.md), and a 1s
 # interval would multiply that by ten without making anything more legible to a
 # human eye.
 LIVE_REFRESH_MIN_SECONDS = 5

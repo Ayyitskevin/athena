@@ -2,12 +2,12 @@
 
 Date: 2026-11-21. Reviewed tree: `main` at
 `99a0286ba12c7b9250348a61819827ce943f01b9`.
-Prior graded review: [OPUS_REMEDIATION_GUIDE_ATHENA.md](../OPUS_REMEDIATION_GUIDE_ATHENA.md),
+Prior graded review: [OPUS_REMEDIATION_GUIDE_ATHENA.md](../archive/OPUS_REMEDIATION_GUIDE_ATHENA.md),
 which graded the tree at `09d2ba1` (2026-07-27) 7/10. It is called "July"
 below. 450 commits separate the two trees.
 Status: review evidence. Every recommendation here is a proposal until the
 owner accepts it. The improvement plan that follows from this review is
-[AGENTIC_USE_SPEC_ATHENA.md](../AGENTIC_USE_SPEC_ATHENA.md).
+[AGENTIC_USE_SPEC_ATHENA.md](../archive/AGENTIC_USE_SPEC_ATHENA.md).
 
 ## Verdict
 
