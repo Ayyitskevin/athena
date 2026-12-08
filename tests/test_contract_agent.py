@@ -529,6 +529,11 @@ def test_the_ceilings_file_says_how_it_may_change():
     ceilings = json.loads(CEILINGS.read_text(encoding="utf-8"))
     assert set(ceilings) == {"note", "tool_calls", "bytes_received"}
     assert "stated reason in the same PR" in ceilings["note"]
+    # The reasons are kept beside the files, one line a change, and the note
+    # says where: a note that grows with every change is read by nobody.
+    log = CEILINGS.with_name("CEILINGS.md")
+    assert log.name in ceilings["note"] and len(ceilings["note"]) < 1000
+    assert f"## `tests/{CEILINGS.name}`" in log.read_text(encoding="utf-8")
     assert all(
         isinstance(ceilings[key], int) for key in ("tool_calls", "bytes_received")
     )
