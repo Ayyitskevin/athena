@@ -23,6 +23,7 @@ lines, from `STAGES RUN:` to the verdict, or attach the file written by
 - [ ] Gate receipt: profile, commit, and closing lines (or the `--json` file), pasted below
 - [ ] Ran it: how the app was started and which changed route was exercised (done item 2)
 - [ ] Relevant artifact, security, migration, or UI checks
+- [ ] Second reader, when more than 400 lines under `src/athena` changed: who read the diff, and where each finding is answered
 
 ```text
 ```

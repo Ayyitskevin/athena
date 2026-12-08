@@ -33,6 +33,28 @@ the seats and the operator cost. They were written from each run's
 `metrics.json` on 2026-12-08, because the runs themselves (transcripts,
 databases, logs) are not committed. A run added later adds a row.
 
+## Before a number is claimed
+
+Three rules. Each is here because it was broken once
+([the third review](../../docs/plans/reports/repo-review-2026-12-08.md), A3
+and A4).
+
+1. **Say the measure first.** Before the first run, write down what is
+   measured, on which trees, how many runs of each, and what result would count
+   against the change. It goes in the specification or the pull request, dated,
+   above where the results will go.
+2. **Report every run.** A run that started is a row in `results/`, with its
+   tree and what it cost, whether or not it helps the claim. A number in a
+   report is computed from every row of its condition and says how many there
+   were. Round three reported the operator at about $1.35 from three runs; all
+   eleven gave $1.42. A run is left out only when the harness failed, and the
+   report says so.
+3. **Keep one workload unseen.** The requirements of three specifications were
+   derived from Tally's transcripts and then measured on Tally, so some of what
+   they gained may not transfer. A claim that a change helps agents is
+   confirmed on a workload nobody read while building the change. Until one
+   exists, a result says it was measured on the workload it was tuned on.
+
 ## Before running
 
 - Build this checkout's `.venv` (`scripts/bootstrap.sh`); the harness serves
