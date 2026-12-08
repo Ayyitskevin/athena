@@ -41,11 +41,14 @@ def test_issue_etag_is_strong_stable_and_changes_only_with_representation(tmp_pa
         # The create response is the representation plus the additive similar_open prompt, which
         # is no part of the representation (and so of the ETag): compare everything else exactly.
         # A read adds authored_by, who wrote the current text as this reader may see it (G10): it
-        # depends on the reader, so it is outside the representation and the ETag too.
+        # depends on the reader, so it is outside the representation and the ETag too. So is
+        # status_category, what the status counts as: the project's status list decides it.
         assert issue.pop("similar_open") == []
         read = first.json()
+        beside = {"authored_by", "status_category"}
         assert read.pop("authored_by") == {"id": 1, "is_agent": False}
-        assert read == {k: v for k, v in second.json().items() if k != "authored_by"}
+        assert read.pop("status_category") == "todo"
+        assert read == {k: v for k, v in second.json().items() if k not in beside}
         assert read == issue
         assert first.headers["etag"] == second.headers["etag"] == created_tag
         assert first.headers["etag"] == strong_etag("issue-v1", read)

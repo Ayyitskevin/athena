@@ -285,10 +285,12 @@ def test_note_is_transient_and_etag_covers_only_canonical_issue(subject):
     patch_body = closed.json()
     assert patch_body.pop("held_lease")["active"] is True
     fetched = client.get(f"/issues/{issue_id}", headers=headers)
-    # A read adds authored_by (G10), which depends on the reader and is no
+    # A read adds authored_by (G10), which depends on the reader, and
+    # status_category, which the project's status list decides. Neither is
     # part of the representation or the ETag.
     read = fetched.json()
     assert read.pop("authored_by") is not None
+    assert read.pop("status_category") == "done"
     assert patch_body == read
     assert (
         closed.headers["etag"]
