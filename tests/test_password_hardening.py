@@ -119,8 +119,8 @@ def test_successful_login_transparently_upgrades_an_old_hash(tmp_path, monkeypat
 
     # Raise policy; the next successful login rewrites the hash at the new cost.
     monkeypatch.setattr(passwords, "_ITERATIONS", 2_000)
-    user = users.verify_credentials(conn, email="a@e.com", password="pw")
-    assert user is not None and user["id"] == 1
+    verified = users.verify_credentials(conn, email="a@e.com", password="pw")
+    assert verified is not None and verified.user["id"] == 1
     upgraded = conn.execute("SELECT password_hash FROM users WHERE id = 1").fetchone()[
         "password_hash"
     ]

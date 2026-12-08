@@ -405,9 +405,10 @@ def me(
     No DB read: current_actor has already resolved the full actor (and tokens.py
     stamped the token's scopes onto it), so this just reshapes what is in hand.
     `scopes` is null for non-token auth (a browser session or the trusted
-    actor-header path), which is not scope-limited. The response_model trims the
-    actor dict to the declared fields, so internal keys (_token_id, _token_scopes)
-    and the password hash never leak.
+    actor-header path), which is not scope-limited. The actor's own bookkeeping
+    (`_token_id`, `_token_scopes`) is left out here, by name, and a record never
+    carries the password hash (Z9): nothing relies on the response model to
+    remove what should not be sent.
 
     Declared before /{user_id} so "me" is matched here, not as a user id.
 
@@ -419,7 +420,7 @@ def me(
     scopes = actor.get("_token_scopes")
     budget = budgets.observed(conn, actor["id"])
     return {
-        **actor,
+        **{key: value for key, value in actor.items() if not key.startswith("_")},
         "scopes": list(scopes) if scopes is not None else None,
         "budget": None if budget is None else budget.public(),
         "approval_required": approvals.gated_kinds(conn, actor["id"]),

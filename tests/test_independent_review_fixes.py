@@ -202,7 +202,7 @@ def test_a_reset_during_the_legacy_upgrade_is_not_overwritten(tmp_path, monkeypa
     conn = db.connect(db_file)
     try:
         found = users.verify_credentials(conn, email="b@e.com", password="old password")
-        stored = users.get_user(conn, uid)["password_hash"]
+        stored = users.stored_password_hash(conn, uid)
     finally:
         conn.close()
     assert found is None
