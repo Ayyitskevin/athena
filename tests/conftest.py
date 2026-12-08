@@ -22,6 +22,7 @@ import httpx
 import hypothesis
 from fastapi.testclient import TestClient
 import pytest
+import response_fields
 
 from athena import config
 from athena.core import clock as app_clock
@@ -103,6 +104,28 @@ def release_each_tests_app():
     yield
     for cache in _FASTAPI_CALLABLE_CACHES:
         cache.cache_clear()
+
+
+# --- a field an endpoint returns reaches its reader (Z8) ----------------------
+#
+# A response model silently removes every key it does not declare, so a field
+# added to an answer and not to its model never arrived, with every test green.
+# tests/response_fields.py watches each answer the suite produces; a test that
+# drops a key tests/response_fields.toml does not list fails here, naming the
+# endpoint and the key.
+response_fields.install()
+_KNOWN_RESPONSE_DROPS = response_fields.known()
+
+
+@pytest.fixture(autouse=True)
+def every_returned_field_reaches_its_reader():
+    response_fields.take()
+    yield
+    new = [
+        found for found in response_fields.take() if found not in _KNOWN_RESPONSE_DROPS
+    ]
+    if new:
+        pytest.fail(response_fields.explain(new), pytrace=False)
 
 
 @pytest.fixture(autouse=True)
