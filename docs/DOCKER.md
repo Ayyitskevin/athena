@@ -123,7 +123,7 @@ to replace an existing `backup.db` unless you pass `--overwrite`. Copy it off th
 volume before you rely on it. For a recovery point that includes the attachment
 blobs, take a recovery bundle instead (`--recovery-bundle --attach-dir
 /var/lib/athena/attachments`; see
-[OPERATIONS.md](OPERATIONS.md#create-and-verify-a-matched-recovery-bundle)).
+[BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md#create-and-verify-a-matched-recovery-bundle)).
 
 ## What the image contains
 

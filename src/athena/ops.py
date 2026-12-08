@@ -113,7 +113,7 @@ DOCUMENTED_PATH = Path("/var/lib/athena/athena.db")
 #: printed, since none would be certain to start the same listener.
 _START_ARGUMENTS: list[str] | None = None
 
-_RESTORE_RUNBOOK = 'docs/OPERATIONS.md "Restore a matched pair"'
+_RESTORE_RUNBOOK = 'docs/BACKUP_AND_RESTORE.md "Restore a matched pair"'
 _BOOTSTRAP_RUNBOOK = 'docs/OPERATIONS.md "First User Bootstrap"'
 _PREFLIGHT_RUNBOOK = 'docs/OPERATIONS.md "Deploy Preflight"'
 _TOKEN_EXPORT = (
@@ -1960,7 +1960,7 @@ def doctor_main(argv: list[str] | None = None) -> int:
             _printable(
                 "athena-doctor: warning: backup bundles and restore are supported "
                 f"on Linux only ({platform_problem}); see the supported-platform "
-                "note under Backup and Restore in docs/OPERATIONS.md"
+                "note under Backup and Restore in docs/BACKUP_AND_RESTORE.md"
             ),
             file=sys.stderr,
         )

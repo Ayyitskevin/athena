@@ -1,6 +1,6 @@
 """Recovery is Linux-only by decision, and the doctor says so at install time.
 
-docs/OPERATIONS.md ("Supported platform") records the decision; these tests pin
+docs/BACKUP_AND_RESTORE.md ("Supported platform") records the decision; these tests pin
 the half of it that is code: a platform lacking either primitive recovery needs
 is named by ``athena-doctor`` in every mode, as a warning that does not fail it.
 """
@@ -61,7 +61,7 @@ def test_the_doctor_warns_off_linux_without_failing(monkeypatch, tmp_path, capsy
 
     (line,) = _platform_warnings(capsys.readouterr().err)
     assert "Linux only (this platform is darwin, not Linux)" in line
-    assert "docs/OPERATIONS.md" in line
+    assert "docs/BACKUP_AND_RESTORE.md" in line
 
 
 def test_the_doctor_warns_in_recovery_bundle_mode_too(monkeypatch, tmp_path, capsys):

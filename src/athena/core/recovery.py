@@ -2369,8 +2369,8 @@ def _require_directory_identity_at(
 def recovery_platform_problem() -> str | None:
     """Why recovery bundles cannot run here, or None where they can.
 
-    Recovery is Linux-only by decision (docs/OPERATIONS.md, "Supported
-    platform"): capture and materialization need mounted procfs and
+    Recovery is Linux-only by decision (docs/BACKUP_AND_RESTORE.md,
+    "Supported platform"): capture and materialization need mounted procfs and
     renameat2(RENAME_NOREPLACE), and no portable primitive publishes a
     directory atomically without clobbering. The doctor reports this at
     install time rather than letting a restore discover it.

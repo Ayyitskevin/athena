@@ -588,7 +588,7 @@ CLIENT_VARIABLES: Mapping[str, str] = MappingProxyType(
         "ATHENA_ADMIN_TOKEN": "admin bearer token in the documents' curl examples",
         "ATHENA_AGENT_TOKEN": "agent bearer token in the documents' curl examples",
         "ATHENA_HOME": "QUICKSTART.md path B's data directory, for the reader's shell",
-        "ATHENA_ISSUE_ETAG": "ETag in docs/OPERATIONS.md's If-Match example",
+        "ATHENA_ISSUE_ETAG": "ETag in docs/API_CALLERS.md's If-Match example",
         "ATHENA_PORT": "QUICKSTART.md path B's port, passed to athena-serve --port",
         "ATHENA_URL": "examples/icarus_executor.py's Athena base URL",
     }

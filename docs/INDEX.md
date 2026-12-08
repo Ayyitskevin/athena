@@ -15,7 +15,9 @@ directory listed below with its rule — and every link resolves;
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The design of record: what we're building and why, for anyone (human or agent) joining later. |
 | [../AGENTS.md](../AGENTS.md) | How we build in this repo: the cardinal rule, module lanes, the gate, branch/PR contract. Read before writing. |
 | [QUICKSTART.md](QUICKSTART.md) | Two honest install paths: a disposable demo, or the instance you keep (bootstrap admin, onboard your agent). |
-| [OPERATIONS.md](OPERATIONS.md) | The operator runbook: deployment gate, env vars, health, backups, API token minting/scopes/revocation. |
+| [OPERATIONS.md](OPERATIONS.md) | The operator runbook: deployment gate, env vars, health, logs, startup refusals, upgrade, first-user bootstrap, API token minting/scopes/revocation. |
+| [BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md) | Keeping the instance's data and getting it back: storage integrity, growth and retention, the matched recovery bundle, restore, and the three exports. |
+| [API_CALLERS.md](API_CALLERS.md) | For a script or agent calling REST directly: delegation pickup, claiming and yielding, durable retry keys, guarded issue edits. |
 | [GLOSSARY.md](GLOSSARY.md) | The shared terms (account, seat, claim, lease, run, approval, …) and every word in an MCP tool name, each with what it is not the same as and its owner, plus the link to the decision records. Served by `athena-mcp` as `athena://docs/glossary`. |
 
 ## Working as an agent (the product surfaces)

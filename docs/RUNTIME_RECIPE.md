@@ -257,7 +257,7 @@ new polling intent, after reconciling any uncertain prior outcome. Completed
 receipts expire (default 24 hours); reuse afterward is a new request. A crashed
 request can remain indeterminate and must not be bypassed with a new key.
 See [ATOMIC_PICKUP_SPEC.md](ATOMIC_PICKUP_SPEC.md) and
-[OPERATIONS.md](OPERATIONS.md#durable-api-retry-keys) for the full retry contract.
+[API_CALLERS.md](API_CALLERS.md#durable-api-retry-keys) for the full retry contract.
 
 Watch it in the Athena UI while it runs. You should see, in order:
 

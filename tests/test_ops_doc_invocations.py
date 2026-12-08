@@ -47,7 +47,7 @@ import yaml
 from doc_examples import fenced_blocks, shell_commands
 
 REPO = Path(__file__).resolve().parent.parent
-DOCS = ("docs/DOCKER.md", "docs/OPERATIONS.md")
+DOCS = ("docs/DOCKER.md", "docs/OPERATIONS.md", "docs/BACKUP_AND_RESTORE.md")
 SHELL = frozenset({"bash", "sh", "shell", "console"})
 
 #: Console scripts that have no argument parser to check an invocation against,
@@ -291,9 +291,9 @@ def test_every_documented_invocation_parses_with_its_own_parser():
     seen = {(where.split(":")[0], command[0]) for where, command in invocations}
     for expected in (
         ("docs/OPERATIONS.md", "athena-serve"),
-        ("docs/OPERATIONS.md", "athena-backup"),
         ("docs/OPERATIONS.md", "athena-doctor"),
-        ("docs/OPERATIONS.md", "athena-restore"),
+        ("docs/BACKUP_AND_RESTORE.md", "athena-backup"),
+        ("docs/BACKUP_AND_RESTORE.md", "athena-restore"),
         ("docs/DOCKER.md", "athena-serve"),
         ("docs/DOCKER.md", "athena-backup"),
     ):

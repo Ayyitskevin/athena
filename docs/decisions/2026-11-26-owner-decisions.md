@@ -29,7 +29,7 @@ deployment.
 
 **2. Recovery is Linux-only (F-3.3, option b).** No portable primitive publishes a
 directory atomically without clobbering, so a port trades away the guarantee the
-recovery path exists for. Recorded in [OPERATIONS.md](../OPERATIONS.md#supported-platform);
+recovery path exists for. Recorded in [BACKUP_AND_RESTORE.md](../BACKUP_AND_RESTORE.md#supported-platform);
 `athena-doctor` warns in every mode on a platform without Linux, procfs or
 `renameat2`. *Reverse when* someone needs recovery off Linux: the symlink swap is
 the one substitute that keeps atomicity, scoped as its own item.
