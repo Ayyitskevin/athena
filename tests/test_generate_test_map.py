@@ -328,6 +328,43 @@ def test_the_committed_map_is_the_generators_own_output():
     assert not set(document["ubiquitous"]) & set(document["map"])
 
 
+def test_the_committed_map_names_every_module_only_the_app_imports():
+    """A module the app alone imports, with no entry, makes a change to anything
+    it imports run the full suite, silently. A router added on 2026-11-30 did
+    that to ``ready_queue.py``, ``comments.py`` and ``core/tokens.py`` until a
+    review replayed 36 merges and found 30 ran everything
+    (docs/plans/reports/repo-review-2026-12-08.md, B3). The weekly job reports
+    a stale map a week later; this fails in the pull request that adds the
+    module."""
+    index = generator.select_tests.Index(ROOT)
+    gaps = generator.select_tests.unmapped_app_modules(index)
+    assert gaps == [], (
+        f"{', '.join(gaps)}: only the app imports each, and the test map names "
+        "no tests for it, so the changed profile runs the full suite for a "
+        "change to anything it imports. Regenerate the map "
+        "(.venv/bin/python scripts/generate_test_map.py --record), or name "
+        "its tests in TEST_MAP in scripts/select_tests.py."
+    )
+
+
+def test_a_recording_is_not_refused_by_the_test_that_asks_for_it(monkeypatch, tmp_path):
+    """The test above fails on a map that lacks a module, and its message says
+    to record. A recording runs the suite and maps nothing when a test fails,
+    so it leaves that one test out: otherwise the fix could never run."""
+    judge = test_the_committed_map_names_every_module_only_the_app_imports
+    assert generator.MAP_JUDGE == f"tests/test_generate_test_map.py::{judge.__name__}"
+    commands = []
+
+    def ran(command, **kwargs):
+        commands.append(command)
+        return generator.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(generator.subprocess, "run", ran)
+    generator.record([], tmp_path, tmp_path)
+    (command,) = commands
+    assert command[command.index("--deselect") + 1] == generator.MAP_JUDGE
+
+
 # --- the scheduled job -------------------------------------------------------
 
 

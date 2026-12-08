@@ -29,6 +29,8 @@ REQUIRED_RECIPES = (
     "Migration",
     "Setting",
     "Activity reader",
+    "A field in an answer",
+    "A module only the app imports",
     "Free text in an agent packet",
     "Entry document",
     "Changelog entry",
