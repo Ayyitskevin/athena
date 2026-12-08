@@ -238,7 +238,15 @@ def _long_story(conn, issue_id: int, agent_id: int) -> None:
 
 
 @pytest.fixture
-def story(tmp_path):
+def story(tmp_path, clock):
+    # The clock is held still (requested before the app, as the fixture asks),
+    # so the whole story is stamped with one second. A run control or a
+    # check-in is told with the first event at or after its moment, and stamps
+    # have one-second resolution: on the system clock, a second that turned
+    # inside the first run of renewals put the steer and the check-in inside
+    # that run and split it (7 read as 4 and 3). That failed this file on a
+    # slow CI shard and on no local run. The tests below are about collapsing
+    # and paging, not about where the second falls.
     app, db_file = make_app(tmp_path)
     with TestClient(app) as client:
         bootstrap(client)

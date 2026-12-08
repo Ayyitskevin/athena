@@ -255,16 +255,17 @@ def login(
                 )
             return throttled
 
-    user = users.verify_credentials(conn, email=email, password=password)
+    verified = users.verify_credentials(conn, email=email, password=password)
+    user = None if verified is None else verified.user
     # Open the session against the hash just verified, before touching the
     # cookie the browser came with: a reset that landed while the old password
     # was being verified wins, and this login fails like a wrong password
     # (independent review A2).
     raw = (
         None
-        if user is None
+        if verified is None
         else sessions.create_session(
-            conn, user["id"], password_hash=user["password_hash"]
+            conn, verified.user["id"], password_hash=verified.password_hash
         )
     )
     if user is None or raw is None:

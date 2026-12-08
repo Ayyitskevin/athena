@@ -1,0 +1,357 @@
+# Fields an endpoint returns and its response model drops, known when the
+# guard arrived (Z8 of docs/plans/reports/repo-review-2026-12-08.md).
+#
+# tests/response_fields.py watches every answer the suite produces, and a test
+# that drops a key not listed here fails. The review found 95 such fields on 43
+# endpoints. Twenty were fixed where they were made: the security counters and
+# the tag a delegated issue is claimed with are now sent, and a user record no
+# longer carries a password hash for a model to remove. These remain, each with
+# why its reader does not get it.
+#
+# An entry may be removed: declare the field on the route's model, or stop
+# returning it. Adding one needs a reason a reviewer accepts, written as these
+# are. `drops` are paths in the answer; `[]` is each element of a list.
+# tests/test_response_fields.py holds the form, and the module's docstring says
+# how to list the entries no test meets any more.
+
+[[known]]
+endpoint = "aegis/api.py:index"
+drops = [
+    "issues[].project_key",
+    "issues[].project_seq",
+    "issues[].room_id",
+    "issues[].status_category",
+]
+why = """\
+`key` is the project key and number together, and the row carries it. The \
+room is read from the project's floor. `status_category` says whether a \
+status counts as done: a list answers `status`, and adding the category to \
+every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+
+[[known]]
+endpoint = "aegis/api.py:list_children"
+drops = [
+    "[].project_key",
+    "[].project_seq",
+    "[].room_id",
+    "[].status_category",
+]
+why = """\
+`key` is the project key and number together, and the row carries it. The \
+room is read from the project's floor. `status_category` says whether a \
+status counts as done: a list answers `status`, and adding the category to \
+every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+
+[[known]]
+endpoint = "aegis/delegations_api.py:my_delegations"
+drops = [
+    "items[].complete_does_not_close_issue",
+    "items[].how_to_claim",
+    "items[].next_after_complete",
+    "items[].runbook",
+]
+why = """\
+What to do once the issue is claimed: the claim's answer and the work \
+context carry it, and the desk's lane sends the fixed sentences once. A \
+list of up to 50 rows is for choosing what to claim, and carries the one \
+fact that takes: `issue_etag`."""
+
+[[known]]
+endpoint = "aegis/filters_api.py:run"
+drops = [
+    "[].project_key",
+    "[].project_seq",
+    "[].room_id",
+    "[].status_category",
+]
+why = """\
+`key` is the project key and number together, and the row carries it. The \
+room is read from the project's floor. `status_category` says whether a \
+status counts as done: a list answers `status`, and adding the category to \
+every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+
+[[known]]
+endpoint = "aegis/notification_priority_api.py:priority_inbox"
+drops = [
+    "items[].observed_at",
+]
+why = """\
+Each row repeats the one `observed_at` of the read, which the answer \
+carries beside `items`."""
+
+[[known]]
+endpoint = "aegis/projects_api.py:create_project"
+drops = [
+    "activity_scope_key",
+    "issue_counter",
+]
+why = """\
+Storage's own: the key the activity trail scopes a project by, and the \
+number its next issue takes. Export reads both from the record."""
+
+[[known]]
+endpoint = "aegis/projects_api.py:list_all_projects"
+drops = [
+    "[].activity_scope_key",
+    "[].issue_counter",
+]
+why = """\
+Storage's own: the key the activity trail scopes a project by, and the \
+number its next issue takes. Export reads both from the record."""
+
+[[known]]
+endpoint = "aegis/projects_api.py:set_project_visibility"
+drops = [
+    "activity_scope_key",
+    "issue_counter",
+]
+why = """\
+Storage's own: the key the activity trail scopes a project by, and the \
+number its next issue takes. Export reads both from the record."""
+
+[[known]]
+endpoint = "aegis/projects_api.py:update_project"
+drops = [
+    "activity_scope_key",
+    "issue_counter",
+]
+why = """\
+Storage's own: the key the activity trail scopes a project by, and the \
+number its next issue takes. Export reads both from the record."""
+
+[[known]]
+endpoint = "core/activity_api.py:agent_run_health"
+drops = [
+    "agent_options[].paused_at",
+    "agent_options[].removed_at",
+    "agents[].latest_run.replay_export_command",
+    "agents[].runs[].replay_export_command",
+    "agents[].user.paused_at",
+    "agents[].user.removed_at",
+    "selected_agent.paused_at",
+    "selected_agent.removed_at",
+]
+why = """\
+`replay_export_command` is the shell command the admin page's copy button \
+holds; REST gives the run id it is built from. An agent's row names it by \
+id, name and email; whether the account is paused or removed is on GET \
+/users."""
+
+[[known]]
+endpoint = "core/events_api.py:events"
+drops = [
+    "events[].reverses_event_id",
+]
+why = """\
+Which event an undo reversed is on the activity read (GET /activity \
+declares it). The feed an agent waits on has not carried it."""
+
+[[known]]
+endpoint = "core/fleet_seats_api.py:declare_seat"
+drops = [
+    "id",
+]
+why = """\
+A seat is named by its slug on every route and tool that takes one; the \
+row's id is storage's."""
+
+[[known]]
+endpoint = "core/fleet_seats_api.py:edit_seat"
+drops = [
+    "id",
+]
+why = """\
+A seat is named by its slug on every route and tool that takes one; the \
+row's id is storage's."""
+
+[[known]]
+endpoint = "core/fleet_seats_api.py:list_seats"
+drops = [
+    "items[].id",
+]
+why = """\
+A seat is named by its slug on every route and tool that takes one; the \
+row's id is storage's."""
+
+[[known]]
+endpoint = "core/security_api.py:events"
+drops = [
+    "[].imported_at",
+]
+why = """\
+Always null here: the list leaves imported rows out, so a back-dated \
+import cannot plant a refusal."""
+
+[[known]]
+endpoint = "core/users_api.py:mint_agent_token"
+drops = [
+    "token.created_at",
+    "token.last_used_at",
+    "token.revoked_at",
+    "token.user_id",
+]
+why = """\
+The answer to onboarding or minting is the new secret and how to use it. \
+When a token was made, last used or revoked is on GET /tokens."""
+
+[[known]]
+endpoint = "core/users_api.py:onboard_agent"
+drops = [
+    "token.created_at",
+    "token.last_used_at",
+    "token.revoked_at",
+    "token.user_id",
+]
+why = """\
+The answer to onboarding or minting is the new secret and how to use it. \
+When a token was made, last used or revoked is on GET /tokens."""
+
+[[known]]
+endpoint = "mentor/api.py:archive_page"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:attach_label"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:create_page"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:create_page_from_template"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:detach_label"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:find_pages_by_title"
+drops = [
+    "[].imported_at",
+    "[].run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:link_page_mention"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:list_space_templates"
+drops = [
+    "[].imported_at",
+    "[].run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:list_versions"
+drops = [
+    "[].imported_at",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:move_page"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:open_daily_note"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:restore_version"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:show_version"
+drops = [
+    "imported_at",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "mentor/api.py:unarchive_page"
+drops = [
+    "imported_at",
+    "run_id",
+]
+why = """\
+`authored_by` answers for `imported_at`: it is null for imported text. The \
+run that wrote a page's text is on its versions (`run_id` there)."""
+
+[[known]]
+endpoint = "workflows/fleet_assign_api.py:assign_issue_to_seat"
+drops = [
+    "issue_title",
+    "radio.channel",
+    "radio.event_id",
+]
+why = """\
+The caller named the issue, and the answer gives its id and key. Buzz's \
+channel and event id are the ping's own; `permalink` is how it is \
+followed."""

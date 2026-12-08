@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from typing import NamedTuple
 
 from athena.core import db, passwords
 
@@ -84,19 +85,46 @@ def create_user(
     return user
 
 
-def _row_to_user(row: sqlite3.Row) -> dict:
-    """Turn a users row into a dict, coercing SQLite's 0/1 is_agent into a real
-    bool so every caller (templates, JSON, tests) sees a proper boolean."""
+def record(row: sqlite3.Row, *, password_state: bool = False) -> dict:
+    """A users row as the record every caller holds: SQLite's 0/1 ``is_agent``
+    as a real bool, and without the password hash.
+
+    The hash never leaves this module in a record (Z9). A record is what an
+    actor is, what a route returns and what a template renders, and a hash in it
+    was kept out of every answer only by a response model that happened not to
+    declare it. The two callers that check a password ask for the hash by name
+    (``verify_credentials``, ``stored_password_hash``). ``password_state`` adds
+    ``has_password`` for the one page that shows it (admin, users).
+    """
     user = dict(row)
     if "is_agent" in user:
         user["is_agent"] = bool(user["is_agent"])
+    stored = user.pop("password_hash", None)
+    if password_state:
+        user["has_password"] = bool(stored)
     return user
 
 
-def _with_password_state(user: dict) -> dict:
-    user["has_password"] = bool(user.get("password_hash"))
-    user.pop("password_hash", None)
-    return user
+def stored_password_hash(conn: sqlite3.Connection, user_id: int) -> str | None:
+    """The account's stored hash, for a caller about to verify a password
+    against it. None when the account has no password or does not exist."""
+    row = conn.execute(
+        "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    return None if row is None else row["password_hash"]
+
+
+def has_password(conn: sqlite3.Connection, user_id: int) -> bool:
+    """Whether the account can sign in with a password."""
+    return bool(stored_password_hash(conn, user_id))
+
+
+class VerifiedLogin(NamedTuple):
+    """A password that matched: whose it is, and the stored hash it matched,
+    which the caller opens its session against (sessions.create_session)."""
+
+    user: dict
+    password_hash: str
 
 
 def set_password(
@@ -119,7 +147,7 @@ def set_password(
 
 def verify_credentials(
     conn: sqlite3.Connection, *, email: str, password: str
-) -> dict | None:
+) -> VerifiedLogin | None:
     """Return the user iff the email exists and the password matches. One opaque
     None for both 'no such email' and 'wrong password' — don't reveal which, in
     the response OR in timing: when there is no stored hash to check (unknown
@@ -144,26 +172,26 @@ def verify_credentials(
     # overwritten by a re-encoding of that old password. When the swap finds a
     # different hash, the credential verified here is no longer the account's,
     # and this login fails like any wrong password.
-    user = _row_to_user(row)
-    if passwords.needs_rehash(row["password_hash"]):
+    verified = row["password_hash"]
+    if passwords.needs_rehash(verified):
         upgraded = passwords.rehash_verified_legacy_password(password)
         with db.transaction(conn):
             swapped = conn.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
-                (upgraded, row["id"], row["password_hash"]),
+                (upgraded, row["id"], verified),
             ).rowcount
         if swapped != 1:
             return None
-        user["password_hash"] = upgraded
+        verified = upgraded
     # The caller opens its session against this hash
     # (sessions.create_session(password_hash=...)), so a reset that lands after
-    # this point still wins.
-    return user
+    # this point still wins. It travels beside the record, never in it.
+    return VerifiedLogin(record(row), verified)
 
 
 def get_user(conn: sqlite3.Connection, user_id: int) -> dict | None:
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    return _row_to_user(row) if row else None
+    return record(row) if row else None
 
 
 def get_users_by_ids(conn: sqlite3.Connection, user_ids: list[int]) -> dict[int, dict]:
@@ -175,7 +203,7 @@ def get_users_by_ids(conn: sqlite3.Connection, user_ids: list[int]) -> dict[int,
     rows = conn.execute(
         f"SELECT * FROM users WHERE id IN ({placeholders})", ids
     ).fetchall()
-    return {int(row["id"]): _row_to_user(row) for row in rows}
+    return {int(row["id"]): record(row) for row in rows}
 
 
 def email_is_removed(conn: sqlite3.Connection, email: str) -> bool:
@@ -195,7 +223,7 @@ def get_user_by_email(conn: sqlite3.Connection, email: str) -> dict | None:
     row = conn.execute(
         "SELECT * FROM users WHERE email = ? AND removed_at IS NULL", (email,)
     ).fetchone()
-    return _row_to_user(row) if row else None
+    return record(row) if row else None
 
 
 def set_role(
@@ -293,14 +321,18 @@ def _now(conn: sqlite3.Connection) -> str:
 
 
 def list_users(
-    conn: sqlite3.Connection, *, include_removed: bool = False
+    conn: sqlite3.Connection,
+    *,
+    include_removed: bool = False,
+    password_state: bool = False,
 ) -> list[dict]:
     """Every list and picker in the app builds from here, so removed users
     vanish everywhere by default; pass ``include_removed=True`` only for a
-    surface that deliberately shows tombstones."""
+    surface that deliberately shows tombstones. ``password_state`` adds
+    ``has_password`` to each record, for the admin page that shows it."""
     clause = "" if include_removed else " WHERE removed_at IS NULL"
     rows = conn.execute(f"SELECT * FROM users{clause} ORDER BY id").fetchall()
-    return [_with_password_state(_row_to_user(row)) for row in rows]
+    return [record(row, password_state=password_state) for row in rows]
 
 
 def count_users(conn: sqlite3.Connection) -> int:

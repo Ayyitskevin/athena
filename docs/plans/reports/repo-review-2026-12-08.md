@@ -286,6 +286,25 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
 
 ### Fix what this review found
 
+**Built on 2026-12-08, the day of the review.** What each came to:
+
+- **Z7:** 20 of the 95 dropped fields are fixed where they were made. The
+  security counters and a delegated row's `issue_etag` are sent. The other 75
+  are listed with a reason each in `tests/response_fields.toml`. One was worse
+  than B1 says: `GET /security/events` answered 500, not a short list, once
+  either newer kind of refusal was on the trail. `status_category` on issue
+  lists is left for the owner: it costs every list row about 30 bytes.
+- **Z8:** `tests/response_fields.py` fails the test that drops an unlisted key.
+- **Z9:** done as written. No answer had carried a hash.
+- **Z10:** the map is regenerated and a module it does not know fails a test.
+  The same 36 merges now run the full suite 22 times (30 before) and select a
+  subset 14 times (6 before). The subsets are still large, a median of about
+  350 of 501 test files, because the core modules are run by most tests. A
+  fast inner loop needs more than a fresh map.
+- **Z11 to Z14:** done as written. Z14 is a daily run of CI's own audit steps,
+  not Dependabot, which would rewrite locks that are refreshed by a recorded
+  procedure.
+
 | ID | What | Why | Size | Who |
 |---|---|---|---|---|
 | Z7 | Deliver or delete each of the 36 dropped reader fields, starting with the security counters and delegated work | B1 | M | agent |

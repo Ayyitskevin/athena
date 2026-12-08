@@ -519,6 +519,32 @@ def named(index: Index, path: str) -> bool:
     )
 
 
+def unbounded(index: Index, module: str) -> bool:
+    """True for a source module reached only through the app whose tests nothing
+    names: new since the map was recorded, or never recorded. A change to it, or
+    to anything it imports, runs the full suite. One the map leaves out as
+    ubiquitous is no such gap."""
+    path = index.module_paths[module]
+    return (
+        path.startswith("src/")
+        and index.only_roots_import(module)
+        and not named(index, path)
+        and path not in index.generated.ubiquitous
+    )
+
+
+def unmapped_app_modules(index: Index) -> list[str]:
+    """The paths of every ``unbounded`` module in the checkout: none on a fresh
+    map. One such module is enough to make a change to any module it imports
+    run everything, which a stale map did for 30 of 36 merges before
+    tests/test_generate_test_map.py began to fail on this list (Z10)."""
+    return sorted(
+        index.module_paths[module]
+        for module in index.module_paths
+        if module not in COMPOSITION_ROOTS and unbounded(index, module)
+    )
+
+
 def select(root: Path, changed: Iterable[str], index: Index | None = None) -> Plan:
     """Select the test files under ``root`` that ``changed`` paths can affect."""
     index = index or Index(root)
@@ -569,24 +595,17 @@ def select(root: Path, changed: Iterable[str], index: Index | None = None) -> Pl
         # saw run (new since the map, or never recorded): its tests are unknown.
         # One the map leaves out as ubiquitous is no such gap when it is merely
         # reached: the tests that run the changed file are in its own entry.
-        unbounded = sorted(
-            m
-            for m in graph
-            if index.module_paths[m].startswith("src/")
-            and index.only_roots_import(m)
-            and not named(index, index.module_paths[m])
-            and index.module_paths[m] not in index.generated.ubiquitous
-        )
+        gaps = sorted(m for m in graph if unbounded(index, m))
         if ubiquitous is not None:
             reason = (
                 f"{ubiquitous} of the {index.generated.recorded} recorded test files "
                 "run it, so the map leaves it out"
             )
-        elif unbounded:
+        elif gaps:
             what = (
                 "only a composition root imports it"
-                if module in unbounded
-                else f"it reaches {unbounded[0]}, which only a composition root imports"
+                if module in gaps
+                else f"it reaches {gaps[0]}, which only a composition root imports"
             )
             reason = f"{what} and the map does not name its tests"
         elif any(found.values()):

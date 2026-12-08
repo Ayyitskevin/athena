@@ -190,6 +190,9 @@ def inspect_token(conn: sqlite3.Connection, raw: str) -> TokenCredential:
     except ValueError:
         return TokenCredential("invalid")
     actor = dict(user)
+    # An actor is a user record, and a record never carries the hash (Z9):
+    # every handler receives this dict, and some return it.
+    actor.pop("password_hash", None)
     actor["_token_id"] = row["id"]
     actor["_token_scopes"] = parsed_scopes
     return TokenCredential(

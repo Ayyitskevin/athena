@@ -487,9 +487,10 @@ def register_read_tools(
         limit: DelegationLimit = 50,
         offset: DelegationOffset = 0,
     ) -> dict:
-        """Issues delegated to you, without archived or done work unless
-        include_closed: each with its assignee, who delegated it and its visible
-        open blockers. Page with has_more and next_offset. Claims nothing."""
+        """Issues delegated to you (open ones unless include_closed), each
+        with its assignee, who delegated it, its visible open blockers and its
+        issue_etag to claim it. Page with has_more and next_offset. Claims
+        nothing."""
         inbox = client.list_my_delegated_work(
             include_closed=include_closed,
             limit=limit,

@@ -194,6 +194,15 @@ def generate(data_files: Iterable[Path], root: Path = REPO) -> str:
     return render(build(observe(data_files, root), index))
 
 
+#: The one test that judges the committed map for a module it does not know.
+#: A recording replaces that map, and is the fix that test asks for, so the run
+#: that records must not be refused by it. It runs no line of ``src/athena``.
+MAP_JUDGE = (
+    "tests/test_generate_test_map.py"
+    "::test_the_committed_map_names_every_module_only_the_app_imports"
+)
+
+
 def record(tests: list[str], directory: Path, root: Path = REPO) -> Path:
     """Run pytest with per-test contexts; the data file it wrote."""
     data = directory / ".coverage"
@@ -212,6 +221,8 @@ def record(tests: list[str], directory: Path, root: Path = REPO) -> Path:
         "--cov-config=pyproject.toml",
         "--cov-context=test",
         "--cov-report=",
+        "--deselect",
+        MAP_JUDGE,
         *tests,
     ]
     print("recording:", " ".join(command[1:]), flush=True)

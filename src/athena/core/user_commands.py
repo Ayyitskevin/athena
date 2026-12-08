@@ -290,7 +290,8 @@ def change_own_password(
         # end this transaction mid-command — and the upgrade is pointless when the very
         # next statement replaces the hash. An account with no password (SSO-only) has
         # nothing to prove ownership with and is refused, exactly as before.
-        if not passwords.verify_password(current_password, target["password_hash"]):
+        stored = users.stored_password_hash(conn, target["id"])
+        if not passwords.verify_password(current_password, stored):
             raise UserCommandError("bad_request", "current password is incorrect")
         updated = users.set_password(conn, target["id"], new_password, commit=False)
         # Never None: the row was read under this same write lock.

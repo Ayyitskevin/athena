@@ -204,6 +204,9 @@ def claim_next_ready(
             resumed = lease.pop("resumed")
             resumed_handoff = lease.pop("resumed_handoff")
             waiting = lease.pop("waiting")
+            # The claim put the issue's tag inside its lease; this answer
+            # carries it beside the lease, read with the work context below.
+            lease.pop("issue_etag", None)
             return {
                 **result,
                 "claimed": True,

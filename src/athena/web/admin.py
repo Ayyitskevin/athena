@@ -284,9 +284,7 @@ def _identities_context(
     conn: sqlite3.Connection, user: dict, *, error: str | None = None
 ) -> dict:
     identities = oidc.list_identities(conn, user["id"])
-    # request.state.user has no password_hash (sessions strips it), so re-read.
-    target = users.get_user(conn, user["id"])
-    has_password = bool(target and target.get("password_hash"))
+    has_password = users.has_password(conn, user["id"])
     return {
         "identities": identities,
         # A user must keep at least one way to sign in: with no password, the LAST
@@ -336,8 +334,7 @@ def unlink_identity(
             '<div class="error">No such linked sign-in.</div>', status_code=404
         )
 
-    target = users.get_user(conn, user["id"])
-    has_password = bool(target and target.get("password_hash"))
+    has_password = users.has_password(conn, user["id"])
     # Don't let a user remove their only way back in.
     if not has_password and len(identities) <= 1:
         return templates.TemplateResponse(
@@ -450,7 +447,8 @@ def _admin_context(
     success: str | None = None,
 ) -> dict:
     return {
-        "users": users.list_users(conn),
+        # The one list that shows whether each account has a password.
+        "users": users.list_users(conn, password_state=True),
         "roles": users.ROLES,
         "error": error,
         "success": success,

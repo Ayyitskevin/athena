@@ -1,9 +1,9 @@
 """The security-signals REST API — refusals, made visible.
 
-`core/security_events.py` has recorded failed logins, revoked-token use, scope
-denials, and paused-account refusals since they were added. They were always on
-the activity trail and always filterable — but only by an operator who already
-knew the four verb names and thought to look for them.
+`core/security_events.py` records failed and throttled logins, revoked-token
+use, scope denials, and paused or removed accounts that keep trying. They were
+always on the activity trail and always filterable — but only by an operator who
+already knew the verb names and thought to look for them.
 
 Probing before compromise is exactly the signal that must not require knowing to
 grep, so it gets its own admin-only surface: one endpoint, one MCP tool, one
@@ -35,11 +35,16 @@ class SecurityEventOut(BaseModel):
     actor_name: str
     actor_email: str
     actor_is_agent: bool
+    # Every verb in security_events.SECURITY_VERBS, and no other. A route that
+    # answers a verb this does not name fails with 500, which this one did for
+    # the two added after it; tests/test_security_signals_whole.py ties the two.
     verb: Literal[
         "login_failed",
+        "login_throttled",
         "revoked_token_used",
         "scope_denied",
         "paused_account_refused",
+        "removed_account_refused",
     ]
     target_kind: str
     target_id: int
@@ -48,15 +53,22 @@ class SecurityEventOut(BaseModel):
 
 
 class SecurityCountsOut(BaseModel):
+    # One count for each verb in security_events.SECURITY_VERBS: a count the
+    # model does not name is counted and never sent.
     login_failed: int
+    login_throttled: int
     revoked_token_used: int
     scope_denied: int
     paused_account_refused: int
+    removed_account_refused: int
 
 
 @router.get("/events", response_model=list[SecurityEventOut])
 def events(
-    verb: str | None = Query(None, description="one of the four refusal verbs"),
+    verb: str | None = Query(
+        None,
+        description="one refusal verb: " + ", ".join(security_events.SECURITY_VERBS),
+    ),
     since: str | None = Query(
         None,
         description=(

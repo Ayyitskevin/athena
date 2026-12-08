@@ -1,0 +1,50 @@
+name: Report scheduled failure
+
+# A failed push run shows on its commit and a failed pull request on the pull
+# request. A failed scheduled run shows nowhere anyone looks: the weekly CI run
+# of 2026-12-07 and the weekly test-map run of 2026-12-03 both failed and were
+# found a week later (Z13 of docs/plans/reports/repo-review-2026-12-08.md).
+#
+# When a scheduled run of a workflow named below fails, this opens an issue
+# titled for that workflow, or comments on the one already open, so GitHub
+# notifies the owner and closing the issue is the acknowledgement.
+#
+# It is a workflow of its own so the watched ones stay read-only: this job
+# holds the only `issues: write` in the repository. A `workflow_run` workflow
+# runs the default branch's copy of this file and of the script, whatever
+# branch the watched run was on, and it acts only on scheduled runs, which are
+# the default branch's own.
+on:
+  workflow_run:
+    workflows: ["CI", "CodeQL", "Pins", "Test map"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: >-
+      ${{ github.event.workflow_run.event == 'schedule'
+      && contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The run's facts reach the script through the environment, never pasted
+      # into the command line.
+      - name: Open the workflow's issue, or add to it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
+          FAILED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          python3 -I scripts/report_scheduled_failure.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow "$FAILED_WORKFLOW" \
+            --run-url "$FAILED_RUN_URL"

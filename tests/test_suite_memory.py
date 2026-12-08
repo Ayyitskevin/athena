@@ -18,7 +18,11 @@ import subprocess
 import sys
 
 
-_CONFTEST = Path(__file__).resolve().parent / "conftest.py"
+_TESTS = Path(__file__).resolve().parent
+# The conftest and the modules it imports from beside it. The guard against
+# dropped response fields wraps a FastAPI function for the whole process, so it
+# is run here too: it must not keep an app alive either.
+_CONFTEST_FILES = ("conftest.py", "response_fields.py", "response_fields.toml")
 _APP_BUILDING_TESTS = 20
 
 _GENERATED_TESTS = f"""
@@ -48,7 +52,8 @@ def test_zz_previous_apps_were_released():
 
 
 def test_suite_releases_each_tests_app(tmp_path):
-    shutil.copyfile(_CONFTEST, tmp_path / "conftest.py")
+    for name in _CONFTEST_FILES:
+        shutil.copyfile(_TESTS / name, tmp_path / name)
     generated = tmp_path / "test_generated_apps.py"
     generated.write_text(_GENERATED_TESTS, encoding="utf-8")
     # The child is a plain pytest run: no inherited options, xdist or coverage.

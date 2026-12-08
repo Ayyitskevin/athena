@@ -124,12 +124,12 @@ GET /admin/agents/runs
 
 ## Security signals
 
-`core/security_events.py` has recorded four refusals since it was added: a failed
-login against a real account, a revoked token still being presented, a scope-capped
-actor probing past its grant, and a paused account that keeps trying. Each is
-exactly the signal an operator wants *before* something goes wrong — and each was
-readable only by someone who already knew the four verb names and thought to filter
-the activity feed for them.
+`core/security_events.py` records six refusals: a failed login against a real
+account, a login throttled at one address, a revoked token still being presented,
+a scope-capped actor probing past its grant, and a paused or a removed account
+that keeps trying. Each is exactly the signal an operator wants *before* something
+goes wrong — and each was readable only by someone who already knew the verb names
+and thought to filter the activity feed for them.
 
 ```text
 GET /security/events?verb=scope_denied&since=2026-07-25%2000:00:00&limit=50
