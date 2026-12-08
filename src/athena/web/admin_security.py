@@ -35,7 +35,7 @@ def security_signals(
     """Boundary refusals — the probing an operator should see before a compromise.
 
     These events have always been on the trail; what was missing was a place to
-    read them without already knowing the four verb names. Admin-only, because a
+    read them without already knowing the verb names. Admin-only, because a
     list of who has been probing is operator intelligence."""
     templates = get_templates()
     user = getattr(request.state, "user", None)

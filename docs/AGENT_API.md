@@ -102,7 +102,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `list_issue_comments` | `GET /issues/{issue_id}/comments` | read-only | One issue's comments, oldest first, each an excerpt; … |
 | `list_issue_links` | `GET /issues/{issue_id}/links` | read-only | Read an issue's dependency links — what it blocks, what blocks it, and … |
 | `list_labels` | `GET /labels` | read-only | List the shared label vocabulary (id, name, color). |
-| `list_my_delegated_work` | `GET /delegations/me` | read-only | Issues delegated to you, without archived or done work unless … |
+| `list_my_delegated_work` | `GET /delegations/me` | read-only | Issues delegated to you (open ones unless include_closed), each … |
 | `list_notifications` | `GET /notifications/grouped`<br>`GET /notifications` | read-only | Your inbox: mentions, watched changes, delegations, lapsed … |
 | `list_page_versions` | `GET /pages/{page_id}/versions` | read-only | The page's superseded revisions, newest first (the live page is NOT one of … |
 | `list_pages` | `GET /spaces/{space_id}/pages` | read-only | A space's pages by title, without bodies; archived ones only with … |

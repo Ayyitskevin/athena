@@ -200,11 +200,12 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
     ) -> ListResult:
         """Recent boundary REFUSALS — someone probing where they may not go.
 
-        Covers failed logins, revoked tokens still being presented, scope denials,
-        and paused accounts that keep trying. Each names the account whose boundary
-        was hit. Narrow with verb ('login_failed', 'revoked_token_used',
-        'scope_denied', 'paused_account_refused') and since (a timestamp as
-        any packet gives it, '2026-11-21T18:19:13Z'). Requires an admin token."""
+        Covers failed and throttled logins, revoked tokens still presented, scope
+        denials, and paused or removed accounts that keep trying; each names the
+        account. Narrow with verb (login_failed, login_throttled,
+        revoked_token_used, scope_denied, paused_account_refused,
+        removed_account_refused) and since (a timestamp as any packet gives it,
+        '2026-11-21T18:19:13Z'). Requires an admin token."""
         return window(
             lambda rows: client.list_security_events(
                 verb=verb, since=since, limit=rows

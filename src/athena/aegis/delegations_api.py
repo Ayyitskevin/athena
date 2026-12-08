@@ -103,6 +103,12 @@ DelegationWarning = Literal[
 
 class DelegationItemOut(BaseModel):
     issue: DelegatedIssueOut
+    # The tag a claim of this issue takes (`claim_issue` with issue_etag, or
+    # If-Match), so a row can be claimed without reading its issue first. The
+    # row always carried it and this model dropped it (Z7); null when the
+    # issue is gone. The row's fixed explanations (how to claim, what
+    # completing does) stay on the desk's lane, which sends them once.
+    issue_etag: str | None
     delegated_at: Timestamp
     delegated_by: DelegatorOut
     visible_to_subject: bool
