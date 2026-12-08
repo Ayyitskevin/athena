@@ -24,6 +24,7 @@ from athena.aegis import (
     leases,
     related_learnings,
     review_queue,
+    ready_queue,
     review_request_projection,
     statuses,
     work_order,
@@ -321,6 +322,7 @@ def _dependencies(
     conn: sqlite3.Connection,
     issue_id: int,
     visible_project_ids: set[int] | None,
+    actor: dict | None,
 ) -> dict[str, Any]:
     blocks = _related_group(
         conn,
@@ -332,6 +334,24 @@ def _dependencies(
         params=[issue_id],
         visible_project_ids=visible_project_ids,
     )
+    # What waits on this work says what it needs of it (P5): each issue this
+    # one blocks that is not done carries the opening of its body, as a ready
+    # item does, so whoever builds this issue reads what will be built on it.
+    # In the measured runs `delete` was built as a marker line left in the
+    # entries file in 7 of 21 Athena runs and in none of 8 folder runs; the
+    # issue built on it says "the rewrite of the entries file that TALLY-3
+    # introduces", which every folder agent read and an Athena seat saw only
+    # as the title "Edit an entry". The rows are the group's own, which the
+    # visibility gate above already limited to what the actor may see.
+    waiting = [
+        int(item["id"])
+        for item in blocks["items"]
+        if item.get("status_category") != "done"
+    ]
+    found = ready_queue.openings(conn, waiting, actor=actor)
+    for item in blocks["items"]:
+        if int(item["id"]) in found:
+            item["opening"] = found[int(item["id"])]
     blocked_by = _related_group(
         conn,
         from_sql=(
@@ -913,7 +933,7 @@ def build_work_context(
             conn, issue["project_id"], issue["status"]
         )
 
-        dependencies = _dependencies(conn, issue["id"], visible_project_ids)
+        dependencies = _dependencies(conn, issue["id"], visible_project_ids, actor)
         claimant_eligible = lease_commands.claimant_is_eligible(conn, issue, actor)
         handoff_history = claim_handoffs.list_handoffs(conn, issue["id"])
         your_lease = _your_lease(conn, issue["id"], actor, handoff_history["open"])
