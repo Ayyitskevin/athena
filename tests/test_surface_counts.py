@@ -138,6 +138,90 @@ def test_a_baseline_missing_a_count_fails(checker, tmp_path):
     assert problems == ["[baseline] has no integer tables"]
 
 
+# --- the budget (Z16) ---------------------------------------------------------
+#
+# WHY: the ledger above makes an addition say what it earns, and every addition
+# did. Nothing limited the total: 106,000 lines of Python for one operator
+# (docs/plans/reports/repo-review-2026-12-08.md, C1). The budget is a ceiling
+# on the runtime's lines of code. A change that would pass it removes as much
+# as it adds, and a cut leaves room for later.
+
+
+def test_the_checkout_is_within_its_budget(checker, measured):
+    ledger = checker.read_ledger(checker.LEDGER)
+    assert set(ledger.budget) == {"code_lines"}
+    assert 0 < measured["code_lines"] <= ledger.budget["code_lines"]
+    # A budget far above the measure limits nothing.
+    assert ledger.budget["code_lines"] - measured["code_lines"] < 5_000
+
+
+def test_code_lines_are_lines_of_code(checker, tmp_path):
+    """Comments, docstrings and blank lines are free: a budget that counted
+    them would be met by deleting the explanation."""
+    package = tmp_path / "src" / "athena"
+    package.mkdir(parents=True)
+    (package / "a.py").write_text(
+        '"""A module docstring\n\nof three lines."""\n'
+        "\n"
+        "# a comment\n"
+        "import os  # a trailing comment still has code before it\n"
+        "\n"
+        "\n"
+        "def f(x):\n"
+        '    """A docstring."""\n'
+        "    return (\n"
+        "        x\n"
+        "    )\n"
+        "\n"
+        'TEXT = """a string that is\n'
+        'data, not a docstring"""\n'
+    )
+    (package / "sub").mkdir()
+    (package / "sub" / "b.py").write_text("X = 1\nY = 2\n")
+    (tmp_path / "src" / "other.py").write_text("Z = 3\n")
+    # a.py: the import, the def, three lines of return, two of TEXT.
+    assert checker.code_lines(tmp_path) == 7 + 2
+
+
+def test_growth_past_the_budget_fails_and_says_what_to_do(checker, tmp_path):
+    ledger = _ledger(checker, tmp_path, "\n[budget]\ncode_lines = 1000\n")
+    counts = {"routes": 10, "tools": 5, "tables": 3}
+    assert checker.check({**counts, "code_lines": 1000}, ledger) == []
+    (problem,) = checker.check({**counts, "code_lines": 1012}, ledger)
+    assert problem == (
+        "code_lines: 1012 lines of code under src/athena, 12 over the budget of "
+        "1000. Remove as much as this change adds. Raising the budget is the "
+        "owner's decision: [budget] in scripts/surface_counts.toml."
+    )
+
+
+def test_a_cut_leaves_room_and_the_budget_does_not_follow_it_down(checker, tmp_path):
+    ledger = _ledger(checker, tmp_path, "\n[budget]\ncode_lines = 1000\n")
+    counts = {"routes": 10, "tools": 5, "tables": 3}
+    assert checker.check({**counts, "code_lines": 400}, ledger) == []
+
+
+@pytest.mark.parametrize(
+    "budget, says",
+    [
+        ("code_lines = 0", "[budget] code_lines must be a positive integer"),
+        ('code_lines = "many"', "[budget] code_lines must be a positive integer"),
+        ("code_lines = 9\nroutes = 4", "[budget] has unknown keys: routes"),
+    ],
+)
+def test_a_malformed_budget_fails(checker, tmp_path, budget, says):
+    ledger = _ledger(checker, tmp_path, f"\n[budget]\n{budget}\n")
+    counts = {"routes": 10, "tools": 5, "tables": 3, "code_lines": 5}
+    assert says in checker.check(counts, ledger)
+
+
+def test_the_receipt_says_how_much_room_is_left(checker, capsys):
+    assert checker.main([]) == 0
+    out = capsys.readouterr().out
+    assert "every change accounted for" in out
+    assert "lines of code of a budget of" in out
+
+
 def test_the_cli_fails_on_a_ledger_that_does_not_balance(checker, tmp_path, capsys):
     path = tmp_path / "surface_counts.toml"
     path.write_text("[baseline]\nroutes = 1\ntools = 1\ntables = 1\n", encoding="utf-8")

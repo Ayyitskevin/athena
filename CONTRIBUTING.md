@@ -180,6 +180,9 @@ measures the routes, MCP tools and tables and fails unless
 `scripts/surface_counts.toml` accounts for each (B6b): a change that adds or
 removes one records a `[[change]]` there, and an addition says what it earns
 (`earns`), so the prune ledger's counts cannot go stale and growth is argued.
+The same check holds the runtime to a budget: the lines of Python code under
+`src/athena` may not pass `[budget]` in that file, so a change that would pass
+it removes as much as it adds, and raising the number is the owner's decision.
 `generate_command_debtors.py --check` holds `docs/COMMAND_MIGRATION.md`'s two
 generated debt tables to the code and each count to its ceiling in
 `[tool.athena.command_debts]` of `pyproject.toml`: a count above its ceiling

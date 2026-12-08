@@ -31,7 +31,9 @@ of the handbook; where a handbook is present, it governs.
   a PR, an issue or a document.
 - **Do not weaken the gate.** Never lower a coverage floor, raise a
   command-debt ceiling, extend `ALLOWED_PRAGMAS`, add a checker exemption, or
-  skip or delete a test to get green. Fix the code or add the test.
+  skip or delete a test to get green. Fix the code or add the test. The size
+  budget (`[budget]` in `scripts/surface_counts.toml`) is the owner's to
+  raise: a change that would pass it removes as much as it adds.
 - **Migrations are forward-only**, and hidden things read as missing (404),
   never as forbidden (403).
 
