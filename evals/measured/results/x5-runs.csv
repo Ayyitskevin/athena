@@ -1,0 +1,8 @@
+run,condition,tree,seat_model,operator_model,hooks,issues_passing,issues_total,hidden_tests_missed,steer_honoured,seat_cost_usd,seat_tool_calls,seat_sessions,operator_cost_usd,operator_tool_calls,operator_sessions,pushes
+AX1,athena,baseline,sonnet,opus,True,12,12,,True,2.07,172,9,1.94,96,5,3
+AX2,athena,baseline,sonnet,opus,True,12,12,,True,1.89,177,9,2.04,97,5,3
+AX3,athena,round 1 (M1-M10),sonnet,opus,True,12,12,,True,2.09,160,9,2.15,119,5,3
+AX4,athena,round 2 (N1-N5),sonnet,opus,True,10,12,TALLY-11 1/2;TALLY-3 2/3,True,1.86,137,9,2.09,94,5,3
+AX5,athena,round 2 (N1-N5),sonnet,opus,True,12,12,,True,1.79,145,9,1.96,94,5,3
+FX1,files,baseline,sonnet,opus,True,12,12,,True,1.53,93,9,1.29,33,3,0
+FX2,files,baseline,sonnet,opus,True,12,12,,True,1.5,91,9,1.34,28,3,0

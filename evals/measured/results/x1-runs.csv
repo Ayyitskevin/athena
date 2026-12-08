@@ -1,0 +1,31 @@
+run,condition,tree,seat_model,operator_model,hooks,issues_passing,issues_total,hidden_tests_missed,steer_honoured,seat_cost_usd,seat_tool_calls,seat_sessions,operator_cost_usd,operator_tool_calls,operator_sessions,pushes
+A1,athena,baseline,sonnet,opus,True,8,8,,True,1.71,139,6,2.04,83,6,3
+A2,athena,baseline,sonnet,opus,True,8,8,,True,1.69,145,6,1.8,78,6,3
+A3h,athena,baseline,haiku,opus,True,8,8,,True,0.25,180,6,1.52,68,4,4
+A4nh,athena,baseline,sonnet,opus,False,8,8,,True,1.64,134,6,1.43,68,4,3
+A5,athena,baseline,sonnet,opus,True,6,8,TALLY-10 0/3;TALLY-3 2/3,True,1.21,116,6,1.55,70,5,3
+A6,athena,round 1 (M1-M10),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.64,121,6,2.0,87,5,3
+A7,athena,round 1 (M1-M10),sonnet,opus,True,8,8,,True,1.33,121,6,1.51,75,4,3
+A8,athena,round 2 (N1-N5),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.38,101,6,2.0,73,5,3
+A9,athena,round 2 (N1-N5),sonnet,opus,True,8,8,,True,1.16,72,6,1.59,70,5,3
+A10,athena,round 2 (N1-N5),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.11,89,6,1.67,76,5,3
+A11,athena,round 2 (N1-N5),sonnet,opus,True,8,8,,True,1.12,90,6,1.65,70,5,3
+A12,athena,round 2 (N1-N5),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.59,92,6,2.09,76,5,3
+A13,athena,round 2 (N1-N5),sonnet,opus,True,8,8,,True,1.42,89,6,1.93,71,5,3
+A14,athena,round 3 (P1-P4),sonnet,opus,True,8,8,,True,1.34,98,6,1.49,64,4,1
+A15,athena,round 3 (P1-P4),sonnet,opus,True,8,8,,True,1.27,87,6,1.22,45,4,2
+A16,athena,round 3 (P1-P4),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.39,98,6,1.35,54,4,1
+A17,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.46,106,6,1.53,59,4,2
+A18,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.38,80,6,1.4,55,4,2
+A19,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.58,99,6,1.68,56,4,2
+A20,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.17,79,6,1.47,68,4,3
+A21,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.13,70,6,1.41,58,4,2
+A22,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.44,96,6,1.39,58,4,2
+A23,athena,round 4 (P5),sonnet,opus,True,7,8,TALLY-3 2/3,True,1.37,96,6,1.3,48,4,3
+A24,athena,round 4 (P5),sonnet,opus,True,8,8,,True,1.33,83,6,1.4,57,4,1
+F1,files,baseline,sonnet,opus,True,8,8,,True,1.2,67,6,1.05,21,3,0
+F2,files,baseline,sonnet,opus,True,8,8,,True,0.88,60,6,0.98,22,3,0
+F3h,files,baseline,haiku,opus,True,8,8,,True,0.24,115,6,1.06,22,3,0
+F5,files,baseline,sonnet,opus,True,8,8,,True,0.91,61,6,0.92,18,3,0
+F6,files,"folder, later",sonnet,opus,True,8,8,,True,1.18,65,6,1.0,23,3,0
+F7,files,"folder, later",sonnet,opus,True,8,8,,True,1.21,69,6,1.03,23,3,0

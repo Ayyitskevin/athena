@@ -24,6 +24,15 @@ need a Claude Code login.
   `x1/leftover.py`: sessions that stopped with their own ready work
   undone. `x1/show.py SESSION.jsonl`: one transcript, readable.
 
+## Results kept here
+
+`results/x1-runs.csv` and `results/x5-runs.csv` hold one row for each run the
+specification and its report cite: the condition, which tree it measured, the
+models, how many issues passed their hidden tests and which did not, and what
+the seats and the operator cost. They were written from each run's
+`metrics.json` on 2026-12-08, because the runs themselves (transcripts,
+databases, logs) are not committed. A run added later adds a row.
+
 ## Before running
 
 - Build this checkout's `.venv` (`scripts/bootstrap.sh`); the harness serves
