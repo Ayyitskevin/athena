@@ -293,7 +293,9 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   are listed with a reason each in `tests/response_fields.toml`. One was worse
   than B1 says: `GET /security/events` answered 500, not a short list, once
   either newer kind of refusal was on the trail. `status_category` on issue
-  lists is left for the owner: it costs every list row about 30 bytes.
+  lists was left for the owner, who chose on 2026-12-08 to send it. Every read
+  of an issue now carries it (the list, the single read, the sub-issues), which
+  leaves 73 listed. Measured, it costs 25 bytes a row, not the 30 guessed here.
 - **Z8:** `tests/response_fields.py` fails the test that drops an unlisted key.
 - **Z9:** done as written. No answer had carried a hash.
 - **Z10:** the map is regenerated and a module it does not know fails a test.

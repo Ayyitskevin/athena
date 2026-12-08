@@ -20,13 +20,10 @@ drops = [
     "issues[].project_key",
     "issues[].project_seq",
     "issues[].room_id",
-    "issues[].status_category",
 ]
 why = """\
 `key` is the project key and number together, and the row carries it. The \
-room is read from the project's floor. `status_category` says whether a \
-status counts as done: a list answers `status`, and adding the category to \
-every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+room is read from the project's floor."""
 
 [[known]]
 endpoint = "aegis/api.py:list_children"
@@ -34,13 +31,10 @@ drops = [
     "[].project_key",
     "[].project_seq",
     "[].room_id",
-    "[].status_category",
 ]
 why = """\
 `key` is the project key and number together, and the row carries it. The \
-room is read from the project's floor. `status_category` says whether a \
-status counts as done: a list answers `status`, and adding the category to \
-every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+room is read from the project's floor."""
 
 [[known]]
 endpoint = "aegis/delegations_api.py:my_delegations"
@@ -66,9 +60,9 @@ drops = [
 ]
 why = """\
 `key` is the project key and number together, and the row carries it. The \
-room is read from the project's floor. `status_category` says whether a \
-status counts as done: a list answers `status`, and adding the category to \
-every row of every list is the owner's call (repo-review-2026-12-08, Z7)."""
+room is read from the project's floor. A saved filter's run answers the \
+shape a write answers, which carries neither `authored_by` nor \
+`status_category`; saved filters are parked, so the run is left as it was."""
 
 [[known]]
 endpoint = "aegis/notification_priority_api.py:priority_inbox"
