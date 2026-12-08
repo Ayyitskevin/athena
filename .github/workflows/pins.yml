@@ -1,0 +1,87 @@
+name: Pins
+
+# CI asks the advisory database about the pinned Python sets (constraints/) on
+# every run, so an advisory published against a pin turned the next unrelated
+# pull request red, days after it was published: the last two lock refreshes
+# (httpx2, filelock) each began that way (Z14 of
+# docs/plans/reports/repo-review-2026-12-08.md). This job asks the same
+# question every day and does nothing else. When it fails, the
+# `Report scheduled failure` workflow opens an issue, so an advisory reaches
+# the owner within a day and on a thread of its own.
+#
+# Its steps are the first six of CI's `audit` job, word for word
+# (tests/test_scheduled_failure_report.py holds them equal), and it refreshes
+# nothing: a lock is refreshed by hand, by the commands in constraints/README.md.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_INPUT: "1"
+
+jobs:
+  audit-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Create isolated evidence and build environment
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -I -m venv "$RUNNER_TEMP/athena-evidence-venv"
+          echo "EVIDENCE_PYTHON=$RUNNER_TEMP/athena-evidence-venv/bin/python" >> "$GITHUB_ENV"
+      - name: Install hash-verified evidence and build toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$EVIDENCE_PYTHON" -I -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r "$GITHUB_WORKSPACE/constraints/bootstrap-py312.txt"
+          "$EVIDENCE_PYTHON" -I -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r "$GITHUB_WORKSPACE/constraints/security-tools-py312.txt"
+          "$EVIDENCE_PYTHON" -I -m pip check
+          "$EVIDENCE_PYTHON" -I -m pip --version
+          "$EVIDENCE_PYTHON" -I -m pip_audit --version
+          "$EVIDENCE_PYTHON" -I \
+            "$GITHUB_WORKSPACE/scripts/check_supply_chain.py" \
+            verify-environment
+      - name: Audit the evidence toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$EVIDENCE_PYTHON" -I -m pip_audit \
+            --strict \
+            --no-deps \
+            --disable-pip \
+            --progress-spinner off \
+            --timeout 30 \
+            --vulnerability-service pypi \
+            --require-hashes \
+            --requirement "$GITHUB_WORKSPACE/constraints/security-tools-py312.txt"
+      - name: Audit pinned application inputs
+        working-directory: ${{ runner.temp }}
+        run: |
+          evidence_root="$RUNNER_TEMP/athena-input-evidence"
+          "$EVIDENCE_PYTHON" -I \
+            "$GITHUB_WORKSPACE/scripts/check_supply_chain.py" run \
+            --auditor-python "$EVIDENCE_PYTHON" \
+            --output "$evidence_root/athena-ci-python.cdx.json"
+          "$EVIDENCE_PYTHON" -I \
+            "$GITHUB_WORKSPACE/scripts/check_supply_chain.py" verify \
+            --sbom "$evidence_root/athena-ci-python.cdx.json"
+          echo "ATHENA_INPUT_SBOM=$evidence_root/athena-ci-python.cdx.json" >> "$GITHUB_ENV"
