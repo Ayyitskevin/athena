@@ -207,7 +207,9 @@ def record(tests: list[str], directory: Path, root: Path = REPO) -> Path:
     """Run pytest with per-test contexts; the data file it wrote."""
     data = directory / ".coverage"
     workers = os.environ.get("ATHENA_COVERAGE_WORKERS", "4")
-    environment = {**os.environ, "COVERAGE_FILE": str(data)}
+    # The C tracer notes which test ran a line. sys.monitoring, coverage.py's
+    # default from Python 3.14, does not, and a recording under it maps nothing.
+    environment = {**os.environ, "COVERAGE_FILE": str(data), "COVERAGE_CORE": "ctrace"}
     command = [
         sys.executable,
         "-m",

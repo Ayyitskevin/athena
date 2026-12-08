@@ -112,6 +112,9 @@ def run(index: int, output: Path, contexts: bool = False) -> None:
         f"Coverage shard {index}/{SHARDS}: {len(selected)}/{len(ids)} test IDs",
         flush=True,
     )
+    if contexts:
+        # Only the C tracer records per-test contexts (generate_test_map.record).
+        os.environ["COVERAGE_CORE"] = "ctrace"
     result = pytest.main(
         [
             "-q",

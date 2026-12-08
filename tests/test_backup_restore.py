@@ -1581,7 +1581,10 @@ def test_recovery_verifier_rejects_deeply_nested_manifest_without_traceback(tmp_
     nested_payload = b"[" * 10_000 + b"0" + b"]" * 10_000
     (bundle_path / "manifest.json").write_bytes(nested_payload)
 
-    with pytest.raises(ValueError, match="not strict JSON"):
+    # Refused either way, and never with a traceback. Through Python 3.13 the
+    # parser gives up on the depth; from 3.14 it reads the nesting, and the
+    # manifest is refused for being a list.
+    with pytest.raises(ValueError, match="not strict JSON|must be an object"):
         recovery.verify_recovery_bundle(bundle_path)
 
 
