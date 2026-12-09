@@ -76,6 +76,33 @@ def test_a_key_the_model_lacks_is_seen_with_its_route_and_path():
     )
 
 
+def test_an_endpoint_is_never_named_for_a_dead_function_at_its_address():
+    """WHY: FastAPI remembers an endpoint's file and name under ``id(func)`` and
+    never forgets it. The suite makes and releases an app per test, so a route
+    function is often made at the address of one that died, and was then
+    reported under the dead one's name: CI saw this test file's ``leaky`` as
+    ``main.py:swagger_ui``. A drop blamed on the wrong endpoint is matched
+    against the wrong entry of the known list, so a real drop could pass and a
+    listed one fail. The stale entry is planted here; in the suite it arrives
+    by chance."""
+    from fastapi import routing
+
+    app = _app()
+    (leaky,) = [
+        route.endpoint
+        for route in app.routes
+        if getattr(route, "path", None) == "/leaky"
+    ]
+    stale = {"file": "/elsewhere/main.py", "function": "swagger_ui", "line": 1}
+    routing._endpoint_context_cache[id(leaky)] = stale
+    response_fields.take()
+    with TestClient(app) as client:
+        client.get("/leaky")
+    assert {endpoint for endpoint, _ in response_fields.take()} == {
+        "tests/test_response_fields.py:leaky"
+    }
+
+
 def test_a_whole_answer_a_null_asked_away_and_a_route_with_no_model_are_quiet():
     response_fields.take()
     with TestClient(_app()) as client:
@@ -93,6 +120,12 @@ def test_the_fastapi_function_the_guard_wraps_is_still_the_one_routes_call():
 
     assert routing.serialize_response is response_fields._serialize_and_watch
     assert response_fields._original is not None
+    # The same holds for the lookup that names an endpoint, and for the cache
+    # the guard clears before asking it.
+    assert (
+        routing._extract_endpoint_context is response_fields._context_of_this_function
+    )
+    assert isinstance(routing._endpoint_context_cache, dict)
 
 
 @pytest.mark.parametrize(
