@@ -364,6 +364,13 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   POST and the signature that webhooks shared with dispatch, the operator push
   and forge sources are in `core/outbound.py`. Left for the owner: whether to
   drop the tables, and whether an issue's sprint goes too.
+- **An issue's sprint went the same day, at the owner's word.** No route, tool,
+  page or query term reads or sets it; a request that names one is refused 422
+  rather than ignored. The column and the `sprints` table stay as data, a move
+  to another project still takes an issue out of its sprint so an export stays
+  importable, and a project's delete takes an issue elsewhere out of its
+  sprints instead of refusing. Dropping the eight tables and the column waits
+  for the pilot.
 - **Z20 waits for the owner.** Of 320 remote branches, 293 are merged with
   their tip still the merged head.
 

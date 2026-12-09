@@ -559,20 +559,18 @@ class AthenaClient:
         issue_id: int,
         *,
         project_id: int | None,
-        sprint_id: int | None,
         if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> Any:
-        """Set an issue's project and sprint as one relationship transition.
+        """Move an issue into a project, or out of every project.
 
-        Both keys are deliberately sent even when null: ``project_id=None`` moves
-        the issue out of a project, while ``sprint_id=None`` puts it in no sprint.
-        The paired PATCH lets the API validate and commit the final placement once.
+        The key is sent even when null: ``project_id=None`` moves the issue out
+        of a project, where an omitted one would leave it alone.
         """
         return self._mutate(
             self._client.patch,
             f"/issues/{issue_id}",
-            json={"project_id": project_id, "sprint_id": sprint_id},
+            json={"project_id": project_id},
             if_match=if_match,
             idempotency_key=idempotency_key,
         )
@@ -870,11 +868,10 @@ class AthenaClient:
         status: str | None = None,
         priority: str | None = None,
         assignee_id: int | None = None,
-        sprint_id: int | None = None,
         idempotency_key: str | None = None,
     ) -> Any:
         # Only the fields actually given are sent (drop-None), so the bulk tool SETS
-        # values; clearing an assignee/sprint stays the per-issue tools' job. The
+        # values; clearing an assignee stays the per-issue tools' job. The
         # endpoint is best-effort, so the result is {updated, failed, results}.
         payload = {
             "ids": ids,
@@ -882,7 +879,6 @@ class AthenaClient:
                 status=status,
                 priority=priority,
                 assignee_id=assignee_id,
-                sprint_id=sprint_id,
             ),
         }
         return self._mutate(
@@ -945,8 +941,6 @@ class AthenaClient:
             f"/issues/{issue_id}/links/{relation}/{target_id}",
             idempotency_key=idempotency_key,
         )
-
-    # --- sprints ------------------------------------------------------------
 
     # --- labels -------------------------------------------------------------
 

@@ -204,8 +204,8 @@ What is fenced, and why:
   change; a token's principal or scopes; a project's or space's visibility or
   owner, or its blocked-close policy; a membership removed; an approval gate
   added or removed for an account; an action budget set or its limit or window
-  changed; and placement (an issue's project, a page's space, a sprint's
-  project, a comment's or attachment's target). These decide what any account
+  changed; and placement (an issue's project, a page's space, a comment's or
+  attachment's target). These decide what any account
   may read or do, and any response can embed what they hide: a parent, a link
   target, a blocker, a similar issue. This part is deliberately broad: an
   unrelated change of this kind blocks older receipts too.
@@ -224,7 +224,7 @@ What is fenced, and why:
   that is itself a per-issue act fences its own receipt: a keyed
   `PUT /issues/{id}/assignee` that hands the issue away, and a keyed decline,
   answer once and then refuse.
-- **Nothing** (the exceptions). An issue's parent, sprint, status, text,
+- **Nothing** (the exceptions). An issue's parent, status, text,
   blockers or lease, a contributor or member added, or a gate or budget removed,
   moves no counter. Nor does spending an action budget: every metered write
   spends, and a replay applies nothing and is not metered, so a receipt still

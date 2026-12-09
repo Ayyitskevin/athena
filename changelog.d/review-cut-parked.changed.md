@@ -4,4 +4,4 @@
   `failing_webhook`, and `/metrics` loses those two `athena_attention` rows
   and every `athena_parked` row. `GET /users/me` no longer carries `parked`,
   and the refusal code `parked` is gone. The dashboard's "In flight" panel of
-  active sprints is gone; its count of active sprints stays.
+  active sprints is gone, and so is its count of active sprints.

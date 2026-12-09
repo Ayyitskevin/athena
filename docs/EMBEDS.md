@@ -3,7 +3,7 @@
 A Mentor page can carry a fenced block that renders, at view time, as real data:
 
 ````markdown
-Sprint status, for anyone reading this runbook:
+Where the work stands, for anyone reading this runbook:
 
 ```athena
 kind: issues

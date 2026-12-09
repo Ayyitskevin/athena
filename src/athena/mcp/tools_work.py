@@ -1,4 +1,4 @@
-"""Issue write, sprint, label, and project tools.
+"""Issue write, label, and project tools.
 
 Registered by mcp.server.build_server."""
 
@@ -209,19 +209,16 @@ def register_work_tools(
     def set_issue_placement(
         issue_id: int,
         project_id: int | None,
-        sprint_id: int | None,
         if_match: str | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
-        """Atomically set an issue's project and sprint. Always provide BOTH
-        project_id and sprint_id: use null project_id to move the issue out of a
-        project, and null sprint_id for no sprint. A non-null sprint must belong to
-        the supplied project. The pair is validated and committed as one transition,
-        so use this tool instead of separate project and sprint moves."""
+        """Move an issue into a project, or out of every project with a null
+        project_id. Always provide project_id. The issue takes a fresh key in
+        the destination project, and a status that project does not have
+        becomes its first status."""
         return client.set_issue_placement(
             issue_id,
             project_id=project_id,
-            sprint_id=sprint_id,
             if_match=if_match,
             idempotency_key=idempotency_key,
         )
@@ -582,21 +579,19 @@ def register_work_tools(
         status: str | None = None,
         priority: str | None = None,
         assignee_id: int | None = None,
-        sprint_id: int | None = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
         """Apply the same change to MANY issues at once (one call instead of N).
-        Set any of status (open/in_progress/done), priority (low/medium/high/urgent),
-        assignee_id, or sprint_id; only the fields you pass are touched. Best-effort:
+        Set any of status (open/in_progress/done), priority (low/medium/high/urgent)
+        or assignee_id; only the fields you pass are touched. Best-effort:
         each issue is authorized and validated on its own, so the result reports
         {updated, failed, results:[{id, ok, error}]} — one issue's failure doesn't
-        stop the rest. (To CLEAR an assignee or sprint, use the per-issue tools.)"""
+        stop the rest. (To CLEAR an assignee, use the per-issue tools.)"""
         return client.bulk_update_issues(
             ids,
             status=status,
             priority=priority,
             assignee_id=assignee_id,
-            sprint_id=sprint_id,
             idempotency_key=idempotency_key,
         )
 
@@ -655,8 +650,6 @@ def register_work_tools(
         return client.unlink_issues(
             issue_id, relation, target_id, idempotency_key=idempotency_key
         )
-
-    # --- sprints ------------------------------------------------------------
 
     # --- labels -------------------------------------------------------------
 

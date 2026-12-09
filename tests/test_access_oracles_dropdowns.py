@@ -5,15 +5,14 @@ hidden issue returned 200 (with a viewer-gated list) vs 404 for a missing one â€
 200-vs-404 existence oracle; it now funnels through issue_for_read. (2) The REST
 privacy-manage gates (_project_for_privacy / _space_for_privacy) returned 403 for a
 private container the actor can't see, leaking its existence; they now 404 first, like
-their web twins. (3) The issue-list / board status filter and the sprint filter
-enumerated names from private projects; they now restrict to what the viewer may see.
+their web twins. (3) The issue-list / board status filter enumerated names from
+private projects; it now restricts to what the viewer may see.
 """
 
 from fastapi.testclient import TestClient
 
 from athena.core import db
 from athena.main import create_app
-from support import legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -191,22 +190,3 @@ def test_status_filter_dropdown_hides_private_custom_status(tmp_path):
         assert "secretphase" not in client.get("/aegis/boards").text
         _login(client, "c@e.com")
         assert "secretphase" in client.get("/aegis/issues").text
-
-
-def test_sprint_filter_dropdown_hides_private_sprint(tmp_path):
-    db_file = tmp_path / "spd.db"
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap(client)
-        pp = client.post(
-            "/projects", json={"name": "Secret", "key": "SEC"}, headers=H_CREATOR
-        ).json()["id"]
-        legacy_sprint(client, pp, "secretsprintname")
-        conn = db.connect(db_file)
-        conn.execute("UPDATE projects SET visibility='private' WHERE id=?", (pp,))
-        conn.commit()
-
-        # The private project's sprint name is absent from the issue-list sprint dropdown
-        # for an anonymous viewer; present for the signed-in creator.
-        assert "secretsprintname" not in client.get("/aegis/issues").text
-        _login(client, "c@e.com")
-        assert "secretsprintname" in client.get("/aegis/issues").text

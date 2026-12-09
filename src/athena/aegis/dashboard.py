@@ -6,7 +6,7 @@ issues — archived (soft-deleted) ones drop out of the dashboard the same way t
 drop out of every list. No writes ever happen here.
 
 Every aggregation also respects project visibility: each takes a visible_project_ids
-set (what the viewer may see), and the numbers count only issues/projects/sprints in
+set (what the viewer may see), and the numbers count only issues/projects in
 it. None means "no gating" — an admin (who sees everything) or an internal caller —
 and is distinct from an empty set ("sees no project", so only the backlog counts).
 The backlog (issues with no project) has nothing to gate on, so it is always counted.
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from athena.aegis import issues, sprints, statuses
+from athena.aegis import issues, statuses
 
 
 def _issue_scope(visible_project_ids: set[int] | None) -> tuple[str, list]:
@@ -130,8 +130,8 @@ def my_open_issues(
 def totals(
     conn: sqlite3.Connection, visible_project_ids: set[int] | None = None
 ) -> dict:
-    """Headline numbers: active issues, projects, and active sprints — each counted
-    only over what the viewer may see."""
+    """Headline numbers: active issues and projects, each counted only over what
+    the viewer may see."""
     scope, params = _issue_scope(visible_project_ids)
     where = "WHERE archived_at IS NULL" + (f" AND {scope}" if scope else "")
     active_issues = conn.execute(
@@ -142,28 +142,15 @@ def totals(
         project_count = conn.execute("SELECT COUNT(*) AS n FROM projects").fetchone()[
             "n"
         ]
-        active_sprint_count = conn.execute(
-            "SELECT COUNT(*) AS n FROM sprints WHERE state = ?", (sprints.ACTIVE,)
-        ).fetchone()["n"]
     elif not visible_project_ids:
         project_count = 0
-        active_sprint_count = 0
     else:
         placeholders = ",".join("?" for _ in visible_project_ids)
-        vis = list(visible_project_ids)
         project_count = conn.execute(
-            f"SELECT COUNT(*) AS n FROM projects WHERE id IN ({placeholders})", vis
+            f"SELECT COUNT(*) AS n FROM projects WHERE id IN ({placeholders})",
+            list(visible_project_ids),
         ).fetchone()["n"]
-        active_sprint_count = conn.execute(
-            f"SELECT COUNT(*) AS n FROM sprints "
-            f"WHERE state = ? AND project_id IN ({placeholders})",
-            [sprints.ACTIVE, *vis],
-        ).fetchone()["n"]
-    return {
-        "active_issues": active_issues,
-        "projects": project_count,
-        "active_sprints": active_sprint_count,
-    }
+    return {"active_issues": active_issues, "projects": project_count}
 
 
 def first_steps(conn: sqlite3.Connection) -> dict | None:

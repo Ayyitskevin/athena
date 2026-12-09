@@ -74,7 +74,7 @@ def test_totals_count_only_active_issues(tmp_path):
     # The archived issue drops out of the headline count, like it drops out of lists.
     assert t["active_issues"] == 1
     assert t["projects"] == 1
-    assert t["active_sprints"] == 0
+    assert set(t) == {"active_issues", "projects"}
     assert dashboard.status_counts(conn) == [{"status": "open", "count": 1}]
     # Sanity: the surviving issue is the one we kept.
     assert keep != gone

@@ -80,7 +80,6 @@ REPRESENTED = {
     "project_id",
     "project_seq",
     "parent_id",
-    "sprint_id",
     "archived_at",
 }
 _WRITE = re.compile(
@@ -202,7 +201,6 @@ def test_the_writers_are_found_from_the_sql(derived):
         "athena.aegis.issues.update_issue",
         "athena.aegis.issues.set_assignee",
         "athena.aegis.issues.set_parent",
-        "athena.aegis.issues.set_sprint",
         "athena.aegis.issues.set_project",
         "athena.aegis.issues.set_archived",
         "athena.core.labels.add_label_to_issue",

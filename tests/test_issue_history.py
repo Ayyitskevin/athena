@@ -16,7 +16,7 @@ from athena.aegis import issue_activity as ia
 from athena.aegis import issue_history, issues, projects
 from athena.core import activity, db, labels
 from athena.main import create_app
-from support import legacy_sprint
+from support import legacy_sprint, legacy_sprint_member
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -131,6 +131,8 @@ def test_projection_sets_and_clears_parent_and_archive(tmp_path):
 
 
 def test_projection_folds_sprint_membership(tmp_path):
+    # Issues have no sprint now, but a trail from an earlier Athena still holds
+    # the moves, and a move to another project still records the clear.
     conn = _conn(tmp_path / "sprint.db")
     pid = projects.create_project(conn, name="P", key="P", created_by=1, commit=True)[
         "id"
@@ -140,15 +142,11 @@ def test_projection_folds_sprint_membership(tmp_path):
         conn, title="x", body="", created_by=1, project_id=pid, commit=True
     )["id"]
 
-    ia.record_sprint_change(
-        conn, actor_id=1, issue_id=iid, before=None, after=sid, commit=True
-    )
+    legacy_sprint_member(conn, iid, sid)
     assert issue_history.project_issue_state(conn, iid)["state"]["sprint"] == "Sprint 1"
 
     # Removing it from the sprint folds back to no sprint.
-    ia.record_sprint_change(
-        conn, actor_id=1, issue_id=iid, before=sid, after=None, commit=True
-    )
+    ia.record_sprint_cleared(conn, actor_id=1, issue_id=iid, sprint_id=sid, commit=True)
     assert issue_history.project_issue_state(conn, iid)["state"]["sprint"] is None
 
 

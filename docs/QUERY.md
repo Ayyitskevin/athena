@@ -34,7 +34,6 @@ is none to get wrong.
 | `priority:<name>` | `low` \| `medium` \| `high` \| `urgent` |
 | `label:<name>` | has this label (case-insensitive) |
 | `project:<id\|KEY\|none>` | in this project, or `none` for the backlog |
-| `sprint:<id\|none>` | in this sprint, or `none` for no sprint |
 | `assignee:<id\|@me\|none>` | assigned to this user, you, or nobody |
 | `sort:<key>` | see below |
 | bare words, `"quoted phrases"` | substring of title or body |
@@ -145,6 +144,10 @@ that way, and tightening them would break every bookmarked query naming a label
 since removed. Only the closed vocabularies (`is:`, `has:`, `sort:`) and the
 closed duration shape (`idle:`, `age:`) refuse a bad value, and their errors list
 what would have worked.
+
+`sprint:` is an unknown field too since 2026-12-09, when an issue stopped having
+a sprint. A saved query that still names one is refused, not widened to every
+issue.
 
 ## Surfaces
 

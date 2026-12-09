@@ -1,7 +1,7 @@
 """The dashboard counts only what the viewer may see (access control, dashboard).
 
 Every headline number, distribution and per-project count on the dashboard must
-exclude issues/projects/sprints in projects the viewer can't see, while the backlog
+exclude issues/projects in projects the viewer can't see, while the backlog
 (no project) always counts and admins see everything. These exercise the
 aggregations directly with a viewer's visibility set, plus one web check that the
 anonymous dashboard never names a private project.
@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from athena.aegis import dashboard
 from athena.core import access, db, users
 from athena.main import create_app
-from support import legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -54,13 +53,9 @@ def _issue(client, title, *, project_id=None, priority="medium", headers=H_CREAT
     return client.post("/issues", json=body, headers=headers).json()["id"]
 
 
-def _active_sprint(client, pid):
-    return legacy_sprint(client, pid, "S", state="active")["id"]
-
-
 def _scenario(client, db_file):
-    """Private project SEC (2 issues + active sprint), public project OPN (1 issue +
-    active sprint), one backlog issue. Returns (db_conn, priv_pid, pub_pid)."""
+    """Private project SEC (2 issues), public project OPN (1 issue), one backlog
+    issue. Returns (db_conn, priv_pid, pub_pid)."""
     priv = client.post(
         "/projects", json={"name": "Secret", "key": "SEC"}, headers=H_CREATOR
     ).json()["id"]
@@ -71,8 +66,6 @@ def _scenario(client, db_file):
     _issue(client, "Hidden B", project_id=priv, priority="high")
     _issue(client, "Public one", project_id=pub, priority="low")
     _issue(client, "Loose one")  # backlog
-    _active_sprint(client, priv)
-    _active_sprint(client, pub)
 
     conn = db.connect(db_file)
     conn.execute("UPDATE projects SET visibility = 'private' WHERE id = ?", (priv,))
@@ -90,12 +83,12 @@ def test_totals_count_only_visible(tmp_path):
         _bootstrap(client)
         conn, priv, pub = _scenario(client, db_file)
 
-        # Outsider: public issue + backlog = 2; one project; one active sprint.
+        # Outsider: public issue + backlog = 2; one project.
         out = dashboard.totals(conn, _vis(conn, 3))
-        assert out == {"active_issues": 2, "projects": 1, "active_sprints": 1}
-        # Admin (visible filter is None): everything — 4 issues, 2 projects, 2 sprints.
+        assert out == {"active_issues": 2, "projects": 1}
+        # Admin (visible filter is None): everything — 4 issues, 2 projects.
         admin = dashboard.totals(conn, _vis(conn, 1))
-        assert admin == {"active_issues": 4, "projects": 2, "active_sprints": 2}
+        assert admin == {"active_issues": 4, "projects": 2}
         # Creator sees their private project too, so the same totals as admin here.
         assert dashboard.totals(conn, _vis(conn, 2)) == admin
 

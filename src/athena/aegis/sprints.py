@@ -1,17 +1,16 @@
-"""Reads of the sprints table, and the one write left to it.
+"""The sprints table, kept as data from an earlier Athena.
 
-A sprint is a project's time-boxed iteration. Sprints can no longer be made,
-started or completed: the planning pages and their API were cut. The table and
-its rows stay, and an issue still carries its sprint (``issues.sprint_id``,
-owned by issues.py), so the reads that answer for an issue's sprint are here.
-The one write is a project's delete taking its sprints with it.
+A sprint was a project's time-boxed iteration. Nothing makes, starts or
+completes one any more, and no surface shows an issue's sprint: the table, its
+rows and ``issues.sprint_id`` stay as data, and a project's export still
+carries them. Two writes keep them sound: a project move clears an issue's
+sprint (``issues.set_project``), and a project's delete takes its sprints with
+it (``delete_for_project``).
 """
 
 from __future__ import annotations
 
 import sqlite3
-
-ACTIVE = "active"
 
 
 def get_sprint(conn: sqlite3.Connection, sprint_id: int) -> dict | None:
@@ -19,35 +18,18 @@ def get_sprint(conn: sqlite3.Connection, sprint_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def list_sprints(
-    conn: sqlite3.Connection,
-    *,
-    project_id: int | None = None,
-    state: str | None = None,
-) -> list[dict]:
-    """Sprints, newest first. Optionally scoped to one project and/or one state."""
-    clauses: list[str] = []
-    params: list = []
-    if project_id is not None:
-        clauses.append("project_id = ?")
-        params.append(project_id)
-    if state is not None:
-        clauses.append("state = ?")
-        params.append(state)
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    rows = conn.execute(
-        f"SELECT * FROM sprints{where} ORDER BY id DESC", params
-    ).fetchall()
-    return [dict(row) for row in rows]
-
-
 def delete_for_project(conn: sqlite3.Connection, project_id: int) -> list[dict]:
     """Remove the sprints a project holds, uncommitted; returns the rows removed.
 
     Only for the project's own delete, and only once no issue is in any of
-    them (``issues.count_issues_in_sprints_of``): ``issues.sprint_id`` would
-    refuse the delete otherwise. Nothing else can remove a sprint, and a row
-    left behind would keep its project from ever being deleted."""
-    removed = list_sprints(conn, project_id=project_id)
+    them (``issues.take_out_of_sprints_of``): ``issues.sprint_id`` would refuse
+    the delete otherwise. Nothing else can remove a sprint, and a row left
+    behind would keep its project from ever being deleted."""
+    removed = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT * FROM sprints WHERE project_id = ? ORDER BY id", (project_id,)
+        ).fetchall()
+    ]
     conn.execute("DELETE FROM sprints WHERE project_id = ?", (project_id,))
     return removed

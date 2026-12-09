@@ -41,7 +41,6 @@
             <input type="hidden" name="search" value="{{ search }}">
             <input type="hidden" name="status" value="{{ status_filter }}">
             <input type="hidden" name="project" value="{{ project_filter }}">
-            <input type="hidden" name="sprint" value="{{ sprint_filter }}">
             <input type="hidden" name="group" value="{{ group }}">
             <label class="visually-hidden" for="move-{{ issue.id }}">Move {{ issue.key or "#" ~ issue.id }} to status</label>
             <select id="move-{{ issue.id }}" name="new_status" class="board-move-select">
@@ -119,7 +118,7 @@
         </div>
     </section>
     {% endfor %}
-    {% elif search or status_filter or project_filter or sprint_filter %}
+    {% elif search or status_filter or project_filter %}
     <div class="empty-state">No issues match these filters. <a href="/aegis/boards">Clear the filters</a>.</div>
     {% elif can_write %}
     <div class="empty-state">No issues on the board yet. <a href="/aegis/issues/new">Create an issue</a>; it lands in its status's column.</div>

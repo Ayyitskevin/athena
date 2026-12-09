@@ -151,16 +151,14 @@ class IssueCreate(RequestBody):
 class IssueUpdate(RequestBody):
     # A partial edit: send any subset. Unset fields are left unchanged. priority is
     # constrained to its lifecycle when present; status is validated against the
-    # issue's final project's set in the command. project_id and sprint_id may be
-    # sent together to move directly into a destination sprint. Their None defaults
-    # are intentional: model_dump(exclude_unset=True) still distinguishes an omitted
+    # issue's final project's set in the command. project_id's None default is
+    # intentional: model_dump(exclude_unset=True) still distinguishes an omitted
     # relationship (leave it alone) from explicit null (clear it).
     title: str | None = None
     body: str | None = None
     status: str | None = None
     priority: Priority | None = None
     project_id: int | None = None
-    sprint_id: int | None = None
     # A human-only, explicit acknowledgment of the protected project's
     # blocked-close policy. Agent actors can never use this flag.
     override_blocked_close: StrictBool = False
@@ -179,15 +177,14 @@ class ProjectUpdate(RequestBody):
 class BulkUpdate(RequestBody):
     # Apply the same triage change to many issues at once. Only the fields actually
     # sent are touched (model_dump(exclude_unset=True) in the handler), so a sent
-    # assignee_id/project_id/sprint_id null clears that relationship — distinct
-    # from omitting it, which leaves it alone. status/priority are set to a value
+    # assignee_id/project_id null clears that relationship — distinct from
+    # omitting it, which leaves it alone. status/priority are set to a value
     # (there is no "clear status"). Each issue is processed independently.
     ids: list[int]
     status: str | None = None
     priority: Priority | None = None
     assignee_id: int | None = None
     project_id: int | None = None
-    sprint_id: int | None = None
 
 
 class BulkResult(BaseModel):
@@ -249,8 +246,6 @@ class IssueOut(BaseModel):
     project_id: int | None = None
     project_name: str | None = None
     parent_id: int | None = None
-    # The sprint this issue is in, or null for the backlog.
-    sprint_id: int | None = None
     # When the issue was archived (soft-deleted), or null if it's active.
     archived_at: str | None = None
     labels: list[LabelOut] = []
@@ -523,7 +518,9 @@ def index(
     label: str | None = None,
     search: str | None = None,
     project: str | None = None,
-    sprint: int | None = Query(None, ge=0, le=issues.MAX_SQLITE_INTEGER),
+    # The sprint filter left with the sprint attribute. A request that still
+    # sends one is refused rather than answered with every issue.
+    sprint: str | None = Query(None, include_in_schema=False),
     include_archived: bool = False,
     limit: int = Query(ISSUE_LIST_DEFAULT_LIMIT, ge=1, le=ISSUE_LIST_MAX_LIMIT),
     cursor: str | None = Query(
@@ -554,6 +551,13 @@ def index(
     # combining them is refused rather than merged: silently AND-ing them would
     # make `?q=is:open&status=done` return nothing and look like a data problem,
     # and silently preferring one would ignore what the caller asked for.
+    if sprint is not None:
+        raise Refusal(
+            status_code=422,
+            detail="issues have no sprint any more, so the list cannot filter "
+            "by one; filter by project, label or a work query (q) instead",
+            code="validation_error",
+        )
     if q is not None:
         conflicting = [
             name
@@ -564,7 +568,6 @@ def index(
                 ("label", label),
                 ("search", search),
                 ("project", project),
-                ("sprint", sprint),
             )
             if value is not None
         ]
@@ -616,8 +619,7 @@ def index(
     # issues.py stays decoupled from the join; an unknown label matches nothing.
     # project is a direct column on the issue: an id restricts to that project,
     # "none" restricts to the backlog (no project). priority/assignee are direct
-    # columns too. sprint is a direct
-    # column too: an id restricts to that sprint (an unknown id matches nothing).
+    # columns too.
     # The read is open (optional_actor → None for anonymous), but it only ever
     # returns issues in projects the caller may see (public + their private ones);
     # admins see all, the backlog is always in.
@@ -641,7 +643,6 @@ def index(
         search=search,
         project_id=project_id,
         backlog=backlog,
-        sprint_id=sprint,
         include_archived=include_archived,
         ids=ids,
         visible_project_ids=access.visible_project_filter(conn, actor),
@@ -1114,7 +1115,6 @@ def _apply_bulk_update(
             "priority",
             "assignee_id",
             "project_id",
-            "sprint_id",
         )
         if key in provided
     }

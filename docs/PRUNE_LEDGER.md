@@ -27,9 +27,10 @@ about what Athena is for.
 **Five subsystems were cut on 2026-12-09**, by the owner's decision to merge the
 third review's Z15 after one cycle parked: automation rules, outbound webhooks,
 the knowledge graph's view and mention finder, saved filters, and the sprint
-lifecycle with the timeline. Their code is gone; their tables stay, and an issue
-keeps its sprint. Their rows below are the record of the evidence and of the
-verdict at the time, and are left as written.
+lifecycle with the timeline. Their code is gone and their tables stay. The same
+day an issue stopped having a sprint: nothing reads or sets `issues.sprint_id`,
+and the column keeps its rows. Their rows below are the record of the evidence
+and of the verdict at the time, and are left as written.
 
 ---
 

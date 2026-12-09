@@ -92,7 +92,7 @@ def test_numeric_issue_filters_are_safe_at_every_http_boundary(tmp_path):
         _seed_user(db_file)
         _make_issue(client, "still visible")
 
-        for field_name in ("assignee", "sprint"):
+        for field_name in ("assignee",):
             assert (
                 client.get(
                     "/issues",

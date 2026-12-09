@@ -4,8 +4,8 @@ How far along a piece of work is, read from the work itself. A parent issue
 shows where its sub-issues stand, and a page can carry the same figure.
 
 The timeline and the sprint pages that this document also described were cut on
-2026-12-09 with the rest of the sprint lifecycle. An issue keeps its sprint, and
-the `sprint:` query term still reads it ([QUERY.md](QUERY.md)).
+2026-12-09 with the rest of the sprint lifecycle, and the same day an issue
+stopped having a sprint ([OPERATIONS.md](OPERATIONS.md#removed-subsystems)).
 
 - [Live rollups](#live-rollups)
 - [The rollup embed](#the-rollup-embed)

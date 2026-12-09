@@ -7,7 +7,7 @@ the issue row, cross-links, search index, activity event, watches, and mentions
 either all become durable or all roll back.
 
 The migration is intentionally vertical. Create, the editable core fields
-(title/body/status/priority), assignee, project, and sprint now live here; the
+(title/body/status/priority), assignee and project now live here; the
 remaining issue mutations can move command-by-command without a flag day.
 """
 
@@ -24,7 +24,6 @@ from athena.aegis import (
     issues,
     leases,
     projects,
-    sprints,
     statuses,
 )
 from athena.core import (
@@ -467,7 +466,6 @@ def create_issue(
                 priority=UNSET,
                 assignee_id=assignee_id,
                 project_id=UNSET,
-                sprint_id=UNSET,
                 if_match=None,
                 override_blocked_close=False,
                 meter=False,
@@ -502,7 +500,6 @@ def update_issue(
     priority: str | None | _UnsetType = UNSET,
     assignee_id: int | None | _UnsetType = UNSET,
     project_id: int | None | _UnsetType = UNSET,
-    sprint_id: int | None | _UnsetType = UNSET,
     if_match: list[str] | None = None,
     override_blocked_close: bool = False,
 ) -> dict:
@@ -521,7 +518,6 @@ def update_issue(
         priority=priority,
         assignee_id=assignee_id,
         project_id=project_id,
-        sprint_id=sprint_id,
         if_match=if_match,
         override_blocked_close=override_blocked_close,
     )
@@ -569,7 +565,6 @@ def restore_issue_text(
         priority=UNSET,
         assignee_id=UNSET,
         project_id=UNSET,
-        sprint_id=UNSET,
         if_match=None,
         override_blocked_close=False,
         text_precondition=expected,
@@ -618,6 +613,7 @@ def _record_issue_update_activity(
     updated: dict,
     provided: set[str],
     project_changed: bool,
+    cleared_sprint_id: int | None,
     policy_override_used: bool,
 ) -> None:
     """Record the activity events for one issue edit, inside the caller's transaction.
@@ -675,19 +671,14 @@ def _record_issue_update_activity(
             after=updated["project_id"],
             commit=False,
         )
-    if "sprint_id" in provided or project_changed:
-        project_caused_sprint_clear = (
-            project_changed
-            and before["sprint_id"] is not None
-            and updated["sprint_id"] is None
-        )
-        issue_activity.record_sprint_change(
+    # A move to another project takes the issue out of its sprint, which was the
+    # old project's (issues.set_project): the trail says so, as it always did.
+    if cleared_sprint_id is not None:
+        issue_activity.record_sprint_cleared(
             conn,
             actor_id=actor_id,
             issue_id=issue_id,
-            before=before["sprint_id"],
-            after=updated["sprint_id"],
-            include_before_detail=not project_caused_sprint_clear,
+            sprint_id=cleared_sprint_id,
             commit=False,
             issue_project_ids=transition_project_ids,
         )
@@ -720,7 +711,6 @@ def _update_issue(
     priority: str | None | _UnsetType,
     assignee_id: int | None | _UnsetType,
     project_id: int | None | _UnsetType,
-    sprint_id: int | None | _UnsetType,
     if_match: list[str] | None,
     override_blocked_close: bool,
     meter: bool = True,
@@ -759,7 +749,6 @@ def _update_issue(
                 ("priority", priority),
                 ("assignee_id", assignee_id),
                 ("project_id", project_id),
-                ("sprint_id", sprint_id),
             )
             if value is not UNSET
         }
@@ -775,25 +764,16 @@ def _update_issue(
             project_value if project_id is not UNSET else before["project_id"]
         )
         project_changed = final_project_id != before["project_id"]
+        # The move takes the issue out of a sprint it is still in (set_project).
+        cleared_sprint_id = (
+            issues.sprint_of(conn, issue_id) if project_changed else None
+        )
         if (
             project_id is not UNSET
             and project_value is not None
             and not access.can_see_project(conn, actor, project_value)
         ):
             raise IssueCommandError("invalid", "no such project")
-
-        sprint_value = _nullable_int_value("sprint_id", sprint_id)
-        if sprint_id is not UNSET and sprint_value is not None:
-            sprint = sprints.get_sprint(conn, sprint_value)
-            if sprint is None or not access.can_see_project(
-                conn, actor, sprint["project_id"]
-            ):
-                raise IssueCommandError("invalid", "no such sprint")
-            if sprint["project_id"] != final_project_id:
-                raise IssueCommandError(
-                    "invalid",
-                    "sprint belongs to a different project than the issue",
-                )
 
         assignee_value = _nullable_int_value("assignee_id", assignee_id)
         if assignee_id is not UNSET and assignee_value is not None:
@@ -925,15 +905,6 @@ def _update_issue(
             )
             if updated is None:
                 raise IssueCommandError("not_found", "no such issue")
-        if "sprint_id" in provided:
-            updated = issues.set_sprint(
-                conn,
-                issue_id,
-                sprint_value,
-                commit=False,
-            )
-            if updated is None:
-                raise IssueCommandError("not_found", "no such issue")
 
         _record_issue_update_activity(
             conn,
@@ -943,6 +914,7 @@ def _update_issue(
             updated=updated,
             provided=provided,
             project_changed=project_changed,
+            cleared_sprint_id=cleared_sprint_id,
             policy_override_used=policy_override_used,
         )
         if closing:

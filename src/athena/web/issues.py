@@ -22,7 +22,6 @@ from athena.aegis import (
     issue_narrative,
     issues,
     projects,
-    sprints,
     work_order,
 )
 from athena.core import (
@@ -69,7 +68,6 @@ def _issues_url(
     assignee: str = "",
     label: str = "",
     project: str = "",
-    sprint: str = "",
     search: str = "",
     archived: str = "",
     sort: str = "created_at",
@@ -85,7 +83,6 @@ def _issues_url(
             "assignee": assignee,
             "label": label,
             "project": project,
-            "sprint": sprint,
             "search": search,
             "archived": archived,
             "sort": sort,
@@ -120,11 +117,6 @@ def issues_list(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     if parsed is None:
         return BrowserRefusal("<h1>Invalid project filter</h1>", status_code=400)
     project_id, backlog = parsed
-    # Sprint is a plain issue column; a numeric value restricts to that sprint, and
-    # anything else (incl. blank) means "don't filter by sprint" — the same lenient
-    # parse the assignee filter uses, since the dropdown only ever submits real ids.
-    sprint_raw = (request.query_params.get("sprint") or "").strip()
-    sprint_id = issues.parse_filter_id(sprint_raw)
     # Archived issues are hidden by default (the soft-delete semantics every list
     # wants); the "Show archived" toggle submits a truthy value to include them.
     archived_raw = (request.query_params.get("archived") or "").strip()
@@ -170,7 +162,6 @@ def issues_list(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
         "search": search,
         "project_id": project_id,
         "backlog": backlog,
-        "sprint_id": sprint_id,
         "include_archived": include_archived,
         "ids": ids,
         "visible_project_ids": visible_project_ids,
@@ -200,7 +191,6 @@ def issues_list(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
             assignee=assignee_raw,
             label=label_filter,
             project=project_raw,
-            sprint=sprint_raw,
             search=search,
             archived=archived_raw,
             sort=sort_by,
@@ -221,19 +211,7 @@ def issues_list(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     # `user` was resolved above (for the visibility filter); reuse it here.
     can_write = user is not None and identity.can_write(user)
 
-    # Sprint-filter options. A sprint belongs to one project, so each option is
-    # labelled with its project's key to disambiguate same-named sprints across
-    # projects (e.g. "ATH · Sprint 1"). One pass over projects builds the key map.
     all_projects = projects.list_projects(conn, visible_project_ids)
-    project_keys = {p["id"]: p["key"] for p in all_projects}
-    # project_keys holds exactly the projects this viewer may see, so keeping only
-    # sprints whose project is in it drops sprints in private projects the viewer can't
-    # see — their name/id would otherwise leak through this dropdown.
-    all_sprints = [
-        {"id": s["id"], "name": s["name"], "project_key": project_keys[s["project_id"]]}
-        for s in sprints.list_sprints(conn)
-        if s["project_id"] in project_keys
-    ]
 
     template = (
         "aegis/partials/issues_table.html"
@@ -255,8 +233,6 @@ def issues_list(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
             "all_labels": labels.list_labels(conn),
             "project_filter": project_raw,
             "all_projects": all_projects,
-            "sprint_filter": sprint_raw,
-            "all_sprints": all_sprints,
             "include_archived": include_archived,
             "search": search,
             "sort": sort,

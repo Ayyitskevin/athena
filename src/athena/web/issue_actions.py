@@ -229,15 +229,11 @@ def change_issue_placement(
     request: Request,
     issue_id: int,
     project_id: str = Form(""),
-    sprint_id: str = Form(""),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
-    """Set project and sprint as one placement transition from the detail page.
-
-    Both form controls are submitted together so a user can move directly into a
-    destination project sprint. Empty values explicitly clear their relationship;
-    the command owns destination visibility, pair validation, status remapping,
-    persistence, and audit in one transaction.
+    """Move the issue into a project from the detail page, or out of every
+    project with the empty value. The command owns destination visibility,
+    status remapping, persistence, and audit in one transaction.
     """
     user = getattr(request.state, "user", None)
     if user is None:
@@ -260,23 +256,12 @@ def change_issue_placement(
     else:
         project_target = int(project_id)
 
-    sprint_id = sprint_id.strip()
-    if sprint_id == "":
-        sprint_target: int | None = None
-    elif not sprint_id.isdigit():
-        return BrowserRefusal(
-            '<div class="error">No such sprint.</div>', status_code=400
-        )
-    else:
-        sprint_target = int(sprint_id)
-
     try:
         issue_commands.update_issue(
             conn,
             actor=user,
             issue_id=issue_id,
             project_id=project_target,
-            sprint_id=sprint_target,
         )
     except issue_commands.IssueCommandError as exc:
         return issue_command_response(exc)

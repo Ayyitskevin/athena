@@ -23,7 +23,6 @@ from athena.aegis import (
     leases,
     projects,
     rollups,
-    sprints,
     statuses,
 )
 from athena.core import (
@@ -203,14 +202,6 @@ def render_issue_detail(
         conn, issue_id, visible_project_ids=visible_project_ids
     )
     visible_projects = projects.list_projects(conn, visible_project_ids)
-    visible_project_names = {
-        project["id"]: project["name"] for project in visible_projects
-    }
-    placement_sprints = [
-        {**sprint, "project_name": visible_project_names[sprint["project_id"]]}
-        for sprint in sprints.list_sprints(conn)
-        if sprint["project_id"] in visible_project_names
-    ]
     # This issue's own audit trail (newest first) — the same data-layer read
     # the REST feed serves, scoped to this target.
     trail = activity.list_activity(
@@ -246,16 +237,6 @@ def render_issue_detail(
         "issue_labels": labels.labels_for_issue(conn, issue_id),
         "all_labels": labels.list_labels(conn),
         "all_projects": visible_projects,
-        # Paired placement can target any sprint in a project the viewer may see.
-        # Project names keep the no-JavaScript selector unambiguous without leaking
-        # private project vocabulary.
-        "placement_sprints": placement_sprints,
-        # The sprint the issue is currently in (for the read-view label), or None.
-        "issue_sprint": (
-            sprints.get_sprint(conn, issue["sprint_id"])
-            if issue.get("sprint_id")
-            else None
-        ),
         "issue_statuses": statuses.list_statuses(conn, issue["project_id"]),
         # Only render the parent if the viewer may see it — a parent in a private
         # project the viewer isn't in renders as none (no key/title leak), the same as

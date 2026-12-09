@@ -630,7 +630,7 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
    refusal counts). */
 .agent-pill-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
-/* Chip — ONE rule for every status, priority, sprint state, agent health
+/* Chip — ONE rule for every status, priority, agent health
    state, check-in state, token posture warning, badge and pill in the app.
    Replaces roughly twenty-four rules and forty hand-written hex values.
       <span class="chip" data-tone="danger">blocked</span>

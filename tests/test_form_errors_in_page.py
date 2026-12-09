@@ -299,11 +299,11 @@ TIER_ONE += [
 
 TIER_TWO = [
     Refused(
-        "issue placement, sprint not a number",
+        "issue placement, project not a number",
         lambda w: f"/aegis/issues/{w.issue}/placement",
-        {"sprint_id": "abc"},
+        {"project_id": "abc"},
         400,
-        '<div class="error">No such sprint.</div>',
+        '<div class="error">No such project.</div>',
     ),
     Refused(
         "issue comment, signed out",
@@ -548,7 +548,7 @@ def test_the_back_link_trusts_only_a_same_origin_referer(world):
     path = f"/aegis/issues/{world.issue}/placement"
     same = world.admin.post(
         path,
-        data={"sprint_id": "abc"},
+        data={"project_id": "abc"},
         headers={"Referer": f"http://testserver/aegis/issues/{world.issue}?tab=x"},
     )
     assert f'href="/aegis/issues/{world.issue}?tab=x"' in same.text
@@ -558,7 +558,7 @@ def test_the_back_link_trusts_only_a_same_origin_referer(world):
         "javascript:alert(1)",
     ):
         foreign = world.admin.post(
-            path, data={"sprint_id": "abc"}, headers={"Referer": referer}
+            path, data={"project_id": "abc"}, headers={"Referer": referer}
         )
         assert "evil" not in foreign.text and "javascript:" not in foreign.text
         assert 'href="/aegis" class="button secondary"' in foreign.text

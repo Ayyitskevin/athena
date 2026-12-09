@@ -1076,12 +1076,11 @@ def test_cross_project_parent_and_sprint_details_use_related_scopes(tmp_path):
             after=parent["id"],
             commit=True,
         )
-        issue_activity.record_sprint_change(
+        issue_activity.record_sprint_cleared(
             conn,
             actor_id=2,
             issue_id=child["id"],
-            before=sprint["id"],
-            after=None,
+            sprint_id=sprint["id"],
             commit=True,
         )
         related_rows = conn.execute(
@@ -1121,5 +1120,6 @@ def test_cross_project_parent_and_sprint_details_use_related_scopes(tmp_path):
             ).json()
         }
         assert ("set_parent", parent["key"]) in opened
-        assert ("removed_from_sprint", "Private Sprint") in opened
+        # The clear never names the sprint it left.
+        assert ("removed_from_sprint", "") in opened
         conn.close()

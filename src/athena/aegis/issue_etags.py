@@ -23,7 +23,6 @@ _ISSUE_FIELDS = (
     "project_id",
     "project_name",
     "parent_id",
-    "sprint_id",
     "archived_at",
 )
 _LABEL_FIELDS = ("id", "name", "color")

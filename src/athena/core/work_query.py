@@ -41,7 +41,7 @@ from typing import NamedTuple
 
 #: Fields whose value is free text the domain layer resolves (a status name, a
 #: label, a project key or id). An unrecognized value matches nothing.
-OPEN_FIELDS = ("status", "priority", "label", "project", "sprint", "assignee")
+OPEN_FIELDS = ("status", "priority", "label", "project", "assignee")
 
 #: ``is:`` states. Closed: a typo here is a refusal, not an empty page.
 #: ``claimed``/``unclaimed`` follow the lease clock: an expired lease is unclaimed.
@@ -307,7 +307,6 @@ def describe() -> dict[str, object]:
             "priority": "low | medium | high | urgent",
             "label": "any label name",
             "project": "project id, project key (e.g. ATH), or 'none' for backlog",
-            "sprint": "sprint id, or 'none' for issues in no sprint",
             "assignee": "user id, '@me', or 'none'",
             "idle": (
                 ">Nd or <Nd: days since the last recorded work on the issue "

@@ -92,14 +92,13 @@ class Subsystem:
 SUBSYSTEMS: tuple[Subsystem, ...] = (
     Subsystem(
         "issues (Aegis core)",
-        "Issues, comments, labels, links, projects, sprints — the product.",
+        "Issues, comments, labels, links, projects — the product.",
         tables=(
             "issues",
             "comments",
             "issue_labels",
             "issue_links",
             "projects",
-            "sprints",
         ),
         verbs=(
             "created",
@@ -115,7 +114,6 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
             "changed_priority",
             "archived",
             "reopened",
-            "moved_to_sprint",
         ),
         routes=("/issues", "/aegis", "/projects", "/labels"),
     ),
@@ -185,8 +183,8 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
     ),
     Subsystem(
         "tables of the cut subsystems",
-        "Rows that automation rules, outbound webhooks and saved filters left "
-        "behind. Their code is gone and their tables were kept.",
+        "Rows that automation rules, outbound webhooks, saved filters and "
+        "sprints left behind. Their code is gone and their tables were kept.",
         # `automation_state` and `automation_schedule_state` are deliberately NOT
         # here: the migration seeds each with a singleton row, so they read 1 on a
         # database nobody has ever touched. A table that can never read zero is not
@@ -198,12 +196,13 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
             "automation_schedule_occurrences",
             "webhooks",
             "saved_filters",
+            "sprints",
         ),
         verbs=(),
         routes=(),
-        notes="Nothing reads or writes these tables now. The count is what a "
-        "migration that dropped them would delete. Sprints are counted with "
-        "issues: an issue still carries its sprint.",
+        notes="No surface reads or writes these tables now; a project's export "
+        "still carries its sprints, and its delete takes them. The count is what "
+        "a migration that dropped them would delete.",
     ),
     Subsystem(
         "forge inbound",

@@ -302,7 +302,7 @@ def test_note_is_transient_and_etag_covers_only_canonical_issue(subject):
         "held_lease" not in issue
         for issue in client.get("/issues", headers=headers).json()
     )
-    assert patch_body["assignee_id"] is None and patch_body["sprint_id"] is None
+    assert patch_body["assignee_id"] is None and "sprint_id" not in patch_body
     assert patch_body["archived_at"] is None
     still_current = client.patch(
         f"/issues/{issue_id}",

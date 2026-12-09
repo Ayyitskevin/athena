@@ -166,10 +166,12 @@ def legacy_sprint(
 ) -> dict[str, Any]:
     """A sprint row, as an Athena from before the sprint pages were cut left one.
 
-    Nothing in Athena makes, starts or completes a sprint now. An issue still
-    carries its sprint (``sprint_id`` on an edit, the list and board filters,
-    the ``sprint:`` query term), so a test of that puts the row there
-    itself. ``target`` is the app's client or an open connection."""
+    Nothing in Athena makes, starts or completes a sprint now, and no surface
+    sets an issue's sprint. The rows stay as data: a project move clears an
+    issue's sprint, a project's delete takes its sprints, and an export carries
+    them, so a test of those puts the row there itself (and an issue in it with
+    ``legacy_sprint_member``). ``target`` is the app's client or an open
+    connection."""
     from athena.core import db
 
     conn = (
@@ -187,6 +189,68 @@ def legacy_sprint(
             "SELECT * FROM sprints WHERE id = ?", (made.lastrowid,)
         ).fetchone()
         return dict(row)
+    finally:
+        if isinstance(target, TestClient):
+            conn.close()
+
+
+def legacy_sprint_member(
+    target: TestClient | sqlite3.Connection,
+    issue_id: int,
+    sprint_id: int,
+    *,
+    actor_id: int = 1,
+) -> None:
+    """Put an issue in a sprint as an Athena from before the sprint attribute
+    was removed left it: the issue's column, and the ``moved_to_sprint`` event
+    that issue history folds, in the issue's and the sprint's project scope."""
+    from athena.core import activity, db
+
+    conn = (
+        db.connect(target.app.state.db_path)
+        if isinstance(target, TestClient)
+        else target
+    )
+    try:
+        sprint = conn.execute(
+            "SELECT name, project_id FROM sprints WHERE id = ?", (sprint_id,)
+        ).fetchone()
+        issue = conn.execute(
+            "SELECT project_id FROM issues WHERE id = ?", (issue_id,)
+        ).fetchone()
+        conn.execute(
+            "UPDATE issues SET sprint_id = ? WHERE id = ?", (sprint_id, issue_id)
+        )
+        activity.record(
+            conn,
+            actor_id=actor_id,
+            verb="moved_to_sprint",
+            target_kind="issue",
+            target_id=issue_id,
+            detail=sprint["name"],
+            commit=False,
+            issue_project_ids={issue["project_id"], sprint["project_id"]},
+        )
+        conn.commit()
+    finally:
+        if isinstance(target, TestClient):
+            conn.close()
+
+
+def sprint_of(target: TestClient | sqlite3.Connection, issue_id: int) -> int | None:
+    """The sprint an issue's row still holds; no surface serves it."""
+    from athena.core import db
+
+    conn = (
+        db.connect(target.app.state.db_path)
+        if isinstance(target, TestClient)
+        else target
+    )
+    try:
+        row = conn.execute(
+            "SELECT sprint_id FROM issues WHERE id = ?", (issue_id,)
+        ).fetchone()
+        return row["sprint_id"] if row else None
     finally:
         if isinstance(target, TestClient):
             conn.close()

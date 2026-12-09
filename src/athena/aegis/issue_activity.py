@@ -678,58 +678,41 @@ def record_project_change(
         raise
 
 
-def record_sprint_change(
+def record_sprint_cleared(
     conn: sqlite3.Connection,
     *,
     actor_id: int,
     issue_id: int,
-    before: int | None,
-    after: int | None,
+    sprint_id: int,
     issue_project_ids: Collection[int | None] | None = None,
-    include_before_detail: bool = True,
     commit: bool,
 ) -> None:
-    """Record a sprint move with every referenced project in its access envelope.
+    """Record that an issue left the sprint it was in, with the sprint's project
+    in the event's access envelope.
 
-    A project move passes ``include_before_detail=False`` for its automatic clear:
-    history folding keeps the transition without copying a former private sprint name.
-    The event still carries the old sprint's project scope, so redaction never weakens
-    its access envelope.
+    Nothing puts an issue in a sprint any more; an issue that still has one
+    from an earlier Athena leaves it when it moves to another project, or when
+    the sprint's project is deleted. The detail is empty: the event never
+    copies the name of a sprint the issue's readers may not see, and history
+    folds the transition without it.
     """
-    if before == after:
-        return
-    old = sprints.get_sprint(conn, before) if before is not None else None
-    new = sprints.get_sprint(conn, after) if after is not None else None
+    sprint = sprints.get_sprint(conn, sprint_id)
     project_ids = _project_ids_for_issues(conn, issue_id)
     if issue_project_ids is not None:
         project_ids.update(issue_project_ids)
-    for sprint in (old, new):
-        if sprint is not None:
-            project_ids.add(sprint["project_id"])
-
+    if sprint is not None:
+        project_ids.add(sprint["project_id"])
     try:
-        if after is None:
-            activity.record(
-                conn,
-                actor_id=actor_id,
-                verb="removed_from_sprint",
-                target_kind="issue",
-                target_id=issue_id,
-                detail=old["name"] if old and include_before_detail else "",
-                commit=False,
-                issue_project_ids=project_ids,
-            )
-        else:
-            activity.record(
-                conn,
-                actor_id=actor_id,
-                verb="moved_to_sprint",
-                target_kind="issue",
-                target_id=issue_id,
-                detail=new["name"] if new else "",
-                commit=False,
-                issue_project_ids=project_ids,
-            )
+        activity.record(
+            conn,
+            actor_id=actor_id,
+            verb="removed_from_sprint",
+            target_kind="issue",
+            target_id=issue_id,
+            detail="",
+            commit=False,
+            issue_project_ids=project_ids,
+        )
         if commit:
             conn.commit()
     except BaseException:
