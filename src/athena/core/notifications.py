@@ -1,4 +1,4 @@
-"""Watching + the per-user inbox — the human twin of webhooks.
+"""Watching + the per-user inbox.
 
 When something happens to a target a user watches, they get an inbox entry that
 points at the activity event which caused it. This module owns:

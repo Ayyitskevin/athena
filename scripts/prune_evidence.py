@@ -35,9 +35,8 @@ of nothing is a case; one is a data point.
 **The request log fills the read gap** (`--log`, repeatable). athena-serve logs
 one line per request, and a request athena-mcp sent names the tool that sent it
 (`tool=`, operator specification O3.3). So the log shows what the database cannot:
-which tools agents and the operator actually called, reads included, how often each
-was refused, and whether anything asked for a parked subsystem (410, code
-`parked`). The report lists, for each profile, the tools it offers that nobody
+which tools agents and the operator actually called, reads included, and how often
+each was refused. The report lists, for each profile, the tools it offers that nobody
 called. The same caution applies: a tool nobody called in a fortnight is a
 candidate, not a verdict.
 
@@ -118,7 +117,7 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
             "reopened",
             "moved_to_sprint",
         ),
-        routes=("/issues", "/aegis", "/projects", "/sprints", "/labels"),
+        routes=("/issues", "/aegis", "/projects", "/labels"),
     ),
     Subsystem(
         "pages (Mentor core)",
@@ -185,45 +184,26 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
         notes="Measured by total row count; every other subsystem's verbs live here.",
     ),
     Subsystem(
-        "automation rules",
-        "Rule engine plus its scheduler: firings, occurrences, state.",
+        "tables of the cut subsystems",
+        "Rows that automation rules, outbound webhooks and saved filters left "
+        "behind. Their code is gone and their tables were kept.",
         # `automation_state` and `automation_schedule_state` are deliberately NOT
         # here: the migration seeds each with a singleton row, so they read 1 on a
         # database nobody has ever touched. A table that can never read zero is not
-        # evidence of anything, and including it would quietly add a floor to this
-        # subsystem's count. test_prune_evidence pins the rule by asserting every
+        # evidence of anything. test_prune_evidence pins the rule by asserting every
         # measurable subsystem reads zero on a freshly migrated database.
         tables=(
             "automation_rules",
             "automation_schedule_firings",
             "automation_schedule_occurrences",
+            "webhooks",
+            "saved_filters",
         ),
-        verbs=(
-            "created_automation_rule",
-            "enabled_automation_rule",
-            "disabled_automation_rule",
-            "deleted_automation_rule",
-            "scheduled",
-        ),
-        notes="These verbs record rule MANAGEMENT and scheduling. A rule firing "
-        "writes the action's own verb (a status change looks like a status "
-        "change), which is right for the trail and means firings cannot be "
-        "counted here — check automation_schedule_firings for that.",
-        routes=("/automation",),
-    ),
-    Subsystem(
-        "webhooks (outbound)",
-        "Outbound delivery to a receiver the operator registers.",
-        tables=("webhooks",),
-        verbs=(
-            "registered_webhook",
-            "paused_webhook",
-            "resumed_webhook",
-            "deleted_webhook",
-        ),
-        routes=("/webhooks",),
-        notes="Verbs cover registration, not delivery; a webhook that fires "
-        "hourly and one that has never fired look identical here.",
+        verbs=(),
+        routes=(),
+        notes="Nothing reads or writes these tables now. The count is what a "
+        "migration that dropped them would delete. Sprints are counted with "
+        "issues: an issue still carries its sprint.",
     ),
     Subsystem(
         "forge inbound",
@@ -255,19 +235,6 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
             "dispatch_policy_digest_mismatch",
         ),
         routes=("/dispatches", "/callbacks"),
-    ),
-    Subsystem(
-        "knowledge graph / ego view",
-        "The link graph and its per-node view. NAMED IN F-3.4 AS A CANDIDATE TO "
-        "EVALUATE.",
-        tables=("links",),
-        verbs=(),
-        routes=("/aegis/graph",),
-        read_only=True,
-        notes="Reads the `links` table that sync_links maintains for backlinks; the "
-        "VIEW writes nothing, so its own use is not recorded anywhere. Row count "
-        "below measures the link index, which backlinks also use — it is NOT "
-        "evidence that anyone opened the graph.",
     ),
     Subsystem(
         "answerability ledger",
@@ -351,13 +318,6 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
         tables=("notifications", "watches"),
         verbs=(),
         routes=("/notifications", "/watches"),
-    ),
-    Subsystem(
-        "saved filters",
-        "Stored work-query criteria.",
-        tables=("saved_filters",),
-        verbs=(),
-        routes=("/filters",),
     ),
     Subsystem(
         "OIDC login",
@@ -528,7 +488,6 @@ class LogEvidence:
     lines: int = 0
     tools: dict[str, ToolUse] = field(default_factory=lambda: defaultdict(ToolUse))
     unlabelled: int = 0
-    parked: Counter = field(default_factory=Counter)
     refusals: Counter = field(default_factory=Counter)
     accounts: Counter = field(default_factory=Counter)
 
@@ -548,8 +507,6 @@ def read_logs(paths: list[Path]) -> LogEvidence:
                 refused = status.isdigit() and int(status) >= 400
                 if actor != "-":
                     evidence.accounts[actor] += 1
-                if code == "parked":
-                    evidence.parked[tool] += 1
                 if refused:
                     evidence.refusals[code] += 1
                 if tool == "-":
@@ -621,20 +578,9 @@ def print_log_evidence(
             f"  {profile}: {len(tools) - len(unused)} of {len(tools)} tools "
             f"called; never called: {', '.join(unused) or 'none'}"
         )
-    parked = sum(evidence.parked.values())
-    print(
-        f"\n  Parked subsystems asked for: {parked}"
-        + (
-            " ("
-            + ", ".join(f"{tool}: {n}" for tool, n in evidence.parked.most_common())
-            + ")"
-            if parked
-            else ""
-        )
-    )
     if evidence.refusals:
         print(
-            "  Refusals by code: "
+            "\n  Refusals by code: "
             + ", ".join(f"{code} {n}" for code, n in evidence.refusals.most_common())
         )
     names = _names(conn, list(evidence.accounts))

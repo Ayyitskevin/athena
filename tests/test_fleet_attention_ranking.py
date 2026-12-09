@@ -91,28 +91,6 @@ def _expire_lease(clock, db_file, issue_id):
     lapse_lease(clock, db_file, issue_id)
 
 
-def _set_webhook_failing(db_file, webhook_id, failure_count=3, error="timeout"):
-    conn = db.connect(db_file)
-    conn.execute(
-        "UPDATE webhooks SET failure_count = ?, last_error = ?, "
-        "last_attempt_at = datetime('now') WHERE id = ?",
-        (failure_count, error, webhook_id),
-    )
-    conn.commit()
-    conn.close()
-
-
-def _set_rule_failing(db_file, rule_id, error="boom"):
-    conn = db.connect(db_file)
-    conn.execute(
-        "UPDATE automation_rules SET failure_count = ?, last_error = ?, "
-        "last_error_at = datetime('now') WHERE id = ?",
-        (1, error, rule_id),
-    )
-    conn.commit()
-    conn.close()
-
-
 def test_ranking_requires_authentication_and_filters_each_signal_for_the_actor(
     tmp_path,
 ):
@@ -165,8 +143,6 @@ def test_the_signal_vocabulary_and_the_awaiting_input_rank_are_pinned():
         # A control that expired with no receipt, told to its sender
         # (docs/plans/archive/RECOVERY_SPEC.md, R2.1).
         "run_control_unread",
-        "failing_automation_rule",
-        "failing_webhook",
         "budget_exhaustion",
         "security_refusal",
     )
@@ -334,51 +310,6 @@ def test_mixed_windows_affect_event_signals_not_state_signals(clock, tmp_path):
         assert not any(
             item.signal == "security_refusal" for item in future_ranking["items"]
         )
-
-
-def test_failing_webhooks_rank_by_severity(tmp_path):
-    app, db_file = _app(tmp_path)
-    with TestClient(app) as c:
-        _bootstrap(c)
-        wh = c.post(
-            "/webhooks",
-            json={"url": "https://93.184.216.34/hook"},
-            headers=H1,
-        ).json()
-        _set_webhook_failing(db_file, wh["id"], failure_count=5, error="timeout")
-
-        ranking = c.get("/attention/ranking?signals=failing_webhook", headers=H1).json()
-        assert len(ranking["items"]) == 1
-        item = ranking["items"][0]
-        assert item["signal"] == "failing_webhook"
-        assert item["severity"] == "critical"
-        assert item["reason"].startswith("5 consecutive failures")
-        assert item["next_action"] == "operator-link"
-
-
-def test_failing_automation_rule_appears(tmp_path):
-    app, db_file = _app(tmp_path)
-    with TestClient(app) as c:
-        _bootstrap(c)
-        rule = c.post(
-            "/automation/rules",
-            json={
-                "name": "test",
-                "trigger_verb": "created",
-                "action_type": "comment",
-                "action_params": {"body": "hello"},
-            },
-            headers=H1,
-        ).json()
-        _set_rule_failing(db_file, rule["id"], error="bad action")
-
-        ranking = c.get(
-            "/attention/ranking?signals=failing_automation_rule", headers=H1
-        ).json()
-        assert len(ranking["items"]) == 1
-        item = ranking["items"][0]
-        assert item["signal"] == "failing_automation_rule"
-        assert "bad action" in item["reason"]
 
 
 def test_pending_approval_appears_and_links(tmp_path):
@@ -637,7 +568,7 @@ def test_default_projection_captures_one_clock_for_counts_and_ranking(
 
 
 def test_ranking_sorts_by_severity_then_freshness(tmp_path):
-    app, db_file = _app(tmp_path)
+    app, _ = _app(tmp_path)
     with TestClient(app) as c:
         _bootstrap(c)
         agent = _agent(c)
@@ -648,18 +579,21 @@ def test_ranking_sorts_by_severity_then_freshness(tmp_path):
             headers=H1,
         )
         c.post("/issues", json={"title": "over"}, headers=_bearer(agent))
-        # A high-severity failing webhook.
-        wh = c.post(
-            "/webhooks", json={"url": "https://93.184.216.34/hook"}, headers=H1
-        ).json()
-        _set_webhook_failing(db_file, wh["id"], failure_count=1)
+        # A high-severity open blocker.
+        blocked = c.post("/issues", json={"title": "blocked"}, headers=H1).json()
+        blocker = c.post("/issues", json={"title": "blocker"}, headers=H1).json()
+        c.post(
+            f"/issues/{blocked['id']}/links",
+            json={"target_ref": str(blocker["id"]), "relation": "blocked_by"},
+            headers=H1,
+        )
 
         ranking = c.get("/attention/ranking", headers=H1).json()
         signals = [item["signal"] for item in ranking["items"]]
-        assert "failing_webhook" in signals
+        assert "open_blocker" in signals
         assert "budget_exhaustion" in signals
         # High severity rows sort before medium severity rows.
-        high_index = next(i for i, s in enumerate(signals) if s == "failing_webhook")
+        high_index = next(i for i, s in enumerate(signals) if s == "open_blocker")
         medium_index = next(
             i for i, s in enumerate(signals) if s == "budget_exhaustion"
         )

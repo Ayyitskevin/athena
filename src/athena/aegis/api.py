@@ -54,11 +54,9 @@ from athena.core import (
     access,
     attachment_commands,
     attachments,
-    graph,
     labels,
     links,
     list_cursor,
-    mentions,
     packet_time,
     work_query,
 )
@@ -171,12 +169,6 @@ class IssueUpdate(RequestBody):
 class AssigneeUpdate(RequestBody):
     # None clears the assignee (unassign); an int assigns to that user.
     assignee_id: int | None
-
-
-class SprintAssign(RequestBody):
-    # None moves the issue to the backlog; an int puts it in that sprint (which must
-    # belong to the issue's project).
-    sprint_id: int | None
 
 
 class ProjectUpdate(RequestBody):
@@ -624,7 +616,7 @@ def index(
     # issues.py stays decoupled from the join; an unknown label matches nothing.
     # project is a direct column on the issue: an id restricts to that project,
     # "none" restricts to the backlog (no project). priority/assignee are direct
-    # columns too — the same dimensions a saved filter persists. sprint is a direct
+    # columns too. sprint is a direct
     # column too: an id restricts to that sprint (an unknown id matches nothing).
     # The read is open (optional_actor → None for anonymous), but it only ever
     # returns issues in projects the caller may see (public + their private ones);
@@ -799,121 +791,6 @@ def backlinks(
     # gated by the viewer so a hidden project's/space's reference never reveals itself.
     issue_for_read(conn, issue_id, actor)
     return links.backlinks(conn, target_kind="issue", target_id=issue_id, actor=actor)
-
-
-@router.get("/{issue_id}/graph")
-def issue_graph(
-    issue_id: RowIdPath,
-    depth: int = graph.DEFAULT_DEPTH,
-    max_nodes: int = graph.DEFAULT_MAX_NODES,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # The bounded neighbourhood around this issue, as positioned data rather than
-    # markup — the Aegis twin of the page graph.
-    issue_for_read(conn, issue_id, actor)
-    return graph.ego_graph(
-        conn,
-        kind="issue",
-        node_id=issue_id,
-        actor=actor,
-        depth=depth,
-        max_nodes=max_nodes,
-    )
-
-
-@router.get("/{issue_id}/related")
-def issue_related_items(
-    issue_id: RowIdPath,
-    limit: int = graph.DEFAULT_RELATED_LIMIT,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # "What cites what this issue cites, but is not linked to it yet?" — the
-    # Aegis twin of the page route: co-citation over the same links the graph
-    # walks, direct neighbours deliberately absent (they are /backlinks), the
-    # bound disclosed. 404 for missing and hidden alike.
-    issue_for_read(conn, issue_id, actor)
-    return graph.related_items(
-        conn, kind="issue", node_id=issue_id, actor=actor, limit=limit
-    )
-
-
-@router.get("/{issue_id}/unlinked-mentions")
-def issue_unlinked_mentions(
-    issue_id: RowIdPath,
-    limit: int = mentions.DEFAULT_LIMIT,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # Text naming this issue's key without linking to it. A read: it proposes
-    # edges, never creates them.
-    issue_for_read(conn, issue_id, actor)
-    return mentions.unlinked_mentions(
-        conn, kind="issue", target_id=issue_id, actor=actor, limit=limit
-    )
-
-
-class LinkMentionIn(RequestBody):
-    # Which target to link to. The SOURCE is the issue in the path — this endpoint
-    # edits that issue's body.
-    target_kind: str
-    target_id: int
-
-
-@router.post("/{issue_id}/link-mention", response_model=IssueOut)
-def link_issue_mention(
-    issue_id: RowIdPath,
-    payload: LinkMentionIn,
-    request: Request,
-    response: Response,
-    actor: dict = Depends(issue_write_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict | JSONResponse:
-    # Rewrite THIS issue's body so its first unlinked mention of the target becomes
-    # a reference. The endpoint lives on the source's own domain because the source
-    # is what gets edited — and it goes through update_issue, so the edit carries
-    # the same authorization, projections, and audit as any other issue edit.
-    issue = issue_for_read(conn, issue_id, actor)
-    if payload.target_kind not in ("issue", "page"):
-        raise Refusal(
-            status_code=422,
-            detail="target_kind must be issue or page",
-            code="validation_error",
-        )
-    # The target resolves through the caller's visible-read rule: a hidden target
-    # has no mention text, so it is the same 404 as a missing one — never a 409
-    # or a 200 that would confirm a private id, title, or key exists.
-    needle = mentions.mention_text(
-        conn, payload.target_kind, payload.target_id, actor=actor
-    )
-    if not needle:
-        raise Refusal(status_code=404, detail="no such link target", code="not_found")
-    token = mentions.link_token(
-        conn, payload.target_kind, payload.target_id, actor=actor
-    )
-    body = mentions.linkify_first(issue["body"] or "", needle, token)
-    if body is None:
-        # The body moved under the caller: the mention they acted on is gone.
-        raise Refusal(
-            status_code=409,
-            detail="that mention is no longer in this issue",
-            code="conflict",
-        )
-    # The rewrite is a body edit, so it carries the caller's If-Match: a
-    # bearer-token caller must send the issue's ETag (D20), and a tag the body
-    # has moved past refuses 412 instead of rewriting text the caller never read.
-    try:
-        updated = issue_commands.update_issue(
-            conn,
-            actor=actor,
-            issue_id=issue_id,
-            body=body,
-            if_match=if_match_values(request),
-        )
-    except issue_commands.IssueCommandError as exc:
-        return issue_command_error_response(exc)
-    return _tagged_issue(conn, updated, response)
 
 
 class IssueStateOut(BaseModel):
@@ -1309,30 +1186,6 @@ def bulk_update(
 
     updated = sum(1 for r in results if r["ok"])
     return {"updated": updated, "failed": len(results) - updated, "results": results}
-
-
-@router.put("/{issue_id}/sprint", response_model=IssueOut)
-def set_sprint(
-    issue_id: RowIdPath,
-    payload: SprintAssign,
-    request: Request,
-    response: Response,
-    actor: dict = Depends(issue_write_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict | JSONResponse:
-    # The command owns source authorization, final-project validation, persistence,
-    # audit, notifications, and the hidden-sprint existence-oracle boundary.
-    try:
-        updated = issue_commands.update_issue(
-            conn,
-            actor=actor,
-            issue_id=issue_id,
-            sprint_id=payload.sprint_id,
-            if_match=if_match_values(request),
-        )
-    except issue_commands.IssueCommandError as exc:
-        return issue_command_error_response(exc)
-    return _tagged_issue(conn, updated, response)
 
 
 @router.put("/{issue_id}/project", response_model=IssueOut)

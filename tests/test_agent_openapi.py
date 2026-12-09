@@ -386,7 +386,7 @@ def test_if_match_is_declared_where_the_route_reads_it(built):
         if "if-match" in _header_names(operation)
         or _IF_MATCH_REF in _parameter_refs(operation)
     }
-    assert len(textual) >= 7
+    assert len(textual) >= 6
     assert declared_set == textual
 
 
@@ -632,7 +632,7 @@ def test_each_operation_names_the_token_scope_it_needs(built):
     assert _scopes(_operation(agent, "POST", "/fleet/seats")) == ["admin"]
     assert _scopes(_operation(agent, "GET", "/fleet/active-work")) == ["admin"]
     # Any one of the write scopes: one requirement each.
-    assert _operation(agent, "POST", "/filters")["security"] == [
+    assert _operation(agent, "POST", "/watches")["security"] == [
         {_SCHEME: ["issue:write"]},
         {_SCHEME: ["docs:write"]},
         {_SCHEME: ["admin"]},
@@ -759,7 +759,7 @@ def test_a_route_that_answers_404_declares_it(tmp_path, built):
             if status == 404:
                 answered += 1
                 assert "404" in operation["responses"], (method, path)
-    assert answered > 90
+    assert answered > 80
     assert "404" in _operation(agent, "GET", "/issues/{ref}")["responses"]
     assert "404" in _operation(agent, "PATCH", "/issues/{issue_id}")["responses"]
     # Not every path parameter names a thing that may be missing: an unknown

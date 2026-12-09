@@ -233,14 +233,12 @@ def test_every_page_a_signed_in_admin_reaches_is_free_of_inline_forms(tmp_path):
             follow_redirects=False,
         )
         assert signed_in.status_code == 303, signed_in.text
-        # The seed has no label and no saved filter; their pages need one each.
+        # The seed has no label; a label's page needs one.
         as_operator = {"X-Athena-Actor": str(seeded["ids"]["operator"])}
-        for path, body in (
-            ("/labels", {"name": "bug", "color": "#ff0000"}),
-            ("/filters", {"name": "Open work"}),
-        ):
-            made = client.post(path, json=body, headers=as_operator)
-            assert made.status_code == 201, made.text
+        made = client.post(
+            "/labels", json={"name": "bug", "color": "#ff0000"}, headers=as_operator
+        )
+        assert made.status_code == 201, made.text
 
         # Start from every route that takes no parameter, then follow links.
         queue = [

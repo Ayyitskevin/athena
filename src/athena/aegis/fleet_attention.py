@@ -1,11 +1,10 @@
 """One rollup of everything asking for the operator's attention.
 
 Athena grew its exception surfaces one at a time, and each landed on its own page:
-claims needing attention in Mission Control, failing automation rules beside them,
-failing webhooks somewhere else, and — before this — refused logins nowhere at
-all, pending approvals only on the agents page, and unanswered kill requests only
-on the worker list. An operator who is supposed to *steer by exception* had to
-already know all six places to look.
+claims needing attention in Mission Control, and — before this — refused logins
+nowhere at all, pending approvals only on the agents page, and unanswered kill
+requests only on the worker list. An operator who is supposed to *steer by
+exception* had to already know every place to look.
 
 This is the one number-per-thing card, and it is deliberately only that: counts
 plus the link to the surface that owns each one. It computes no state of its own,
@@ -27,7 +26,6 @@ from typing import Literal, cast
 from urllib.parse import quote, urlencode
 
 from athena.aegis import (
-    automation,
     dependencies,
     fence_overlaps,
     fleet_work,
@@ -41,11 +39,9 @@ from athena.core import (
     activity,
     approvals,
     budgets,
-    parked,
     run_controls,
     security_events,
     users,
-    webhooks,
     workers,
 )
 from athena.core import clock, identity, tokens
@@ -85,7 +81,7 @@ def build_attention(
     """Count what needs a human, and say where each number lives.
 
     Admin-only by the caller's contract: every input here is already an
-    admin-scoped read (active work, automation rules, webhook health, the approval
+    admin-scoped read (active work, the approval
     queue, the worker registry, refusal events), and aggregating them does not
     widen any of them.
 
@@ -161,19 +157,6 @@ def needs_you(
     # and Mission Control's filtered view are the same query with the same bounds.
     attention_work = fleet_work.build_active_work(
         conn, attention_state=fleet_work.NEEDS_ATTENTION, now=current
-    )
-    # A parked subsystem (O3.1) runs nothing and its page answers 410, so a
-    # failure it recorded before it was parked is nothing an operator can act
-    # on: it counts none, and the badge does not stay lit for it.
-    failing_rules = (
-        []
-        if parked.is_parked("automation")
-        else automation.list_rules(conn, failing_only=True)
-    )
-    failing_webhooks = (
-        []
-        if parked.is_parked("webhooks")
-        else [hook for hook in webhooks.list_webhooks(conn) if hook["failure_count"]]
     )
     pending_approvals = approvals.list_requests(
         conn, state="pending", limit=PENDING_APPROVALS_READ
@@ -316,20 +299,6 @@ def needs_you(
             ),
         },
         {
-            "key": "failing_automation_rules",
-            "label": "Failing automation rules",
-            "count": len(failing_rules),
-            "href": "/admin/automation",
-            "scope": "rules with a recorded failure",
-        },
-        {
-            "key": "failing_webhooks",
-            "label": "Failing webhooks",
-            "count": len(failing_webhooks),
-            "href": "/admin/webhooks",
-            "scope": "endpoints with a delivery failure",
-        },
-        {
             "key": "budget_exhaustions",
             "label": "Budget ceilings hit",
             "count": budget_exhaustions,
@@ -375,8 +344,6 @@ AttentionSignal = Literal[
     "open_blocker",
     "open_run_control",
     "run_control_unread",
-    "failing_automation_rule",
-    "failing_webhook",
     "budget_exhaustion",
     "security_refusal",
 ]
@@ -386,8 +353,6 @@ SourceKind = Literal[
     "approval_request",
     "issue",
     "run_control",
-    "automation_rule",
-    "webhook",
     "activity_event",
 ]
 
@@ -400,8 +365,6 @@ RANKING_SIGNALS: tuple[AttentionSignal, ...] = (
     "open_blocker",
     "open_run_control",
     "run_control_unread",
-    "failing_automation_rule",
-    "failing_webhook",
     "budget_exhaustion",
     "security_refusal",
 )
@@ -822,66 +785,6 @@ def _collect_unread_run_controls(
     return items, examined, examined
 
 
-def _collect_failing_automation_rules(
-    conn: sqlite3.Connection, *, actor: dict
-) -> tuple[list[AttentionRankItem], int, int]:
-    if not _has_admin_visibility(actor) or parked.is_parked("automation"):
-        return [], 0, 0
-    rows = automation.list_rules(conn, failing_only=True)
-    items: list[AttentionRankItem] = []
-    examined = len(rows)
-    for row in rows:
-        items.append(
-            AttentionRankItem(
-                signal="failing_automation_rule",
-                severity="high",
-                source_kind="automation_rule",
-                source_id=row["id"],
-                owner_id=row["created_by"],
-                reason=f"last error: {row.get('last_error') or 'unknown'}",
-                freshness=row.get("last_error_at") or row["created_at"],
-                examined=examined,
-                total=examined,
-                next_action="operator-link",
-                link="/admin/automation",
-                source_link="/admin/automation",
-            )
-        )
-    return items, examined, examined
-
-
-def _collect_failing_webhooks(
-    conn: sqlite3.Connection, *, actor: dict
-) -> tuple[list[AttentionRankItem], int, int]:
-    if not _has_admin_visibility(actor) or parked.is_parked("webhooks"):
-        return [], 0, 0
-    rows = [hook for hook in webhooks.list_webhooks(conn) if hook["failure_count"]]
-    items: list[AttentionRankItem] = []
-    examined = len(rows)
-    for wh in rows:
-        severity: Severity = "critical" if wh["failure_count"] >= 5 else "high"
-        items.append(
-            AttentionRankItem(
-                signal="failing_webhook",
-                severity=severity,
-                source_kind="webhook",
-                source_id=wh["id"],
-                owner_id=wh["created_by"],
-                reason=(
-                    f"{wh['failure_count']} consecutive failures: "
-                    f"{wh['last_error'] or 'unknown'}"
-                ),
-                freshness=wh["last_attempt_at"] or wh["created_at"],
-                examined=examined,
-                total=examined,
-                next_action="operator-link",
-                link="/admin/webhooks",
-                source_link="/admin/webhooks",
-            )
-        )
-    return items, examined, examined
-
-
 def _collect_budget_exhaustions(
     conn: sqlite3.Connection,
     *,
@@ -1079,8 +982,6 @@ SIGNAL_WORDS: dict[str, str] = {
     "open_blocker": "Blocked",
     "open_run_control": "Run control",
     "run_control_unread": "Run control, not read",
-    "failing_automation_rule": "Automation rule failing",
-    "failing_webhook": "Webhook failing",
     "budget_exhaustion": "Budget ceiling hit",
     "security_refusal": "Boundary refusal",
 }
@@ -1416,12 +1317,6 @@ def build_attention_ranking(
             items, examined, total = _collect_unread_run_controls(
                 conn, actor=actor, window_hours=window_hours, now=current
             )
-        elif signal == "failing_automation_rule":
-            items, examined, total = _collect_failing_automation_rules(
-                conn, actor=actor
-            )
-        elif signal == "failing_webhook":
-            items, examined, total = _collect_failing_webhooks(conn, actor=actor)
         elif signal == "budget_exhaustion":
             items, examined, total = _collect_budget_exhaustions(
                 conn, actor=actor, window_hours=window_hours, now=current

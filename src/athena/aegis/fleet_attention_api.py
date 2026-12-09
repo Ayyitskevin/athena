@@ -74,7 +74,7 @@ def index(
         default=None,
         description=(
             "comma-separated signal filter, e.g. "
-            "open_blocker,pending_approval,failing_webhook"
+            "open_blocker,pending_approval,budget_exhaustion"
         ),
     ),
     window_hours: int = Query(

@@ -283,47 +283,6 @@ def change_issue_placement(
     return RedirectResponse(f"/aegis/issues/{issue_id}", status_code=303)
 
 
-@router.post("/aegis/issues/{issue_id}/sprint", dependencies=[Depends(verify_csrf)])
-def change_issue_sprint(
-    request: Request,
-    issue_id: int,
-    sprint_id: str = Form(""),
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    """Move an issue into a sprint, or back to the backlog, from the detail page.
-    Same write gate as status/assign. An empty value means "no sprint" (None);
-    otherwise the sprint must exist AND belong to the issue's OWN project — the
-    same rule the REST PUT /issues/{id}/sprint enforces (there a 422), surfaced
-    here as a 400."""
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return BrowserRefusal(
-            '<div class="blocked">Please <a href="/login">sign in</a> to change sprint.</div>',
-            status_code=401,
-        )
-    _, err = authorize_issue_write(conn, issue_id, user)
-    if err is not None:
-        return err
-
-    sprint_id = sprint_id.strip()
-    if sprint_id == "":
-        target: int | None = None
-    elif not sprint_id.isdigit():
-        return BrowserRefusal(
-            '<div class="error">No such sprint.</div>', status_code=400
-        )
-    else:
-        target = int(sprint_id)
-
-    try:
-        issue_commands.update_issue(
-            conn, actor=user, issue_id=issue_id, sprint_id=target
-        )
-    except issue_commands.IssueCommandError as exc:
-        return issue_command_response(exc)
-    return RedirectResponse(f"/aegis/issues/{issue_id}", status_code=303)
-
-
 @router.post("/aegis/issues/{issue_id}/parent", dependencies=[Depends(verify_csrf)])
 def change_issue_parent(
     request: Request,

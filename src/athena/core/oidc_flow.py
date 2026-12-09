@@ -18,7 +18,7 @@ Trust model, made explicit so it can't quietly erode:
     refused, so the IdP can't be used to seize an existing account by claiming its
     address.
 
-HTTP uses stdlib urllib (like core/webhooks), so SSO adds only PyJWT to the deps.
+HTTP uses stdlib urllib (like core/outbound), so SSO adds only PyJWT to the deps.
 """
 
 from __future__ import annotations

@@ -22,7 +22,7 @@ The declarations live beside the code they describe: one
 below it, up to the next directory that has a file of its own. Its header says
 what each kind of entry means. A data file rather than a declaration inside
 each module, for two reasons: a find-and-replace that removes a guard from a
-module (``native_only=True`` to ``False``) would rewrite a pattern declared in
+module (``IS NULL`` to ``IS NOT NULL``) would rewrite a pattern declared in
 the same file and pass; and a migration's text is checksummed once applied, so
 its guard cannot be declared inside it. The checker reads the files with the
 standard library, imports nothing from Athena, and fails on an entry declared
@@ -71,7 +71,6 @@ MECHANISM_ROWS: tuple[tuple[str, str], ...] = (
     ("Assignee facts (0068)", "imported_at IS NULL"),
     ("Fleet metrics", "imported_at IS NULL"),
     ("Attention rollup, security refusal counters", "imported_at IS NULL"),
-    ("Automation scan", "imported_at IS NULL"),
 )
 
 # What each kind of entry carries: required keys, and optional ones.

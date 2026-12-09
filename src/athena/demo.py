@@ -603,10 +603,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.seed_only:
         return 0
 
-    # A disposable reviewer server should not deliver webhooks or execute automation
-    # in the background. It also has its own attachment root and no public bind flag.
-    config.WEBHOOK_DELIVERY_ENABLED = False
-    config.AUTOMATION_ENABLED = False
+    # A disposable reviewer server has its own attachment root and no public
+    # bind flag.
     config.ATTACH_DIR = Path(seeded["attach_dir"])
     config.TRUST_ACTOR_HEADER = False
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from athena.aegis import comments, issue_activity, issue_commands, issues, leases
+from athena.aegis import comments, issue_activity, issues, leases
 from athena.core import (
     access,
     budgets,
@@ -31,7 +31,6 @@ from athena.core import (
     notification_commands,
     notifications,
     search,
-    users,
 )
 
 
@@ -240,35 +239,3 @@ def delete_comment(
                 conn, actor_id=actor_id, issue_id=issue_id, commit=False
             )
         return removed
-
-
-def create_comment_as_automation(
-    conn: sqlite3.Connection, *, actor_id: int, issue_id: int, body: str
-) -> dict:
-    """Post a rule's comment under explicit system policy.
-
-    Automation acts on the target an enabled rule selected rather than as an actor
-    who can see it, so it cannot go through :func:`create_comment`'s visibility
-    check. Keep that deliberate bypass narrow, exactly as
-    ``issue_commands.update_issue_as_automation`` does: only the passwordless
-    in-process Automation agent may use it; every browser and API caller goes
-    through the authorizing entry point.
-    """
-    actor = users.get_user(conn, actor_id)
-    if (
-        actor is None
-        or actor.get("email") != issue_commands.AUTOMATION_ACTOR_EMAIL
-        or not actor.get("is_agent")
-    ):
-        raise CommentCommandError("forbidden", "automation actor required")
-    with db.transaction(conn, immediate=True):
-        comment = comments.add_comment(
-            conn, issue_id=issue_id, author_id=actor_id, body=body, commit=False
-        )
-        search.index_document(
-            conn, kind="issue_comment", source_id=comment["id"], commit=False
-        )
-        issue_activity.record_commented(
-            conn, actor_id=actor_id, issue_id=issue_id, body=body, commit=False
-        )
-        return comment

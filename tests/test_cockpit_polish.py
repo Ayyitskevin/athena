@@ -290,7 +290,7 @@ def test_every_page_opens_with_a_skip_link_to_its_main_region(tmp_path):
                 link.replace("&amp;", "&") for link in _LINK.findall(response.text)
             ]
     assert {path: found for path, found in problems.items() if found} == {}
-    assert pages > 60, pages
+    assert pages > 50, pages
 
 
 def test_the_skip_link_is_hidden_until_focused_and_main_takes_focus():
@@ -494,13 +494,12 @@ def test_an_empty_page_offers_its_next_step_to_whoever_may_take_it(tmp_path):
 
 
 def test_a_next_step_anyone_may_take_is_offered_to_everyone(tmp_path):
-    """Saving a filter, watching an issue and clearing a filter are reads."""
+    """Watching an issue and clearing a filter are reads."""
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:
         _cast(client)
         for email in ("m@e.com", "v@e.com"):
             login(client, email)
-            assert "#new-filter" in _next_step(client, "/aegis/filters")
             assert "/aegis/issues" in _next_step(client, "/inbox")
             for path, clear in (
                 ("/aegis/issues?search=nothing", "/aegis/issues"),
@@ -511,22 +510,12 @@ def test_a_next_step_anyone_may_take_is_offered_to_everyone(tmp_path):
 
 
 def test_the_admin_pages_point_at_their_own_forms(tmp_path):
-    """Only an admin reaches these pages, so the page is the gate."""
+    """Only an admin reaches the agents page, so the page is the gate."""
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:
         _cast(client)
-        project = client.post(
-            "/projects", json={"name": "Web", "key": "WEB"}, headers=ADMIN
-        )
-        assert project.status_code == 201, project.text
         login(client, "a@e.com")
-        for path, step in (
-            ("/admin/agents", "#onboard"),
-            ("/admin/webhooks", "#new-webhook"),
-            ("/admin/automation", "#new-rule"),
-            (f"/aegis/projects/{project.json()['id']}/sprints", "#new-sprint"),
-        ):
-            assert step in _next_step(client, path), path
+        assert "#onboard" in _next_step(client, "/admin/agents")
 
 
 # --- a long name does not widen the page -----------------------------------------

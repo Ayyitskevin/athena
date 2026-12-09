@@ -215,34 +215,6 @@ def trust_actor_header_enabled(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def webhook_delivery_disabled(monkeypatch):
-    # The webhook delivery loop makes real outbound HTTP requests on a timer. Tests
-    # must not spawn it (it would fire against whatever URL a test registers); they
-    # drive webhooks.deliver_pending directly with a stub poster instead. A test that
-    # specifically wants the live loop can flip this back on.
-    monkeypatch.setattr(config, "WEBHOOK_DELIVERY_ENABLED", False)
-
-
-@pytest.fixture(autouse=True)
-def automation_loop_disabled(monkeypatch):
-    # The automation engine runs a background loop that fires rule actions on a timer.
-    # Tests must not spawn it (it would act on issues mid-test, non-deterministically);
-    # they drive automation.run_pass / process_pending directly. Flip back on for a test
-    # that specifically wants the live loop.
-    monkeypatch.setattr(config, "AUTOMATION_ENABLED", False)
-
-
-@pytest.fixture(autouse=True)
-def parked_subsystems_served(monkeypatch):
-    # Five subsystems are parked by default (operator specification O3.1): their
-    # routes answer 410 and their tools leave the listing. The code and tables
-    # stay for a review cycle, so the suite keeps testing them, served again as
-    # ATHENA_UNPARK=all serves them. tests/test_parked.py sets it back to the
-    # default to test what a fresh install does.
-    monkeypatch.setattr(config, "UNPARK", "all")
-
-
-@pytest.fixture(autouse=True)
 def isolated_attachment_dir(tmp_path, monkeypatch):
     # Attachments write blobs to config.ATTACH_DIR; point it at a per-test temp dir
     # so uploads never land in the repo and tests can't see each other's files.

@@ -10,7 +10,7 @@ import pytest
 from athena import __version__ as athena_version
 from athena import config
 from athena.aegis import fleet_attention, metrics_api
-from athena.core import db, parked
+from athena.core import db
 from athena.main import create_app
 from support import ADMIN, bearer, bootstrap, onboard_agent
 
@@ -55,28 +55,14 @@ def test_the_scraper_reads_the_counts_in_openmetrics(served):
             signal["count"]
         )
     assert samples["athena_needs_you"] == str(card["total"])
-    # The suite serves every subsystem (conftest): each reads 0.
-    for name in parked.SUBSYSTEMS:
-        assert samples[f'athena_parked{{subsystem="{name}"}}'] == "0"
     assert samples[f'athena_build_info{{version="{athena_version}"}}'] == "1"
     # Every family is typed before its samples.
     for family, kind in (
         ("athena_attention", "gauge"),
         ("athena_needs_you", "gauge"),
-        ("athena_parked", "gauge"),
         ("athena_build", "info"),
     ):
         assert f"# TYPE {family} {kind}\n" in text
-
-
-def test_a_parked_subsystem_reads_one(served, monkeypatch):
-    client, _ = served
-    monkeypatch.setattr(config, "UNPARK", "")
-    samples = _families(client.get("/metrics", headers=ADMIN).text)
-    assert {
-        name: samples[f'athena_parked{{subsystem="{name}"}}']
-        for name in parked.SUBSYSTEMS
-    } == {name: "1" for name in parked.SUBSYSTEMS}
 
 
 def test_only_the_scraper_and_an_administrator_read_it(served):

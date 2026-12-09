@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
-from athena.aegis import automation, issue_commands
+from athena.aegis import issue_commands
 from athena.core import db
 from athena.main import create_app
 from athena.mcp.client import AthenaClient, AthenaError
@@ -436,46 +436,6 @@ def test_board_htmx_and_no_js_policy_denials_stay_visible(tmp_path):
         notice = client.get(native.headers["location"])
         assert "Project workflow policy prevents closing this issue" in notice.text
         _assert_open(client, scenario)
-
-
-def test_event_automation_policy_rejection_records_one_failure(tmp_path):
-    db_file = tmp_path / "event-automation.db"
-    with TestClient(create_app(db_file)) as client:
-        scenario = _seed(client, db_file)
-        conn = db.connect(db_file)
-        rule = automation.create_rule(
-            conn,
-            name="close after priority change",
-            trigger_verb="changed_priority",
-            action_type="set_status",
-            action_params={"status": CUSTOM_DONE},
-            conditions={"project_id": scenario.project["id"]},
-            created_by=scenario.admin["id"],
-            commit=True,
-        )
-        conn.close()
-        changed = client.patch(
-            f"/issues/{scenario.target['id']}",
-            json={"priority": "high"},
-            headers=_actor(scenario.agent["id"]),
-        )
-        _expect(changed, 200)
-
-    assert automation.run_pass(db_file) == 0
-    conn = db.connect(db_file)
-    current_rule = automation.get_rule(conn, rule["id"])
-    assert current_rule["failure_count"] == 1
-    assert POLICY_DETAIL in current_rule["last_error"]
-    status = conn.execute(
-        "SELECT status FROM issues WHERE id = ?", (scenario.target["id"],)
-    ).fetchone()["status"]
-    assert status == "open"
-    conn.close()
-
-    assert automation.run_pass(db_file) == 0
-    conn = db.connect(db_file)
-    assert automation.get_rule(conn, rule["id"])["failure_count"] == 1
-    conn.close()
 
 
 def test_delegated_agent_close_is_still_denied(tmp_path):

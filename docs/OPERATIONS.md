@@ -23,10 +23,9 @@ socket and Host guards remain useful defense in depth, but are not public
 reachability detection. Athena does not currently claim public-internet, hostile
 multi-tenant, multi-process, or high-availability safety.
 
-Exactly one process runs the webhook-delivery and automation loops: the one
-holding the lock beside the database (see
-[Background Loops](#background-loops-webhooks-automation-and-the-push)). A second process
-on the same database serves requests without them. The request, login and token
+Exactly one process runs the background loop: the one holding the lock beside
+the database (see [Background loop](#background-loop-the-operator-push)). A
+second process on the same database serves requests without it. The request, login and token
 rate limiters are in-process, so each process counts on its own; more than one
 process remains outside the supported deployment shape.
 
@@ -117,13 +116,8 @@ athena-serve: warning: ATHENA_ANONYMOUS_READ is set but is not an Athena setting
 | `ATHENA_ANONYMOUS_READS` | `true` | no | When `false`, REST reads require an authenticated REST actor and browser routes require a resolved browser session, regardless of container visibility. Signing in and first-user creation stay reachable so the switch cannot lock out the operator. Bearer and trusted-header credentials remain REST/MCP-only and never satisfy the browser gate. Swagger UI and ReDoc follow that browser rule; OpenAPI, liveness, readiness, and build identity remain public metadata. Tailnet mode refuses to start until this is set explicitly, either way. `athena-doctor` prints the state, how many GET routes the credential gate lets a caller with none past, the public projects and spaces, and the reads no container scopes. |
 | `ATHENA_DEFAULT_VISIBILITY` | `public` | no | Visibility new projects and spaces are born with (`public` or `private`). Ergonomics, not enforcement: it does nothing for containers that already exist, and nothing at all when `ATHENA_ANONYMOUS_READS=false` has already closed reads. |
 | `ATHENA_LIVE_REFRESH_SECONDS` | `10` | no | How often the self-refreshing cockpit panels (fleet attention, active claimed work, run controls, an issue page's supervision block, and the navigation badge on every page) re-ask the server for their own markup. `0` turns polling off — the pages still render and say so, they just stop updating themselves. Any other value must be 5–3600; the floor is a load bound: each polling admin costs about `25 ms / interval` of server time (the navigation badge about 9 ms, which every signed-in tab polls, and the dashboard's attention card about 15 ms; measured with three agents each holding a claim, on a one-year and a three-year ledger alike). |
-| `ATHENA_EGRESS_PRIVATE_HOSTS` | *(empty)* | no | Exact hostnames (comma-separated, case-insensitive, no wildcards) outbound webhook/dispatch POSTs may reach even though they resolve to private, loopback, or link-local addresses. Empty keeps the SSRF policy absolute. Set it when your webhook receiver or execution fleet legitimately lives on your own machine, LAN, or tailnet — e.g. `127.0.0.1` — and name only hosts you operate. Delivery still pins the connection to the resolved address. |
-| `ATHENA_WEBHOOK_DELIVERY` | `true` | no | Run the in-process webhook delivery loop. Exactly one process per deployment may run it — see Background Loops. |
-| `ATHENA_WEBHOOK_INTERVAL` | `5` | no | Seconds between webhook delivery passes. |
-| `ATHENA_WEBHOOK_TIMEOUT` | `5` | no | Cap in seconds on each outbound webhook POST, so one slow receiver cannot stall the loop. |
-| `ATHENA_AUTOMATION` | `true` | no | Run the in-process automation rules loop. Same single-runner rule as webhook delivery. |
-| `ATHENA_AUTOMATION_INTERVAL` | `5` | no | Seconds between automation passes. |
-| `ATHENA_UNPARK` | *(empty)* | no | Parked subsystems to serve again, comma-separated (automation, webhooks, graph, saved_filters, sprints), or all. A parked subsystem's routes answer 410, its MCP tools are hidden and its loop does not run. |
+| `ATHENA_EGRESS_PRIVATE_HOSTS` | *(empty)* | no | Exact hostnames (comma-separated, case-insensitive, no wildcards) outbound POSTs (a dispatch, the operator push) may reach even though they resolve to private, loopback, or link-local addresses. Empty keeps the SSRF policy absolute. Set it when your push receiver or execution fleet legitimately lives on your own machine, LAN, or tailnet — e.g. `127.0.0.1` — and name only hosts you operate. Delivery still pins the connection to the resolved address. |
+| `ATHENA_WEBHOOK_TIMEOUT` | `5` | no | Cap in seconds on each POST of the operator push, so one slow receiver cannot stall the loop. |
 | `ATHENA_ATTACH_DIR` | `attachments` | no | Directory for uploaded attachment blobs. Use an absolute path owned by the service user; keep it outside any web-served directory (files are reachable only through the target-visibility-gated download route). |
 | `ATHENA_ATTACH_MAX_BYTES` | `10485760` | no | Per-attachment size cap (bounded by `ATHENA_MAX_REQUEST_BODY_BYTES`). |
 | `ATHENA_METRICS_TOKEN` | *(empty)* | yes | A bearer secret that reads GET /metrics and nothing else, for a Prometheus scraper; 32-255 visible ASCII characters. Empty leaves the route to administrators' tokens. |
@@ -331,34 +325,46 @@ An unhandled error is logged once, at `ERROR`, as `unhandled error id=... method
 route=...` followed by one traceback. The caller's 500 carries the same id in
 `X-Request-Id`, so a report of a failed request names the line to look for.
 
-A webhook delivery that fails is logged once per attempt, at `WARNING`, on
-`athena.core.webhooks`: `webhook delivery failed: webhook=3 event=812 failures=2
-error=http 503`. The webhook's URL is not logged; its row keeps the same error.
-Nor does the activity log hold it: registering, pausing, resuming and deleting a
-webhook record where it points (scheme, host and port) and nothing that can
-carry a credential (user info, path, query). Rows written before this change
-hold the whole URL, and every webhook is sent the log: if a webhook URL carried
-a credential, rotate it.
+A push to the operator that fails is logged once per attempt, at `WARNING`,
+without its URL (see [the push](#what-needs-you-a-push-and-metrics)).
 
 `ATHENA_LOG_LEVEL=WARNING` drops the request lines and keeps refusals to start,
-slow requests, failed deliveries and errors.
+slow requests, failed sends and errors.
 
-## Parked subsystems
+## Removed subsystems
 
-Five subsystems are parked by default (operator specification O3.1):
-`automation` (rules), `webhooks` (outbound subscriptions), `graph` (the graph
-view, related items and the unlinked-mention finder), `saved_filters` and
-`sprints` (the sprint lifecycle and the timeline). A parked subsystem's routes
-answer 410 with code `parked`, why, and what to use instead, before any other
-work and the same for every caller; a page answers inside the shell. Its MCP
-tools leave every listing (`GET /users/me` lists what is parked, and
-`athena-mcp` reads it at startup), its background loop does not run, and the
-cockpit stops linking to it. Code and tables stay.
+Five subsystems were removed on 2026-12-09, after a cycle parked with nothing
+asking for them: automation rules, outbound webhook subscriptions, the graph
+view with related-items routes and the unlinked-mention finder, saved filters,
+and the sprint lifecycle with the project timeline. What an upgrade from an
+Athena that had them meets:
 
-`ATHENA_UNPARK` serves them again: a comma-separated list of those names, or
-`all`. Routes and pages read it per request; the loops and each MCP session
-read it when they start, so restart the server for a loop and start a new
-agent session for its tools. An unknown name is ignored, so a typo parks.
+- **Their routes answer 404**, as any unknown path does, and their pages are
+  gone. Their MCP tools answer `retired` with what to use instead.
+- **Their tables and rows stay.** No migration drops them, and nothing reads or
+  writes them: rules, webhooks and saved filters made earlier are inert. A
+  webhook that was registered receives nothing more.
+- **An issue keeps its sprint.** `PATCH /issues/{id}`, `set_issue_placement`,
+  the placement form, the board and the `sprint:` query term still read and set
+  it among the sprints a project already has. No sprint can be made, started,
+  completed or deleted. Deleting a project removes the sprints left in it.
+- **Five settings are gone:** `ATHENA_UNPARK`, `ATHENA_AUTOMATION`,
+  `ATHENA_AUTOMATION_INTERVAL`, `ATHENA_WEBHOOK_DELIVERY` and
+  `ATHENA_WEBHOOK_INTERVAL`. One still set has no effect, and Athena says so
+  in a warning at startup. `ATHENA_WEBHOOK_TIMEOUT` stays: it caps each POST of
+  the operator push.
+- **`GET /users/me` no longer carries `parked`, and `/metrics` no longer
+  carries `athena_parked`**; the attention card and `athena_attention` lose the
+  failing-rule and failing-webhook signals.
+- **The Automation account stays** where an earlier Athena made it
+  (`automation@athena.system`), with its past acts in the trail. Nothing acts
+  as it now.
+
+To get the same effects: an agent or a scheduled job makes the change through
+the API, where approvals and budgets apply; `GET /events` with a cursor
+(`wait_for_events` over MCP) replaces a webhook; a bookmarked `/aegis/issues`
+query or `search_work` replaces a saved filter; backlinks and outgoing links
+replace the graph.
 
 ## What needs you: a push, and /metrics
 
@@ -376,15 +382,15 @@ Slack-compatible incoming webhook, also set `ATHENA_NOTIFY_FORMAT=slack`. Set
 names the path. A request asked again is pushed again; the same one is not. A
 pass with more than five new ones sends one message that counts them, so
 turning the push on over a backlog sends one message. A failed send is logged
-(without the URL) and tried on the next pass. The post uses the webhook
-poster's protections: the address is pinned, redirects are refused, and a
+(without the URL) and tried on the next pass. The post is protected as every
+outbound POST is: the address is pinned, redirects are refused, and a
 private address needs `ATHENA_EGRESS_PRIVATE_HOSTS` (a self-hosted ntfy on
 your tailnet, for example). It runs as a background loop, below.
 
 **The scrape.** `GET /metrics` answers in the OpenMetrics format:
 `athena_attention{signal="..."}` per attention signal, `athena_needs_you`
-(their sum, the cockpit's figure), `athena_parked{subsystem="..."}` (1 parked,
-0 served) and `athena_build_info{version="..."}`. Give Prometheus
+(their sum, the cockpit's figure) and `athena_build_info{version="..."}`. Give
+Prometheus
 `ATHENA_METRICS_TOKEN` (generate it as you would the bootstrap token): it reads
 this route and nothing else.
 
@@ -400,53 +406,37 @@ scrape_configs:
 An administrator's token reads it too; anyone else is refused 401 or 403. An
 alert on `athena_needs_you > 0` for ten minutes is the push's backstop.
 
-## Background Loops (Webhooks, Automation and the Push)
+## Background loop (the operator push)
 
-Athena runs up to three in-process background loops: webhook delivery (pushes
-new events to registered webhooks), the automation rules engine (drains new
-activity events, claims bounded UTC schedule slots, and fires matching rules'
-actions), and the operator push (above). Webhook delivery and automation
-default on, and neither runs while its subsystem is parked (see
-[Parked subsystems](#parked-subsystems)); the push runs while
-`ATHENA_NOTIFY_URL` is set. Scheduled-rule configuration and recovery semantics are
-documented in [AUTOMATION_SCHEDULES.md](AUTOMATION_SCHEDULES.md).
+Athena runs one in-process background loop: the operator push (above), while
+`ATHENA_NOTIFY_URL` is set.
 
-Each loop runs in exactly one process per deployment, and Athena holds itself
-to that. `athena-serve` starts the loops only after its listener is bound, so a
-second start that fails on a port already in use runs nothing. The process that
-runs them is the one holding an exclusive lock on `<database>.loops.lock`, an
-empty file it creates beside the database (mode 600). A second process on the
-same database, on another port, serves requests without the loops and logs one
-line saying so:
+It runs in exactly one process per deployment, and Athena holds itself to
+that. `athena-serve` starts it only after its listener is bound, so a second
+start that fails on a port already in use runs nothing. The process that runs
+it is the one holding an exclusive lock on `<database>.loops.lock`, an empty
+file it creates beside the database (mode 600). A second process on the same
+database, on another port, serves requests without the loop and logs one line
+saying so:
 
 ```text
 background loops: not started, another process holds /var/lib/athena/athena.db.loops.lock; this process serves requests only
 ```
 
 `GET /readyz` reports which a process is, as `background_loops`: `running` (it
-holds the lock and runs each enabled loop), `standby` (it does not run them) or
-`disabled` (no loop is enabled, so no lock is taken: both subsystems parked,
-the default, or `ATHENA_WEBHOOK_DELIVERY=0` and `ATHENA_AUTOMATION=0`). The lock is taken once, at start. A standby process does
-not take over when the holder exits: restart it to make it the one that runs
-the loops. The lock is advisory and local, so it does not hold across hosts or
+holds the lock and runs the loop), `standby` (it does not run it) or `disabled`
+(the push is off, so no lock is taken: the default). The lock is taken once, at
+start. A standby process does not take over when the holder exits: restart it
+to make it the one that runs the loop. The lock is advisory and local, so it does not hold across hosts or
 on a network filesystem that does not support `flock`; Athena's supported shape
 remains one process and one worker on one host, and a second process is an
 operator-managed arrangement, not a supported HA mode.
 
 For maintenance, first remove or drain inbound traffic, then ask the process
 manager for a normal graceful stop and wait for the Athena process to exit. The
-FastAPI shutdown path cancels both background tasks together and awaits them.
+FastAPI shutdown path cancels the background task and awaits it.
 Only after the process has exited should you replace the database or attachment
 directory. Do not use an abrupt kill as the normal backup/restore procedure.
-
-Event-rule actions remain best-effort and at-most-once. Scheduled target actions use
-durable per-target receipts with at most three attempts and action-run deduplication;
-catch-up and target/action budgets prevent unbounded restart bursts. A failing action
-never wedges the engine, but it is no longer silent. Each failure is logged at `WARNING`
-and recorded on the rule (`failure_count`, `last_error`, `last_error_at`), shown as a red badge in
-**Admin → Automation** and returned by `GET /automation/rules`, so a misbehaving rule
-is visible rather than quietly dropping events.
-
 
 ## Project Blocked-Close Policy
 
@@ -457,8 +447,7 @@ from **Project → Access** or with the exact-ETag REST workflow documented in
 change the flag.
 
 Refusals are HTTP 409 with code `blocked_issue_close_policy`; they never include
-blocker identities. Event and scheduled automation preserve the refusal as visible
-rule failure state. An eligible human issue writer can override only through the
+blocker identities. An eligible human issue writer can override only through the
 focused issue PATCH/browser confirmation, and the exception is audited in the same
 transaction as the status transition.
 
@@ -861,7 +850,7 @@ password manager before continuing.
 ```
 
 The data directory and the database are private to the service user: the
-database holds password hashes, CSRF tokens and webhook secrets in the clear.
+database holds password hashes, CSRF tokens and signing secrets in the clear.
 The block creates `/var/lib/athena` and its `attachments` directory `0700`
 (naming both, since `install -d` gives a parent it creates on the way the
 umask's mode). `athena-serve --bootstrap` (and `athena-doctor --migrate`)
@@ -1062,9 +1051,8 @@ and yielding it, retry keys, and guarded issue edits.
 
 Browser admins can supervise the fleet at `/admin/agents/runs`. The cockpit uses a
 bounded projection of the append-only activity log to show each agent's recent runs,
-tagged-versus-heuristic replay posture, clipped windows, and lineage counts. It also
-surfaces automation rules with recorded action failures so exceptions are visible in
-the same place as agent work. A separate, bounded **Agent check-ins** section shows
+tagged-versus-heuristic replay posture, clipped windows, and lineage counts. A
+separate, bounded **Agent check-ins** section shows
 cooperative heartbeat reports, including agents that have checked in without writing
 any activity events.
 
@@ -1095,11 +1083,8 @@ Use `get_fleet_active_work` over MCP for the same lease/run/check-in/blocker
 projection. See [ACTIVE_WORK.md](ACTIVE_WORK.md) before interpreting `observed`,
 credential posture, or heartbeat freshness as availability.
 
-Use the MCP tools `get_agent_run_health`, `list_automation_rules`,
-`get_automation_rule`, and `list_automation_failures` for the same read-only
-supervision flow. Admins can also create, pause/resume, and delete automation rules
-over MCP. Every automation tool requires an admin-role user acting through an
-`admin`-scoped token. Failure counts are cumulative, not acknowledged incidents.
+Use the MCP tool `get_agent_run_health` for the same read-only supervision
+flow; it requires an admin-role user acting through an `admin`-scoped token.
 Run summaries are bounded recent history: an event proves that an agent acted, not
 that its external process is still running.
 
@@ -1285,8 +1270,7 @@ and for inspecting the catalogue with a narrow token.
 
 It exposes tools for searching, reading and writing issues (create/update/assign/
 comment), reading and writing Mentor pages, listing projects/users/spaces, and
-reading the event feed. Admin-scoped tools also expose fleet run health plus complete
-event/schedule automation-rule lifecycle management and recorded failure health. The
+reading the event feed. Admin-scoped tools also expose fleet run health. The
 `mcp` extra is kept out of the base install, so the core app and its tests do not depend
 on it.
 
@@ -1324,8 +1308,8 @@ Before leaving laptop-only development:
 - Set `ATHENA_ANON_RATE_LIMIT_PER_MINUTE` (e.g. `120`) when optional-identity
   REST reads or signed-inbound endpoints need a direct-peer-IP ceiling. It does
   not globally limit anonymous browser pages.
-- Keep exactly one webhook/automation runner; the supported shape is the single
-  process above (see Background Loops).
+- Keep exactly one process running the operator push; the supported shape is the
+  single process above (see Background loop).
 - Keep `/readyz` in the service health check. The container image's
   `HEALTHCHECK` asks only `/healthz` (liveness), so a container deployment checks
   `/readyz` separately ([DOCKER.md](DOCKER.md#health)).

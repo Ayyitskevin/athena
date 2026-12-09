@@ -1,10 +1,9 @@
 """Jinja filters mapping small closed-domain values to a chip's semantic tone.
 
-Presentation only — no database access, no business logic. Priority, sprint
-state, agent reporting/claim state, agent health state, token-warning
-severity and a forge CI result's state are all closed vocabularies (see
-aegis/api.py, core/workers.py, core/agents.py, aegis/sprints.py,
-core/forge_events.py), so mapping them by exact value is complete and correct.
+Presentation only — no database access, no business logic. Priority, agent
+reporting/claim state, agent health state, token-warning severity and a forge
+CI result's state are all closed vocabularies (see aegis/api.py,
+core/workers.py, core/agents.py, core/forge_events.py), so mapping them by exact value is complete and correct.
 
 Issue status is the one exception: aegis/statuses.py lets a project rename or
 add statuses, so this name-based map is only a best-effort approximation of
@@ -47,7 +46,6 @@ _HEALTH_TONE = {
     "quiet": "neutral",
 }
 _TOKEN_TONE = {"critical": "danger", "danger": "danger", "warning": "warning"}
-_SPRINT_TONE = {"planned": "neutral", "active": "info", "completed": "success"}
 # A forge CI result (forge_events.CHECK_STATES, closed).
 _CI_TONE = {"success": "success", "failure": "danger", "pending": "warning"}
 
@@ -82,10 +80,6 @@ def health_tone(state: str | None) -> str:
 
 def token_tone(severity: str | None) -> str:
     return _TOKEN_TONE.get(severity or "", "warning")
-
-
-def sprint_tone(state: str | None) -> str:
-    return _SPRINT_TONE.get(state or "", "neutral")
 
 
 def ci_tone(state: str | None) -> str:

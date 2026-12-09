@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from athena.aegis import issue_commands
 from athena.main import create_app
+from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}
 H2 = {"X-Athena-Actor": "2"}
@@ -24,11 +25,7 @@ def _project(client: TestClient, name: str, key: str) -> int:
 
 
 def _sprint(client: TestClient, project_id: int, name: str) -> int:
-    response = client.post(
-        f"/projects/{project_id}/sprints", json={"name": name}, headers=H1
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
+    return legacy_sprint(client, project_id, name)["id"]
 
 
 def _issue(client: TestClient, project_id: int, *, status: str | None = None) -> dict:
@@ -63,8 +60,8 @@ def test_patch_moves_directly_into_destination_project_sprint(tmp_path):
         destination_sprint = _sprint(client, destination, "Destination sprint")
         issue = _issue(client, source)
         assert (
-            client.put(
-                f"/issues/{issue['id']}/sprint",
+            client.patch(
+                f"/issues/{issue['id']}",
                 json={"sprint_id": source_sprint},
                 headers=H1,
             ).status_code
@@ -112,8 +109,8 @@ def test_patch_rejects_invalid_pair_without_partial_write(tmp_path):
         destination = _project(client, "Destination", "DST")
         source_sprint = _sprint(client, source, "Source sprint")
         issue = _issue(client, source)
-        client.put(
-            f"/issues/{issue['id']}/sprint",
+        client.patch(
+            f"/issues/{issue['id']}",
             json={"sprint_id": source_sprint},
             headers=H1,
         )
@@ -155,11 +152,12 @@ def test_patch_project_only_keeps_automatic_clear_and_status_remap(tmp_path):
         assert added.status_code == 201, added.text
         source_sprint = _sprint(client, source, "Source sprint")
         issue = _issue(client, source, status="review")
-        client.put(
-            f"/issues/{issue['id']}/sprint",
+        placed = client.patch(
+            f"/issues/{issue['id']}",
             json={"sprint_id": source_sprint},
             headers=H1,
         )
+        assert placed.json()["sprint_id"] == source_sprint, placed.text
 
         response = client.patch(
             f"/issues/{issue['id']}",

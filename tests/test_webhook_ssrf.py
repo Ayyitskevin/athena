@@ -1,11 +1,12 @@
-"""Webhook delivery is hardened against SSRF at delivery time, not just registration.
+"""An outbound POST is hardened against SSRF when it is sent, not just when its
+URL is checked.
 
-is_safe_url gates registration and each pass, but two holes remained in the actual
-POST: the old urllib opener FOLLOWED 3xx redirects (a registered public URL could 302
+is_safe_url gates a URL before Athena posts to it, but two holes remained in the
+actual POST: the old urllib opener FOLLOWED 3xx redirects (a public URL could 302
 to http://169.254.169.254/ or an internal service) and RE-RESOLVED DNS at connect time
 (rebinding past the check). The hardened poster refuses redirects and pins the socket
 to the exact IP it validated. These tests exercise the real poster (http.client), not
-the injected stub used in test_webhooks.py.
+the stub posters the dispatch and operator-push tests inject.
 """
 
 import http.server
@@ -14,7 +15,7 @@ import threading
 
 import pytest
 
-from athena.core import webhooks
+from athena.core import outbound
 
 
 @pytest.fixture
@@ -64,10 +65,10 @@ def test_address_policy_blocks_internal_targets():
         "http://[::1]/",
         "ftp://example.com/",  # wrong scheme
     ):
-        ok, _reason = webhooks.is_safe_url(bad)
+        ok, _reason = outbound.is_safe_url(bad)
         assert not ok, f"{bad} should be refused"
     # A public IP literal is allowed.
-    ok, _ = webhooks.is_safe_url("http://93.184.216.34/hook")
+    ok, _ = outbound.is_safe_url("http://93.184.216.34/hook")
     assert ok
 
 
@@ -76,7 +77,7 @@ def test_address_policy_blocks_cgnat_and_site_local():
     is caught by ipaddress's is_private/is_reserved family — so before this policy
     named them explicitly, they rode through the guard. CGNAT is the sharper of the
     two: it is the range Tailscale assigns, so on a tailnet deployment (the supported
-    non-loopback shape) an admin-registered webhook URL resolving to 100.x could reach
+    non-loopback shape) a configured URL resolving to 100.x could reach
     ANOTHER TAILNET NODE without the ATHENA_EGRESS_PRIVATE_HOSTS opt-in the design
     requires for every other private target. The embedded-IPv4 cases pin that the
     v6-decode in _address_blocked runs BEFORE the membership check, so the mapped form
@@ -87,19 +88,19 @@ def test_address_policy_blocks_cgnat_and_site_local():
         "http://[fec0::1]/",  # deprecated site-local, still routable internally
         "http://[::ffff:100.64.0.1]/",  # IPv4-mapped CGNAT
     ):
-        ok, _reason = webhooks.is_safe_url(bad)
+        ok, _reason = outbound.is_safe_url(bad)
         assert not ok, f"{bad} should be refused"
     # The fences hold in both directions: the neighbors just outside the CGNAT
     # range stay deliverable, so the fix cannot silently widen into 100.0.0.0/8.
     for good in ("http://100.63.255.254/", "http://100.128.0.1/"):
-        ok, _ = webhooks.is_safe_url(good)
+        ok, _ = outbound.is_safe_url(good)
         assert ok, f"{good} is public and should be allowed"
 
 
 def test_poster_refuses_cgnat_at_delivery_time():
     # Same policy object at delivery: the poster consults _address_blocked through
     # _safe_connect_target, so a rebind-to-CGNAT answer is refused, not connected.
-    post = webhooks.urllib_poster(2.0)
+    post = outbound.urllib_poster(2.0)
     ok, reason = post(
         "http://100.64.31.5:8080/", b"{}", {"Content-Type": "application/json"}
     )
@@ -109,7 +110,7 @@ def test_poster_refuses_cgnat_at_delivery_time():
 
 def test_poster_refuses_to_reach_an_internal_address():
     # No monkeypatching: the guard must refuse a loopback/metadata target outright.
-    post = webhooks.urllib_poster(2.0)
+    post = outbound.urllib_poster(2.0)
     ok, reason = post(
         "http://127.0.0.1:9/", b"{}", {"Content-Type": "application/json"}
     )
@@ -127,8 +128,8 @@ def test_poster_delivers_to_a_reachable_endpoint(local_server, monkeypatch):
     state["status"] = 200
     # The controllable server is on loopback, which the guard blocks; allow it only
     # here so the real request path can be exercised end to end.
-    monkeypatch.setattr(webhooks, "_address_blocked", lambda ip: False)
-    post = webhooks.urllib_poster(2.0)
+    monkeypatch.setattr(outbound, "_address_blocked", lambda ip: False)
+    post = outbound.urllib_poster(2.0)
     ok, reason = post(base + "/hook", b'{"x":1}', {"Content-Type": "application/json"})
     assert ok and reason is None
     assert state["requests"] == ["/hook"]
@@ -137,8 +138,8 @@ def test_poster_delivers_to_a_reachable_endpoint(local_server, monkeypatch):
 def test_poster_refuses_redirect_and_does_not_follow(local_server, monkeypatch):
     base, state = local_server
     state["status"] = 302  # Location points at the metadata endpoint
-    monkeypatch.setattr(webhooks, "_address_blocked", lambda ip: False)
-    post = webhooks.urllib_poster(2.0)
+    monkeypatch.setattr(outbound, "_address_blocked", lambda ip: False)
+    post = outbound.urllib_poster(2.0)
     ok, reason = post(base + "/hook", b"{}", {"Content-Type": "application/json"})
     assert not ok
     assert "redirect" in reason
@@ -155,7 +156,7 @@ def test_pin_dials_the_vetted_ip_and_keeps_the_hostname_host_header(
     base, state = local_server
     server_port = int(base.rsplit(":", 1)[1])
     public_ip = "93.184.216.34"  # passes the real _address_blocked
-    real_getaddrinfo = webhooks.socket.getaddrinfo
+    real_getaddrinfo = outbound.socket.getaddrinfo
 
     def fake_getaddrinfo(host, port, *args, **kwargs):
         # Only the test hostname is faked; real IPs (the redirect's 127.0.0.1) pass
@@ -167,15 +168,15 @@ def test_pin_dials_the_vetted_ip_and_keeps_the_hostname_host_header(
     # The pinned connect() would dial the vetted public IP; redirect that dial to the
     # loopback test server so the request completes, capturing what it dialed.
     captured = {}
-    real_create = webhooks.socket.create_connection
+    real_create = outbound.socket.create_connection
 
     def redirecting_create(address, *args, **kwargs):
         captured["dialed"] = address
         return real_create(("127.0.0.1", server_port), *args, **kwargs)
 
-    monkeypatch.setattr(webhooks.socket, "getaddrinfo", fake_getaddrinfo)
-    monkeypatch.setattr(webhooks.socket, "create_connection", redirecting_create)
-    post = webhooks.urllib_poster(2.0)
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(outbound.socket, "create_connection", redirecting_create)
+    post = outbound.urllib_poster(2.0)
     ok, _ = post("http://rebind.test/hook", b"{}", {"Content-Type": "application/json"})
     assert ok
     # Dialed the numeric vetted IP, not the hostname (no second resolution to rebind).
@@ -187,12 +188,12 @@ def test_pin_dials_the_vetted_ip_and_keeps_the_hostname_host_header(
 def test_safe_connect_target_fails_closed_on_internal(monkeypatch):
     # A hostname that resolves to an internal IP at delivery time is refused.
     monkeypatch.setattr(
-        webhooks.socket,
+        outbound.socket,
         "getaddrinfo",
         lambda *a, **k: [(2, 1, 6, "", ("169.254.169.254", 80))],
     )
-    with pytest.raises(webhooks._UnsafeAddress):
-        webhooks._safe_connect_target("rebind.evil.test", 80)
+    with pytest.raises(outbound._UnsafeAddress):
+        outbound._safe_connect_target("rebind.evil.test", 80)
 
 
 def test_safe_connect_target_fails_closed_on_split_answer(monkeypatch):
@@ -200,15 +201,15 @@ def test_safe_connect_target_fails_closed_on_split_answer(monkeypatch):
     otherwise the connect could pick the internal one. This is the invariant that
     separates this hardening from a first-record-only check."""
     monkeypatch.setattr(
-        webhooks.socket,
+        outbound.socket,
         "getaddrinfo",
         lambda *a, **k: [
             (2, 1, 6, "", ("93.184.216.34", 80)),  # public first
             (2, 1, 6, "", ("169.254.169.254", 80)),  # internal second
         ],
     )
-    with pytest.raises(webhooks._UnsafeAddress):
-        webhooks._safe_connect_target("split.evil.test", 80)
+    with pytest.raises(outbound._UnsafeAddress):
+        outbound._safe_connect_target("split.evil.test", 80)
 
 
 def test_address_policy_decodes_embedded_ipv4():
@@ -220,16 +221,16 @@ def test_address_policy_decodes_embedded_ipv4():
         "2002:a9fe:a9fe::",  # 6to4 of 169.254.169.254
         "2002:0a00:0001::",  # 6to4 of 10.0.0.1
     ):
-        assert webhooks._address_blocked(ipaddress.ip_address(internal)), internal
+        assert outbound._address_blocked(ipaddress.ip_address(internal)), internal
     for public in ("2001:4860:4860::8888", "2002:5db8:d822::"):
-        assert not webhooks._address_blocked(ipaddress.ip_address(public)), public
+        assert not outbound._address_blocked(ipaddress.ip_address(public)), public
 
 
 def test_malformed_port_and_bad_resolution_fail_closed(monkeypatch):
     # An out-of-range port is a clean refusal, never an exception that aborts a pass.
-    ok, reason = webhooks.is_safe_url("http://example.com:70000/")
+    ok, reason = outbound.is_safe_url("http://example.com:70000/")
     assert not ok and "port" in reason
-    ok, reason = webhooks.urllib_poster(1.0)("http://h:70000/", b"{}", {})
+    ok, reason = outbound.urllib_poster(1.0)("http://h:70000/", b"{}", {})
     assert not ok and "port" in reason
 
     # getaddrinfo can raise UnicodeError (pathological IDNA), not just gaierror — both
@@ -237,11 +238,11 @@ def test_malformed_port_and_bad_resolution_fail_closed(monkeypatch):
     def boom(*a, **k):
         raise UnicodeError("idna encoding failed")
 
-    monkeypatch.setattr(webhooks.socket, "getaddrinfo", boom)
-    ok, _ = webhooks.is_safe_url("http://weird.test/")
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", boom)
+    ok, _ = outbound.is_safe_url("http://weird.test/")
     assert not ok
-    with pytest.raises(webhooks._UnsafeAddress):
-        webhooks._safe_connect_target("weird.test", 80)
+    with pytest.raises(outbound._UnsafeAddress):
+        outbound._safe_connect_target("weird.test", 80)
 
 
 def _self_signed_cert(tmp_path, hostname):
@@ -313,18 +314,18 @@ def test_https_pin_still_validates_cert_against_the_hostname(tmp_path, monkeypat
     # reachable for the test.
     real_create_default_context = ssl_mod.create_default_context
     monkeypatch.setattr(
-        webhooks.ssl,
+        outbound.ssl,
         "create_default_context",
         lambda: real_create_default_context(cafile=str(cert_file)),
     )
-    monkeypatch.setattr(webhooks, "_address_blocked", lambda ip: False)
+    monkeypatch.setattr(outbound, "_address_blocked", lambda ip: False)
     monkeypatch.setattr(
-        webhooks.socket,
+        outbound.socket,
         "getaddrinfo",
         lambda host, prt, *a, **k: [(2, 1, 6, "", ("127.0.0.1", port))],
     )
     try:
-        post = webhooks.urllib_poster(3.0)
+        post = outbound.urllib_poster(3.0)
         # The cert covers pinned.test -> validates against server_hostname -> delivers.
         ok, reason = post(
             f"https://pinned.test:{port}/hook",
@@ -353,7 +354,7 @@ def test_the_allowlist_is_empty_by_default_and_the_policy_stays_absolute():
     from athena import config
 
     assert config.EGRESS_PRIVATE_HOSTS == ()
-    ok, reason = webhooks.is_safe_url("http://127.0.0.1/hook")
+    ok, reason = outbound.is_safe_url("http://127.0.0.1/hook")
     assert not ok and "internal" in reason
 
 
@@ -363,37 +364,37 @@ def test_a_named_host_may_resolve_private_and_unnamed_hosts_still_may_not(
     """The exemption is exact-match: naming one host opens exactly that host.
 
     Discovered by the field exercise: without this, a self-hosted operator cannot
-    point ATHENA_ICARUS_URL or a webhook at their own machine, LAN, or tailnet —
-    the deployments Athena is FOR — and every dispatch to a local executor lands
+    point ATHENA_ICARUS_URL at their own machine, LAN, or tailnet — the
+    deployments Athena is FOR — and every dispatch to a local executor lands
     `undeliverable`.
     """
     from athena import config
 
     monkeypatch.setattr(config, "EGRESS_PRIVATE_HOSTS", ("127.0.0.1",))
-    ok, reason = webhooks.is_safe_url("http://127.0.0.1:8443/dispatch")
+    ok, reason = outbound.is_safe_url("http://127.0.0.1:8443/dispatch")
     assert ok, reason
     # A different private target is still refused — the list is not a mode switch.
-    ok, _ = webhooks.is_safe_url("http://10.0.0.5/")
+    ok, _ = outbound.is_safe_url("http://10.0.0.5/")
     assert not ok
-    ok, _ = webhooks.is_safe_url("http://169.254.169.254/latest/meta-data/")
+    ok, _ = outbound.is_safe_url("http://169.254.169.254/latest/meta-data/")
     assert not ok
-    # And the connect-time pin honors the same exemption, so delivery agrees with
-    # registration about what is reachable.
-    family, sockaddr = webhooks._safe_connect_target("127.0.0.1", 8443)
+    # And the connect-time pin honors the same exemption, so the POST agrees with
+    # the check before it about what is reachable.
+    family, sockaddr = outbound._safe_connect_target("127.0.0.1", 8443)
     assert sockaddr[0] == "127.0.0.1"
-    with pytest.raises(webhooks._UnsafeAddress):
-        webhooks._safe_connect_target("169.254.169.254", 80)
+    with pytest.raises(outbound._UnsafeAddress):
+        outbound._safe_connect_target("169.254.169.254", 80)
 
 
 def test_the_allowlist_match_is_case_insensitive_but_never_fuzzy(monkeypatch):
     from athena import config
 
     monkeypatch.setattr(config, "EGRESS_PRIVATE_HOSTS", ("localhost",))
-    assert webhooks._host_exempt("LOCALHOST")
-    assert webhooks._host_exempt("localhost")
+    assert outbound._host_exempt("LOCALHOST")
+    assert outbound._host_exempt("localhost")
     # No prefix/suffix/subdomain matching: an exemption names one host.
-    assert not webhooks._host_exempt("localhost.attacker.example")
-    assert not webhooks._host_exempt("a-localhost")
+    assert not outbound._host_exempt("localhost.attacker.example")
+    assert not outbound._host_exempt("a-localhost")
 
 
 def test_delivery_reaches_a_loopback_endpoint_through_the_allowlist_alone(
@@ -407,7 +408,7 @@ def test_delivery_reaches_a_loopback_endpoint_through_the_allowlist_alone(
     base, state = local_server
     state["status"] = 200
     monkeypatch.setattr(config, "EGRESS_PRIVATE_HOSTS", ("127.0.0.1",))
-    post = webhooks.urllib_poster(2.0)
+    post = outbound.urllib_poster(2.0)
     ok, reason = post(base + "/hook", b'{"x":1}', {"Content-Type": "application/json"})
     assert ok, reason
     assert state["requests"] == ["/hook"]

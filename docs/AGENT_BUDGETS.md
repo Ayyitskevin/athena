@@ -38,9 +38,6 @@ The metered writes today are:
 Deliberately **not** metered:
 
 - **Reads.** A budget must never blind an agent; it bounds what an agent changes.
-- **Automation rule firings** (`update_issue_as_automation`). Rules are the
-  operator's own automation, not delegated agent work — a budget must never
-  silently stop a rule the operator configured.
 - **Keeping and ending a claim**: a lease renewal, a yield, a completion, a
   release, a handoff resume and a declined delegation. The way out of a claim
   must stay open to an account that has spent everything.

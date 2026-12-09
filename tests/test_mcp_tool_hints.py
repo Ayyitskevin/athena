@@ -145,15 +145,15 @@ def test_a_write_tool_without_hints_refuses_to_build(monkeypatch):
     declare = mcp_server.declare
 
     def without_hints(name, **declaration):
-        if name == "delete_sprint":
+        if name == "offboard_agent":
             declaration.pop("hints")
         return declare(name, **declaration)
 
     monkeypatch.setattr(mcp_server, "declare", without_hints)
-    assert "delete_sprint" not in mcp_server.PROFILES["seat"]
+    assert "offboard_agent" not in mcp_server.PROFILES["seat"]
     with pytest.raises(RuntimeError) as caught:
         mcp_server.build_server(_NoServer(), profile=mcp_server.PROFILES["seat"])
-    assert "delete_sprint" in str(caught.value)
+    assert "offboard_agent" in str(caught.value)
     assert "declares no hints" in str(caught.value)
 
 
@@ -164,14 +164,11 @@ def test_the_destructive_writes_are_the_ones_that_lose_something():
     )
     assert destructive == [
         "clear_agent_budget",
-        "delete_automation_rule",
-        "delete_sprint",
         "offboard_agent",
         # Forgetting a key lets its request run again; nothing undoes that (H14).
         "resolve_idempotency_key",
         "revoke_agent_tokens",
         "unwatch",
-        "update_sprint",
     ]
     # Each of these keeps a version or an audited inverse, so none is destructive.
     # An issue edit keeps the text it replaced, and undo restores it (F10).
@@ -181,7 +178,6 @@ def test_the_destructive_writes_are_the_ones_that_lose_something():
         "detach_label",
         "unlink_issues",
         "update_issue",
-        "link_mention",
     ):
         assert not mcp_server.WRITE_HINTS[name].destructive, name
 
@@ -196,14 +192,11 @@ def test_writes_that_add_something_each_time_are_not_idempotent():
         "claim_issue",
         "claim_next_ready",
         "comment_on_issue",
-        "create_automation_rule",
         "create_issue",
         "create_page",
         "create_run_control",
-        "create_sprint",
         "dispatch_to_icarus",
         "heartbeat_agent_run",
-        "link_mention",
         "record_run_learning",
         "start_playbook",
         "update_page",

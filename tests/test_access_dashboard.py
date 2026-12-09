@@ -1,8 +1,8 @@
 """The dashboard counts only what the viewer may see (access control, dashboard).
 
-Every headline number, distribution, per-project count, and in-flight sprint on the
-dashboard must exclude issues/projects/sprints in projects the viewer can't see, while
-the backlog (no project) always counts and admins see everything. These exercise the
+Every headline number, distribution and per-project count on the dashboard must
+exclude issues/projects/sprints in projects the viewer can't see, while the backlog
+(no project) always counts and admins see everything. These exercise the
 aggregations directly with a viewer's visibility set, plus one web check that the
 anonymous dashboard never names a private project.
 """
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from athena.aegis import dashboard
 from athena.core import access, db, users
 from athena.main import create_app
+from support import legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -54,11 +55,7 @@ def _issue(client, title, *, project_id=None, priority="medium", headers=H_CREAT
 
 
 def _active_sprint(client, pid):
-    sid = client.post(
-        f"/projects/{pid}/sprints", json={"name": "S"}, headers=H_CREATOR
-    ).json()["id"]
-    client.post(f"/sprints/{sid}/start", headers=H_CREATOR)
-    return sid
+    return legacy_sprint(client, pid, "S", state="active")["id"]
 
 
 def _scenario(client, db_file):
@@ -130,7 +127,7 @@ def test_status_and_priority_counts_exclude_hidden(tmp_path):
         assert admin_prio == {"low": 1, "medium": 1, "high": 2, "urgent": 0}
 
 
-def test_project_and_sprint_views_exclude_hidden(tmp_path):
+def test_project_view_excludes_hidden(tmp_path):
     db_file = tmp_path / "proj.db"
     with TestClient(create_app(db_file)) as client:
         _bootstrap(client)
@@ -141,10 +138,6 @@ def test_project_and_sprint_views_exclude_hidden(tmp_path):
         assert {
             p["key"] for p in dashboard.project_open_counts(conn, _vis(conn, 1))
         } == {"SEC", "OPN"}
-
-        out_flight = dashboard.active_sprints(conn, _vis(conn, 3))
-        assert [s["project_name"] for s in out_flight] == ["Open"]
-        assert len(dashboard.active_sprints(conn, _vis(conn, 1))) == 2
 
 
 def test_my_open_issues_drops_assignments_in_hidden_projects(tmp_path):

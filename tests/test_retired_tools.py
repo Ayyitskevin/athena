@@ -20,7 +20,6 @@ from typing import Any
 from fastapi.testclient import TestClient
 from pydantic import AnyUrl
 
-from athena.core import parked
 from athena.mcp import server as mcp_server
 from athena.mcp.client import AthenaClient
 from support import (
@@ -38,11 +37,11 @@ FULL_LISTED = 108
 
 
 def _admin_server(app) -> Any:
-    """The server athena-mcp builds for an unscoped caller: scopes and parked
-    subsystems from one whoami, as main() reads them."""
+    """The server athena-mcp builds for an unscoped caller: scopes from one
+    whoami, as main() reads them."""
     client = AthenaClient(client=TestClient(app, headers=ADMIN), run_id="retired")
     found = mcp_server.probe(client)
-    return mcp_server.build_server(client, scopes=found.scopes, parked=found.parked)
+    return mcp_server.build_server(client, scopes=found.scopes)
 
 
 def _calls(server, *calls: tuple[str, dict[str, Any]]) -> list[tuple[dict, bool]]:
@@ -60,9 +59,11 @@ def _calls(server, *calls: tuple[str, dict[str, Any]]) -> list[tuple[dict, bool]
 
 def test_the_retired_tools_are_gone_and_each_says_what_to_use():
     declared = set(mcp_server.declared())
-    assert len(declared) == 126
+    assert len(declared) == 108
     assert not declared & set(mcp_server.RETIRED_TOOLS)
-    assert len(mcp_server.RETIRED_TOOLS) == 22
+    # 22 went when the listing was slimmed, and 18 with the five subsystems
+    # that were cut.
+    assert len(mcp_server.RETIRED_TOOLS) == 40
     for name, target in mcp_server.TOOL_ALIASES.items():
         assert target in declared, (name, target)
     # Every retired name an alias answers points at the same tool its
@@ -70,14 +71,9 @@ def test_the_retired_tools_are_gone_and_each_says_what_to_use():
     for name, instead in mcp_server.RETIRED_TOOLS.items():
         if name in mcp_server.TOOL_ALIASES:
             assert instead.startswith(mcp_server.TOOL_ALIASES[name]), name
-    # No parked subsystem names a tool that no longer exists.
-    assert parked.tools_of(parked.SUBSYSTEMS) <= declared
 
 
-def test_full_lists_at_most_110_tools_on_a_default_install(tmp_path, monkeypatch):
-    from athena import config
-
-    monkeypatch.setattr(config, "UNPARK", "")
+def test_full_lists_at_most_110_tools_on_a_default_install(tmp_path):
     app, _ = make_app(tmp_path)
     with TestClient(app) as client:
         bootstrap(client)

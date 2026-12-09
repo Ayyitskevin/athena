@@ -563,8 +563,6 @@ def test_pending_input_bounds_are_visible_on_both_surfaces(tmp_path, count):
             "unread_run_controls",
             "delegation_unclaimed",
             "fence_overlaps",
-            "failing_automation_rules",
-            "failing_webhooks",
             "budget_exhaustions",
             "security_refusals",
         ]

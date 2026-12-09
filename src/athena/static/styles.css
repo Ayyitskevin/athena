@@ -948,9 +948,6 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .uppercase { text-transform: uppercase; }
 .menu-form { padding: 6px 8px; }
 .nav-menu-right { right: 0; left: auto; }
-/* Scroll wrappers around generated SVG. The SVG is sized from its own data, so
-   the wrapper is what keeps a wide graph or timeline from widening the page. */
-.graph-wrap, .timeline-wrap { overflow-x: auto; }
 .filter-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .filter-bar input, .filter-bar select, .filter-bar .button { height: 32px; font-size: var(--fs-sm); }
 .filter-bar input { padding: 0 var(--sp-3); }
@@ -1662,7 +1659,6 @@ pre.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .contributor { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.05rem 0.5rem; font-size: 0.78rem; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
 .label-add { display: flex; gap: 0.3rem; margin-top: 0.4rem; }
 .label-add input { flex: 1; min-width: 0; }
-.webhook-failing { font-weight: 600; color: var(--danger); cursor: help; }
 .empty-state { padding: 2rem; text-align: center; color: var(--text-3); border: 1px dashed var(--border); border-radius: 6px; }
 .issue-form { display: flex; flex-direction: column; gap: 1rem; }
 .password-reset-form { margin-top: 0.35rem; }
@@ -1792,7 +1788,6 @@ pre.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .auth-sso { margin-top: 1rem; }
 .auth-divider { text-align: center; color: var(--text-3); font-size: 0.85rem; margin: 0.75rem 0; }
 .auth-sso-button { display: block; text-align: center; }
-.sprint-actions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .filter-check { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; color: var(--text-2); }
 .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
 .dashboard-list, .dashboard-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }

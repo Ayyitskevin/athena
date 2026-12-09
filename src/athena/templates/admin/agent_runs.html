@@ -11,31 +11,10 @@
     </div>
     <div class="page-header-actions">
         <a href="/aegis/fleet-metrics" class="button secondary">Fleet throughput</a>
-        {% if not parked("automation") %}<a href="/admin/automation" class="button secondary">Automation</a>{% endif %}
         <a href="/aegis/activity?actor_type=agent" class="button secondary">Agent activity</a>
         <a href="/aegis/activity/runs" class="button secondary">Run explorer</a>
     </div>
 </div>
-
-{% if automation_failures and not parked("automation") %}
-<section class="panel">
-    <div class="panel-head"><h2>Automation failures</h2></div>
-    <div class="panel-body">
-        <p class="subtitle">Cumulative action failures that need operator inspection.</p>
-        <ul class="compact-list">
-            {% for rule in automation_failures %}
-            <li>
-                <strong>{{ rule.name }}</strong>
-                <span class="chip" data-tone="danger">⚠ {{ rule.failure_count }} failed</span>
-                {% if rule.last_error_at %}<span class="muted">{{ rule.last_error_at }} UTC</span>{% endif %}
-                {% if rule.last_error %}<div class="muted">{{ rule.last_error }}</div>{% endif %}
-            </li>
-            {% endfor %}
-        </ul>
-        <p class="note-small"><a href="/admin/automation">Inspect automation rules →</a></p>
-    </div>
-</section>
-{% endif %}
 
 {% if agent_options %}
 <form method="get" action="/admin/agents/runs" class="agent-run-filter">

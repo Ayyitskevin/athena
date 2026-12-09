@@ -44,20 +44,17 @@ _forked_from_event_id: contextvars.ContextVar[int | None] = contextvars.ContextV
 # every activity row. Long enough for any UUID/ULID/job id a caller would use.
 _MAX_RUN_ID_LEN = 200
 
-# Run-id namespaces the SERVER owns and mints in-process (e.g. the automation
-# engine's deterministic per-firing ids). A client must never be able to stamp an
-# event with one of these: the automation idempotency guard treats "an activity
-# row already carries this firing's run id" as "this firing already happened", so
-# a client that could pre-stamp the predictable `automation:rule-N:event-M` id
-# would silently suppress that rule from firing. The engine sets these ids
-# directly on the run context (never through the request middleware), so reserving
-# the prefix on the CLIENT header path closes the forgery without touching any
-# legitimate automation write. Forking a child run FROM an automation run is
-# unaffected: that names the reserved run only as a parent pointer, which is not
-# reserved.
-# `icarus:` joins it for the same reason: Athena mints an execution run per
-# dispatch, and a client that could stamp its own writes with one would be able to
-# forge control-plane evidence of what an external executor did.
+# Run-id namespaces the SERVER owns. A client must never be able to stamp an
+# event with one of these, so the prefix is refused on the CLIENT header path.
+# Forking a child run FROM a reserved run is unaffected: that names the reserved
+# run only as a parent pointer, which is not reserved.
+# `icarus:`: Athena mints an execution run per dispatch, and a client that could
+# stamp its own writes with one would be able to forge control-plane evidence
+# of what an external executor did.
+# `automation:`: the rule engine that minted these ids
+# (`automation:rule-N:event-M`) is gone, and the runs it made are still in the
+# trail. A client that could stamp one would file its own event as a past
+# rule firing.
 RESERVED_RUN_ID_PREFIXES: tuple[str, ...] = ("automation:", "icarus:")
 
 
@@ -104,8 +101,8 @@ def normalize(raw: str | None) -> str | None:
 
 def set_run_id(raw: str | None) -> contextvars.Token:
     """Set the current run id from a raw value and return the reset token. Used by
-    trusted in-process callers (the automation engine mints its own reserved-namespace
-    firing ids here); the request middleware uses :func:`set_client_run_id` so a client
+    trusted in-process callers (a dispatch mints its reserved-namespace run id
+    here); the request middleware uses :func:`set_client_run_id` so a client
     cannot stamp a reserved id. The caller MUST reset with the token when done."""
     return _run_id.set(normalize(raw))
 

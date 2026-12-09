@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from athena.core.etag import strong_etag
 from athena.main import create_app
+from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}
 H2 = {"X-Athena-Actor": "2"}
@@ -118,11 +119,7 @@ def test_all_command_backed_issue_relationship_routes_honor_if_match(tmp_path):
         project = client.post(
             "/projects", json={"name": "P", "key": "P"}, headers=H1
         ).json()
-        sprint = client.post(
-            f"/projects/{project['id']}/sprints",
-            json={"name": "S"},
-            headers=H1,
-        ).json()
+        sprint = legacy_sprint(client, project["id"], "S")
         issue, tag = _create_issue(client)
 
         assigned = client.put(
@@ -142,8 +139,8 @@ def test_all_command_backed_issue_relationship_routes_honor_if_match(tmp_path):
         assert moved.status_code == 200
         tag = moved.headers["etag"]
 
-        sprinted = client.put(
-            f"/issues/{issue['id']}/sprint",
+        sprinted = client.patch(
+            f"/issues/{issue['id']}",
             json={"sprint_id": sprint["id"]},
             headers={**H1, "If-Match": tag},
         )

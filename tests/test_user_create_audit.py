@@ -6,13 +6,11 @@ account — including a fresh ADMIN — could appear with zero trace. These test
 every user-facing create records a 'created_user' event in the SAME transaction as the
 insert: attributed to the acting admin when an admin adds a user, and SELF-attributed
 on the credentialed bootstrap of the first user and on an SSO first-login. The
-internal 'Automation' system actor is deliberately NOT audited (it is plumbing, not a
-person joining), and the password hash never reaches the detail.
+password hash never reaches the detail.
 """
 
 from fastapi.testclient import TestClient
 
-from athena.aegis import automation
 from athena.core import activity, db, oidc_flow, user_commands, users
 from athena.main import create_app
 
@@ -159,22 +157,6 @@ def test_sso_first_login_provision_is_self_attributed(tmp_path):
     assert len(ev) == 1
     # The person signing in provisions their OWN account — actor and target are the user.
     assert ev[0]["actor_id"] == user["id"] and ev[0]["target_id"] == user["id"]
-    conn.close()
-
-
-# --- exclusion: the internal automation system actor ------------------------
-
-
-def test_automation_system_actor_creation_is_not_audited(tmp_path):
-    # The 'Automation' actor is internal plumbing get-or-created on first use, not a
-    # person joining the system — creating it must NOT emit a created_user event.
-    conn = db.connect(tmp_path / "auto.db")
-    db.migrate(conn)
-    aid = automation.system_actor_id(conn)
-    assert users.get_user(conn, aid) is not None  # it WAS created
-    assert [
-        e for e in activity.list_activity(conn, limit=50) if e["verb"] == "created_user"
-    ] == []  # but not audited
     conn.close()
 
 

@@ -6,9 +6,8 @@ surfaces them on the web list. These tests pin the contract:
   * each filter narrows the rendered list and the select echoes the active choice;
   * the web list and the API agree on what a priority/assignee filter matches (the
     cardinal rule — both go through list_issues, so neither can drift);
-  * the filters ride along through pagination and into the "Save current view" link
-    (mapped to the saved-filter form's field names), so they aren't lost on the
-    next click.
+  * the filters ride along through pagination, so they aren't lost on the next
+    click.
 """
 
 from athena.main import create_app
@@ -88,18 +87,6 @@ def test_filters_survive_pagination(tmp_path):
         body = client.get("/aegis/issues?priority=high&per_page=10").text
         # the pagination Next link (and every filter control) carries the filter
         assert "priority=high" in body
-
-
-def test_save_current_view_carries_priority_and_assignee(tmp_path):
-    # WHY: "Save current view" should capture the whole active view, including the
-    # new dimensions — mapped to the saved-filter form's field names.
-    with TestClient(create_app(tmp_path / "sv.db")) as client:
-        _admin(client)
-        _bob(client)
-        client.post("/login", data={"email": "a@e.com", "password": "pw"})
-        body = client.get("/aegis/issues?priority=high&assignee=2").text
-        assert "priority=high" in body
-        assert "assignee_id=2" in body  # mapped to the create form's field name
 
 
 def test_unknown_priority_never_matches_an_issue(tmp_path):

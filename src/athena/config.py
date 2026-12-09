@@ -295,53 +295,19 @@ _DECLARED: tuple[Setting, ...] = (
         "ATHENA_EGRESS_PRIVATE_HOSTS",
         "",
         "Exact hostnames (comma-separated, case-insensitive, no wildcards) "
-        "outbound webhook/dispatch POSTs may reach even though they resolve to "
+        "outbound POSTs (a dispatch, the operator push) may reach even though they resolve to "
         "private, loopback, or link-local addresses. Empty keeps the SSRF policy "
-        "absolute. Set it when your webhook receiver or execution fleet "
+        "absolute. Set it when your push receiver or execution fleet "
         "legitimately lives on your own machine, LAN, or tailnet — e.g. "
         "`127.0.0.1` — and name only hosts you operate. Delivery still pins the "
         "connection to the resolved address.",
         "server",
     ),
     Setting(
-        "ATHENA_WEBHOOK_DELIVERY",
-        True,
-        "Run the in-process webhook delivery loop. Exactly one process per "
-        "deployment may run it — see Background Loops.",
-        "server",
-    ),
-    Setting(
-        "ATHENA_WEBHOOK_INTERVAL",
-        5.0,
-        "Seconds between webhook delivery passes.",
-        "server",
-    ),
-    Setting(
         "ATHENA_WEBHOOK_TIMEOUT",
         5.0,
-        "Cap in seconds on each outbound webhook POST, so one slow receiver cannot "
-        "stall the loop.",
-        "server",
-    ),
-    Setting(
-        "ATHENA_AUTOMATION",
-        True,
-        "Run the in-process automation rules loop. Same single-runner rule as "
-        "webhook delivery.",
-        "server",
-    ),
-    Setting(
-        "ATHENA_AUTOMATION_INTERVAL",
-        5.0,
-        "Seconds between automation passes.",
-        "server",
-    ),
-    Setting(
-        "ATHENA_UNPARK",
-        "",
-        "Parked subsystems to serve again, comma-separated (automation, webhooks, "
-        "graph, saved_filters, sprints), or all. A parked subsystem's routes "
-        "answer 410, its MCP tools are hidden and its loop does not run.",
+        "Cap in seconds on each POST of the operator push, so one slow receiver "
+        "cannot stall the loop.",
         "server",
     ),
     Setting(
@@ -828,15 +794,14 @@ ICARUS_TIMEOUT_SECONDS = _int_env("ATHENA_ICARUS_TIMEOUT_SECONDS", minimum=1)
 # Exact hostnames Athena may POST to even though they resolve to private,
 # loopback, or link-local addresses. Empty (the default) keeps the SSRF policy
 # absolute, which is the right default for a public deployment — but Athena's
-# PRIMARY deployment is a solo operator's machine or tailnet, where the webhook
-# receiver or the execution fleet lives at 127.0.0.1 or a LAN/CGNAT address by
+# PRIMARY deployment is a solo operator's machine or tailnet, where the
+# execution fleet lives at 127.0.0.1 or a LAN/CGNAT address by
 # design. Without this, every dispatch to a local executor lands
 # `undeliverable: url resolves to a disallowed (internal) address`, discovered
 # the first time the dispatch loop was exercised against a real counterparty.
 #
-# The trust model holds because the CHANNEL differs: webhook URLs are registered
-# at runtime through the API (attacker-reachable, so they stay guarded), while
-# this list is set in the process environment by whoever owns the process — the
+# The trust model holds because of the CHANNEL: no API sets this list. It
+# is set in the process environment by whoever owns the process — the
 # same trust as ATHENA_ICARUS_SECRET itself. Matching is exact and
 # case-insensitive; no wildcards, no CIDR ranges, so an entry names one host the
 # operator chose. Delivery still pins the connection to the resolved address.
@@ -1078,32 +1043,12 @@ SESSION_COOKIE = "athena_session"
 # forms embed the token directly, so this cookie is a convenience, not required.
 CSRF_COOKIE = "athena_csrf"
 
-# Outbound webhook delivery. The app runs a single in-process background loop that
-# pushes new events to registered webhooks. It defaults ON, but a deployment that
-# runs MULTIPLE worker processes must run exactly one delivery worker (each loop
-# would otherwise double-deliver), so disable it (ATHENA_WEBHOOK_DELIVERY=0) in the
-# extra workers. Tests disable it too and drive delivery directly. The interval is
-# how often the loop wakes; the timeout caps each outbound POST so one slow
-# receiver can't stall the loop.
-WEBHOOK_DELIVERY_ENABLED = _bool_env("ATHENA_WEBHOOK_DELIVERY")
-WEBHOOK_DELIVERY_INTERVAL_SECONDS = _float_env(
-    "ATHENA_WEBHOOK_INTERVAL", minimum=0.0, inclusive=False
-)
+# The cap on each POST of the operator push, so one slow receiver cannot stall
+# its loop.
 WEBHOOK_TIMEOUT_SECONDS = _float_env(
     "ATHENA_WEBHOOK_TIMEOUT", minimum=0.0, inclusive=False
 )
 
-# Automation rules engine. Like the webhook loop, the app runs a single in-process
-# background loop that drains new activity events and fires matching rules' actions.
-# Defaults ON; disable it (ATHENA_AUTOMATION=0) in extra worker processes (only one may
-# run, or rules fire twice) and in tests, which drive automation.run_pass directly.
-AUTOMATION_ENABLED = _bool_env("ATHENA_AUTOMATION")
-# The parked subsystems served again (operator specification O3.1); read at call
-# time by athena.core.parked, so a test may set it on this module.
-UNPARK = _str_env("ATHENA_UNPARK")
-AUTOMATION_INTERVAL_SECONDS = _float_env(
-    "ATHENA_AUTOMATION_INTERVAL", minimum=0.0, inclusive=False
-)
 
 # Where uploaded attachment blobs are stored on disk. Keep this OUTSIDE any
 # web-served directory (it is, by default — nothing serves it statically); the

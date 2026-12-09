@@ -10,9 +10,9 @@ destroyed without its trail entry.
 Same shape as the other command modules (user_commands, comment_commands, ...).
 Authorization and the duplicate-name/key preconditions stay at the transport
 boundary (the REST/web routes enforce them and turn a clash into a clean 409).
-The delete's emptiness preconditions (no issues, no sprints) live HERE, inside
+The delete's emptiness precondition (no issues) lives HERE, inside
 the immediate transaction, because a check outside it races a concurrent issue
-create; they refuse with ``ProjectLifecycleCommandError("conflict")``. Every
+create; it refuses with ``ProjectLifecycleCommandError("conflict")``. Every
 lifecycle event is recorded with ``commit=False``, so it commits with its write
 or not at all. Visibility changes and membership already have their own audited
 path in project_activity; this fills the create / edit / delete gap.
@@ -158,9 +158,10 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
     True if a project was deleted, False if none had that id.
 
     Refuses with ``ProjectLifecycleCommandError("conflict")`` while the project
-    owns any issue or sprint: we block rather than cascade or detach. Both checks
-    run under the immediate transaction's write reservation, so an issue created
-    concurrently either lands before them (and is seen) or waits until after.
+    owns any issue: we block rather than cascade or detach. The check runs under
+    the immediate transaction's write reservation, so an issue created
+    concurrently either lands before it (and is seen) or waits until after.
+    Sprints the project still holds go with it.
 
     The event is recorded BEFORE the row is removed so its visibility scope still
     resolves from the live project; the event then OUTLIVES the target it names
@@ -174,10 +175,6 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
             raise ProjectLifecycleCommandError(
                 "conflict", "reassign or delete its issues first"
             )
-        # sprints.project_id is NOT NULL with no ON DELETE, so a project owning a
-        # sprint would fail the bare DELETE at the FK. Refuse, same as issues.
-        if sprints.list_sprints(conn, project_id=project_id):
-            raise ProjectLifecycleCommandError("conflict", "delete its sprints first")
         project_activity.record_project_deleted(
             conn,
             actor_id=actor_id,
@@ -186,6 +183,11 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
             key=project["key"],
             commit=False,
         )
+        # sprints.project_id is NOT NULL with no ON DELETE, so a sprint left in
+        # the project would fail the DELETE below at the foreign key. No surface
+        # removes a sprint any more, so they go with the project; it holds no
+        # issue here, and so none of them does either.
+        sprints.delete_for_project(conn, project_id)
         return projects.delete_project(conn, project_id, commit=False)
 
 

@@ -1,8 +1,8 @@
 """Tiny cross-module helpers that had no home of their own.
 
 The atomic-JSON-file writer and the UTC clock below were each copy-pasted, byte for
-byte, across several core modules (portability / source_import / run_replay / sessions /
-webhooks). One definition here, imported everywhere, so the copies can't silently drift.
+byte, across several core modules (portability / source_import / run_replay /
+sessions). One definition here, imported everywhere, so the copies can't silently drift.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def _fsync_directory(path: Path) -> None:
 
 def utc_now() -> datetime:
     """The current UTC instant as an aware datetime, from the app's one clock
-    (`core/clock.py`, G6). Was `_now()` in sessions / webhooks."""
+    (`core/clock.py`)."""
     return clock.now()
 
 

@@ -22,8 +22,9 @@ What is not yet known is whether Athena earns its size.
   minute, and a dying agent could not go on holding three issues.
 - **Nobody has used it for real work.** The pilot kit is ready
   ([plans/PILOT.md](plans/PILOT.md)) and the pilot has not started.
-- **It is large for one operator:** 425 routes, 126 MCP tools, 76 tables and
-  about 75,000 lines of Python code.
+- **It is large for one operator:** 368 routes, 108 MCP tools, 76 tables and
+  about 70,000 lines of Python code (425, 126, 76 and about 75,000 before the
+  cut of 2026-12-09).
 - **Nothing has been released.** `0.1.0a1` waits on the owner's checklist.
 
 The evidence for each line, and a ranked list of 29 things to do about them,
@@ -36,10 +37,13 @@ are in the [third review](plans/reports/repo-review-2026-12-08.md).
    could show Athena's case, which none so far could: an agent that breaks the
    rules, a fleet of six or more with crashes, and a workload nobody tuned
    against.
-2. **Cut by what the pilot shows.** Delete the parked subsystems nobody reached
-   for, and shrink the operator's tool listing to what was used. The targets
-   are under 100 tools, an operator listing under 40 KB, and code no larger
-   than today. The gate holds the last one: `[budget]` in
+2. **Cut by what the pilot shows.** Two cuts were made ahead of it, on
+   2026-12-09: the code of the five parked subsystems is deleted (their tables
+   stay, and an issue keeps its sprint), and the operator's tool listing is 40
+   tools in 39 KB. The pilot checks both: a page or a tool the operator reaches
+   for and does not find goes back in. The targets were under 100 tools (the
+   full profile is 108), an operator listing under 40 KB (met), and code no
+   larger than it was. The gate holds the last one: `[budget]` in
    `scripts/surface_counts.toml`.
 3. **Improve structure only where work touches it.** Split the few oversized
    functions, type the answers agents read most, and generate documents from

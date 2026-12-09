@@ -29,11 +29,9 @@ from athena.core import (
     access,
     attachment_commands,
     attachments,
-    graph,
     labels,
     links,
     list_cursor,
-    mentions,
     users,
 )
 from athena.core.ids import RowIdPath
@@ -261,13 +259,6 @@ class LinkOut(BaseModel):
     id: int
     title: str | None = None
     exists: bool
-
-
-class LinkMentionIn(RequestBody):
-    # Which target to link the mention to. The SOURCE is the page in the path —
-    # this endpoint edits that page — so only the target needs naming.
-    target_kind: str
-    target_id: int
 
 
 class PageFromTemplate(RequestBody):
@@ -1007,107 +998,6 @@ def outgoing_links(
     return links.outgoing_links(
         conn, source_kind="page", source_id=page_id, actor=actor
     )
-
-
-@pages_router.get("/{page_id}/graph")
-def page_graph(
-    page_id: RowIdPath,
-    depth: int = graph.DEFAULT_DEPTH,
-    max_nodes: int = graph.DEFAULT_MAX_NODES,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # The bounded neighbourhood around this page, as DATA — positioned nodes and
-    # edges, not markup. An agent asking "what is this connected to" gets the same
-    # graph the browser draws, without scraping an SVG.
-    _page_for_read(conn, page_id, actor)
-    return graph.ego_graph(
-        conn,
-        kind="page",
-        node_id=page_id,
-        actor=actor,
-        depth=depth,
-        max_nodes=max_nodes,
-    )
-
-
-@pages_router.get("/{page_id}/related")
-def page_related_items(
-    page_id: RowIdPath,
-    limit: int = graph.DEFAULT_RELATED_LIMIT,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # "What cites what this page cites, but is not linked to it yet?" —
-    # co-citation over the same links the graph walks, derived at read time.
-    # Direct neighbours are deliberately absent (they are /backlinks and
-    # /outgoing-links); the payload discloses its bound like the graph does.
-    # Same read gate as the sibling routes: 404 for missing and hidden alike.
-    _page_for_read(conn, page_id, actor)
-    return graph.related_items(
-        conn, kind="page", node_id=page_id, actor=actor, limit=limit
-    )
-
-
-@pages_router.get("/{page_id}/unlinked-mentions")
-def page_unlinked_mentions(
-    page_id: RowIdPath,
-    limit: int = mentions.DEFAULT_LIMIT,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # Text that names this page without linking to it. A pure read: it proposes
-    # edges, never creates them.
-    _page_for_read(conn, page_id, actor)
-    return mentions.unlinked_mentions(
-        conn, kind="page", target_id=page_id, actor=actor, limit=limit
-    )
-
-
-@pages_router.post("/{page_id}/link-mention", response_model=PageOut)
-def link_page_mention(
-    page_id: RowIdPath,
-    payload: LinkMentionIn,
-    actor: dict = Depends(docs_write_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict | JSONResponse:
-    # Take one proposed edge: rewrite THIS page's body so its first unlinked
-    # mention of the target becomes a reference. The endpoint lives here, on the
-    # source's own domain, because the source is what gets edited — a mention of
-    # an issue inside a page is a PAGE edit, and it goes through the page command
-    # like every other page edit, with the same event, version, and attribution.
-    page = _page_for_read(conn, page_id, actor)
-    if payload.target_kind not in ("issue", "page"):
-        raise Refusal(
-            status_code=422,
-            detail="target_kind must be issue or page",
-            code="validation_error",
-        )
-    # The target resolves through the caller's visible-read rule: a hidden target
-    # has no mention text, so it is the same 404 as a missing one — never a 409
-    # or a 200 that would confirm a private id, title, or key exists.
-    needle = mentions.mention_text(
-        conn, payload.target_kind, payload.target_id, actor=actor
-    )
-    if not needle:
-        raise Refusal(status_code=404, detail="no such link target", code="not_found")
-    token = mentions.link_token(
-        conn, payload.target_kind, payload.target_id, actor=actor
-    )
-    body = mentions.linkify_first(page["body"] or "", needle, token)
-    if body is None:
-        # The mention the caller acted on is no longer there — the body changed
-        # under them. Refuse rather than edit something they did not see.
-        raise Refusal(
-            status_code=409,
-            detail="that mention is no longer in this page",
-            code="conflict",
-        )
-    try:
-        edited = page_commands.edit_page(conn, actor=actor, page_id=page_id, body=body)
-    except page_commands.PageCommandError as exc:
-        return _page_command_error_response(exc)
-    return _with_author(conn, edited)
 
 
 # --- Templates and the daily note -----------------------------------------

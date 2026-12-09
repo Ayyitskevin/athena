@@ -18,15 +18,13 @@ from fastapi.testclient import TestClient
 import pytest
 
 from athena.aegis import api as aegis_api
-from athena.aegis import comment_commands, labels_api, sprint_commands, sprints_api
+from athena.aegis import comment_commands, labels_api
 from athena.core import (
     approval_commands,
     approvals_api,
     label_commands,
     token_commands,
     tokens_api,
-    webhook_commands,
-    webhooks_api,
 )
 from athena.main import create_app
 from athena.mentor import api as mentor_api
@@ -37,9 +35,7 @@ H1 = {"X-Athena-Actor": "1"}
 MIGRATED = (
     space_commands.SpaceCommandError,
     comment_commands.CommentCommandError,
-    sprint_commands.SprintCommandError,
     token_commands.TokenCommandError,
-    webhook_commands.WebhookCommandError,
     page_comment_commands.PageCommentCommandError,
     approval_commands.ApprovalDecisionError,
     label_commands.LabelCommandError,
@@ -48,9 +44,7 @@ MIGRATED = (
 ROUTE_MODULES = (
     mentor_api,
     aegis_api,
-    sprints_api,
     tokens_api,
-    webhooks_api,
     approvals_api,
     labels_api,
     learnings_api,
@@ -115,11 +109,6 @@ def test_the_wire_statuses_are_unchanged(client):
         == 404
     )
 
-    # sprint lifecycle on a missing sprint -> 404
-    for path in ("start", "complete"):
-        assert client.post(f"/sprints/9999/{path}", headers=H1).status_code == 404, path
-    assert client.delete("/sprints/9999", headers=H1).status_code == 404
-
     # space edit/delete on a missing space -> 404
     assert (
         client.patch("/spaces/9999", json={"name": "n"}, headers=H1).status_code == 404
@@ -139,9 +128,6 @@ def test_the_wire_statuses_are_unchanged(client):
         ).status_code
         == 404
     )
-
-    # webhook pause on a missing webhook -> 404
-    assert client.post("/webhooks/9999/pause", headers=H1).status_code == 404
 
     # an unknown token scope -> 422 (the one migrated 'invalid')
     bad = client.post(

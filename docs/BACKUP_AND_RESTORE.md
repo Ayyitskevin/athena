@@ -54,7 +54,8 @@ What the database keeps, and what removes it:
 | Read notifications | 90 days after they were read. | `athena-maintain` |
 | Browser sessions | Until they expire (`ATHENA_SESSION_TTL_DAYS`) or the user logs out. | Logging out; `athena-maintain` for one that expired without it. |
 | Idempotency receipts | Until they expire (`ATHENA_IDEMPOTENCY_TTL_SECONDS`). A key whose outcome is unknown has no expiry and is kept. | `athena-maintain`. A keyed write also removes up to 100 expired receipts as it runs. |
-| Run bindings, approval requests, lease generations, webhook state | For ever. They are small and each is evidence of a decision. | Nothing. |
+| Run bindings, approval requests, lease generations | For ever. They are small and each is evidence of a decision. | Nothing. |
+| The tables of the removed subsystems (automation rules and their schedule state, webhooks, saved filters) | For ever. Nothing reads or writes them. | Nothing. |
 
 `athena-maintain` is the only thing that removes rows for age, and no request
 does it as a side effect. Run it on a schedule; once a day is plenty:
@@ -347,11 +348,10 @@ and must be set on the new host before the first start:
 - Anything that points at the old address from outside: an agent's
   `ATHENA_BASE_URL`, an OIDC redirect URL, a forge's webhook target.
 
-Accounts, tokens and webhook registrations are rows in the database and arrive
-with it: a token minted on the old host works on the new one, and a registered
-webhook is delivered to from the new one as soon as it starts. Do not start both
-hosts on copies of the same database and leave both running: each would deliver
-the same events.
+Accounts, tokens and forge sources are rows in the database and arrive
+with it: a token minted on the old host works on the new one. Do not start both
+hosts on copies of the same database and leave both running: the copies
+diverge, and each host pushes the same requests to you.
 
 ### Recover from an interrupted restore
 

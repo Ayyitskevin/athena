@@ -18,9 +18,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from athena.aegis import issue_commands, project_activity, project_commands, projects
-from athena.aegis import sprints
 from athena.core import activity_chain, db, users
 from athena.main import create_app
+from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}
 
@@ -73,19 +73,38 @@ def test_deleting_a_project_that_owns_an_issue_is_a_typed_refusal(tmp_path):
         conn.close()
 
 
-def test_deleting_a_project_that_owns_a_sprint_is_a_typed_refusal(tmp_path):
+def _sprints_of(conn, project_id):
+    return conn.execute(
+        "SELECT COUNT(*) FROM sprints WHERE project_id = ?", (project_id,)
+    ).fetchone()[0]
+
+
+def test_a_delete_that_fails_keeps_the_projects_sprints_and_leaves_no_event(
+    tmp_path, monkeypatch
+):
+    # The sprints are removed inside the delete's transaction: a delete that
+    # fails after them brings them back with the project.
     db_file, pid = _seeded(tmp_path, "sprint.db")
     conn = db.connect(db_file)
     try:
-        sprints.create_sprint(conn, project_id=pid, name="Launch", commit=True)
+        legacy_sprint(conn, pid, "Launch")
         before = _trail(conn)
-        with pytest.raises(Exception) as refused:
+
+        def fails(*args, **kwargs):
+            raise RuntimeError("the delete failed after the sprints went")
+
+        monkeypatch.setattr(projects, "delete_project", fails)
+        with pytest.raises(RuntimeError):
             project_commands.delete_project(conn, actor_id=1, project_id=pid)
         assert _trail(conn) == before
         assert projects.get_project(conn, pid) is not None
-        assert isinstance(refused.value, project_commands.ProjectLifecycleCommandError)
-        assert refused.value.kind == "conflict"
-        assert "sprints" in refused.value.detail
+        assert _sprints_of(conn, pid) == 1
+        monkeypatch.undo()
+
+        assert project_commands.delete_project(conn, actor_id=1, project_id=pid)
+        assert projects.get_project(conn, pid) is None
+        assert _sprints_of(conn, pid) == 0
+        assert _trail(conn)[0] == before[0] + 1
     finally:
         conn.close()
 

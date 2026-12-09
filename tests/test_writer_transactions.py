@@ -20,14 +20,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 from typing import Any
 
 import pytest
 
-from athena.aegis import automation, projects, sprints
 from athena.core import (
     activity,
     agent_signal_commands,
@@ -40,7 +38,6 @@ from athena.core import (
     sessions,
     tokens,
     users,
-    webhooks,
 )
 from athena.mentor import pages, spaces
 
@@ -119,12 +116,6 @@ def _stored(conn, env):
     )
 
 
-def _webhook(conn, env):
-    env.ctx["webhook"] = webhooks.create_webhook(
-        conn, url="https://hooks.example.com/x", created_by=ADMIN, commit=True
-    )["id"]
-
-
 def _expired_session(conn, env):
     conn.execute(
         "INSERT INTO sessions (user_id, session_hash, expires_at, csrf_token) "
@@ -140,15 +131,6 @@ def _token(conn, env):
     )["id"]
 
 
-def _sprint(conn, env):
-    project = projects.create_project(
-        conn, name="P", key="P", created_by=ADMIN, commit=True
-    )
-    env.ctx["sprint"] = sprints.create_sprint(
-        conn, project_id=project["id"], name="S1", commit=True
-    )["id"]
-
-
 def _pages(conn, env):
     space = spaces.create_space(
         conn, key="ENG", name="Eng", created_by=ADMIN, commit=True
@@ -158,8 +140,6 @@ def _pages(conn, env):
             conn, space_id=space["id"], title=name, created_by=ADMIN, commit=True
         )
 
-
-_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 CASES = [
     _Case(
@@ -240,30 +220,6 @@ CASES = [
         state=lambda c, e: _one(c, "SELECT COUNT(*) FROM attachments"),
     ),
     _Case(
-        "automation._set_cursor",
-        write=lambda c, e: automation._set_cursor(c, 42),
-        state=lambda c, e: automation.get_cursor(c),
-    ),
-    _Case(
-        "automation._set_schedule_scan_cursor",
-        write=lambda c, e: automation._set_schedule_scan_cursor(c, 42),
-        state=lambda c, e: automation._get_schedule_scan_cursor(c),
-    ),
-    _Case(
-        "webhooks._record_success",
-        setup=_webhook,
-        write=lambda c, e: webhooks._record_success(c, e.ctx["webhook"], 5, _NOW),
-        state=lambda c, e: _one(c, "SELECT cursor, last_success_at FROM webhooks"),
-    ),
-    _Case(
-        "webhooks._record_failure",
-        setup=_webhook,
-        write=lambda c, e: webhooks._record_failure(
-            c, e.ctx["webhook"], 0, "refused", _NOW
-        ),
-        state=lambda c, e: _one(c, "SELECT failure_count, last_error FROM webhooks"),
-    ),
-    _Case(
         "maintenance_commands.prune",
         setup=_expired_session,
         write=lambda c, e: maintenance_commands.prune(c),
@@ -281,12 +237,6 @@ CASES = [
         setup=_token,
         write=lambda c, e: tokens._stamp_last_use(c, e.ctx["token"]),
         state=lambda c, e: _one(c, "SELECT last_used_at FROM api_tokens"),
-    ),
-    _Case(
-        "sprints.start_sprint(commit=True)",
-        setup=_sprint,
-        write=lambda c, e: sprints.start_sprint(c, e.ctx["sprint"], commit=True),
-        state=lambda c, e: _one(c, "SELECT state FROM sprints"),
     ),
     _Case(
         "pages.update_page(commit=True)",

@@ -3,7 +3,7 @@ specification O4.2).
 
 The attention card's counts, in the OpenMetrics text format, for an operator
 whose alerting lives in Prometheus and Grafana: one gauge per signal, the
-"needs you" sum, which subsystems are parked, and the build. A scraper
+"needs you" sum, and the build. A scraper
 presents ``ATHENA_METRICS_TOKEN``, a secret that reads this route and nothing
 else; an administrator's token reads it too. It writes nothing.
 """
@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from athena import __version__ as athena_version
 from athena import config
 from athena.aegis import fleet_attention
-from athena.core import identity, parked
+from athena.core import identity
 from athena.core.deps import get_conn
 
 router = APIRouter(tags=["aegis"])
@@ -51,12 +51,6 @@ def render(conn: sqlite3.Connection) -> str:
         "# TYPE athena_needs_you gauge",
         "# HELP athena_needs_you The sum of every signal: the cockpit's needs-you figure.",
         f"athena_needs_you {card['total']}",
-        "# TYPE athena_parked gauge",
-        "# HELP athena_parked 1 for a subsystem parked on this Athena, 0 for one served.",
-        *(
-            f'athena_parked{{subsystem="{name}"}} {int(parked.is_parked(name))}'
-            for name in parked.SUBSYSTEMS
-        ),
         "# TYPE athena_build info",
         "# HELP athena_build The build this process runs.",
         f'athena_build_info{{version="{athena_version}"}} 1',

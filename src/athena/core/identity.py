@@ -432,7 +432,7 @@ def write_actor(actor: dict = Depends(current_actor)) -> dict:
 
 
 def personal_write_actor(actor: dict = Depends(current_actor)) -> dict:
-    """A write to the actor's OWN personal state — saved filters, watches, inbox.
+    """A write to the actor's OWN personal state — watches, inbox.
     Unlike a module write it does NOT require the write ROLE (a viewer may manage their
     own queries/subscriptions, which touch only their own rows), but it MUST refuse a
     READ-ONLY bearer token: a token minted with only the 'read' scope must never mutate

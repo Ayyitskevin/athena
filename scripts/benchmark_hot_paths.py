@@ -173,13 +173,11 @@ class Server:
         env.update(
             {
                 "ATHENA_ATTACH_DIR": str(attachments),
-                "ATHENA_AUTOMATION": "0",
                 "ATHENA_DB": str(self.db),
                 "ATHENA_LOG_LEVEL": "WARNING",
                 "ATHENA_NETWORK_MODE": "local",
                 "ATHENA_TOKEN_RATE_LIMIT_PER_MINUTE": "0",
                 "ATHENA_TRUST_ACTOR_HEADER": "0",
-                "ATHENA_WEBHOOK_DELIVERY": "0",
             }
         )
         self.log_path = self.scratch / "athena-serve.log"

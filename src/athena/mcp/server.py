@@ -17,7 +17,7 @@ HTTP work lives in client.py (SDK-free, unit-tested).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 import difflib
 from functools import cache, wraps
 import inspect
@@ -29,7 +29,6 @@ import secrets
 import sys
 from types import MappingProxyType
 from typing import Annotated, Any, Final, Literal, NamedTuple, NoReturn
-from weakref import WeakKeyDictionary
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -44,7 +43,6 @@ from mcp.types import (
 from pydantic import AfterValidator, Field, ValidationError, WithJsonSchema
 
 from athena.aegis import (
-    automation,
     comments,
     delegations,
     fleet_metrics,
@@ -60,7 +58,6 @@ from athena.core import (
     event_wait,
     idempotency,
     list_cursor,
-    parked as parking,
     refusal_codes,
     run_context,
     run_control_commands,
@@ -166,8 +163,6 @@ EligibleAccountLimit = Annotated[
 ]
 EligibleAccountCursor = Annotated[str, Field(min_length=1, max_length=32)]
 ProjectId = Annotated[int, Field(strict=True, ge=1, le=issues.MAX_SQLITE_INTEGER)]
-SprintId = Annotated[int, Field(strict=True, ge=1, le=issues.MAX_SQLITE_INTEGER)]
-PermanentDeleteConfirmation = Annotated[bool, Field(strict=True)]
 FleetMetricId = Annotated[
     int, Field(strict=True, ge=1, le=fleet_metrics.MAX_SQLITE_INTEGER)
 ]
@@ -188,18 +183,6 @@ DispatchIssueId = Annotated[
     int, Field(strict=True, ge=1, le=dispatch.MAX_SQLITE_INTEGER)
 ]
 DispatchLimit = Annotated[int, Field(strict=True, ge=1, le=dispatch.MAX_LIST_LIMIT)]
-AutomationTriggerType = Literal["event", "schedule"]
-AutomationScheduleAt = Annotated[
-    str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-]
-AutomationScheduleInterval = Annotated[
-    int,
-    Field(
-        strict=True,
-        ge=automation.MIN_SCHEDULE_INTERVAL_SECONDS,
-        le=automation.MAX_SCHEDULE_INTERVAL_SECONDS,
-    ),
-]
 RunControlKind = Literal["steer", "request_cancel", "request_fresh_context"]
 RunControlStateFilter = Literal[
     "requested", "acknowledged", "completed", "declined", "expired", "open"
@@ -1113,16 +1096,13 @@ class Probe(NamedTuple):
 
     #: The token's scopes; None presents the full surface.
     scopes: frozenset[str] | None
-    #: The subsystems this Athena parks (O3.1): their tools are left out.
-    parked: tuple[str, ...] = ()
 
 
 def probe(client: AthenaClient) -> Probe:
-    """Ask Athena what the session's token may do and what it parks, failing
-    OPEN to the full surface when Athena cannot answer. Filtering is
-    ergonomics; the REST layer is the boundary — so an unreachable or failing
-    server at MCP startup must not change which tools exist, only who answers
-    403 (or 410, for a parked subsystem's tool) later.
+    """Ask Athena what the session's token may do, failing OPEN to the full
+    surface when Athena cannot answer. Filtering is ergonomics; the REST layer
+    is the boundary — so an unreachable or failing server at MCP startup must
+    not change which tools exist, only who answers 403 later.
 
     A 401 or 403 is different: Athena answered and refused the token, so every
     tool would answer the same. That raises ``TokenRejected`` and ``main()``
@@ -1152,12 +1132,7 @@ def probe(client: AthenaClient) -> Probe:
         _warn_full_surface()
         return Probe(None)
     scopes = me.get("scopes")
-    # An Athena from before O3 says nothing of parking: nothing is left out.
-    named = me.get("parked")
-    return Probe(
-        None if scopes is None else frozenset(scopes),
-        tuple(str(name) for name in named) if isinstance(named, list) else (),
-    )
+    return Probe(None if scopes is None else frozenset(scopes))
 
 
 def probe_scopes(client: AthenaClient) -> frozenset[str] | None:
@@ -1173,17 +1148,11 @@ def _warn_full_surface() -> None:
     )
 
 
-#: The tools each server leaves out because their subsystem is parked (O3.1),
-#: so an unknown-tool answer can say so. Weak, so a test's server is not kept.
-_PARKED_OUT: WeakKeyDictionary[FastMCP, frozenset[str]] = WeakKeyDictionary()
-
-
 def build_server(
     client: AthenaClient,
     *,
     scopes: frozenset[str] | None = None,
     profile: frozenset[str] | None = None,
-    parked: Iterable[str] = (),
 ) -> FastMCP:
     """Build the MCP server, binding every tool to a pre-built Athena client.
     Separated from main() so tests can inject a TestClient-backed AthenaClient.
@@ -1196,15 +1165,9 @@ def build_server(
 
     ``profile`` narrows further to a named tool set (``PROFILES``); None is
     ``full``. It intersects ``scopes``, so it can only hide. ``main()`` wires
-    ``profile_from_env``.
-
-    ``parked`` names the subsystems Athena parks (O3.1, what ``GET /me``
-    reports): their tools are left out of every profile. Empty, the default,
-    leaves nothing out; ``main()`` wires what :func:`probe` read."""
+    ``profile_from_env``."""
     token_scopes = scopes
-    parked_out = parking.tools_of(parked)
     mcp = FastMCP("athena", instructions=SERVER_INSTRUCTIONS)
-    _PARKED_OUT[mcp] = parked_out
 
     def preserve_athena_errors(function):
         """Keep REST error metadata machine-readable across the MCP boundary,
@@ -1236,7 +1199,7 @@ def build_server(
         if name in registered:
             raise RuntimeError(f"MCP tool {name!r} is defined twice")
         registered.add(name)
-        if name in parked_out or not (
+        if not (
             _tool_visible(declaration.scope, token_scopes)
             and _in_profile(name, profile)
         ):
@@ -1355,8 +1318,38 @@ _WORKERS = (
     "athena-mcp checks a session in on its own; to stop a run, the operator "
     "sends a run control (create_run_control)"
 )
+# Five subsystems were cut with their tools: automation rules, the link
+# graph's picture and mention finder, sprints, and the project timeline.
+_NO_AUTOMATION = (
+    "have an agent or a scheduled job make the change through the API, where "
+    "approvals and budgets apply"
+)
+_NO_SPRINTS = "plan with priorities and the ready queue (search_work)"
+_LINKS = (
+    "get_issue_work_context for an issue's links and related items; "
+    "page_backlinks and page_outgoing_links for a page"
+)
+_WRITE_THE_LINK = "search for the title, then write the link into the text"
 RETIRED_TOOLS: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "create_automation_rule": _NO_AUTOMATION,
+        "delete_automation_rule": _NO_AUTOMATION,
+        "get_automation_rule": _NO_AUTOMATION,
+        "list_automation_failures": _NO_AUTOMATION,
+        "list_automation_rules": _NO_AUTOMATION,
+        "set_automation_rule_enabled": _NO_AUTOMATION,
+        "link_graph": _LINKS,
+        "related_items": _LINKS,
+        "unlinked_mentions": _WRITE_THE_LINK,
+        "link_mention": _WRITE_THE_LINK,
+        "complete_sprint": _NO_SPRINTS,
+        "create_sprint": _NO_SPRINTS,
+        "delete_sprint": _NO_SPRINTS,
+        "get_sprint": _NO_SPRINTS,
+        "list_sprints": _NO_SPRINTS,
+        "start_sprint": _NO_SPRINTS,
+        "update_sprint": _NO_SPRINTS,
+        "project_timeline": "search_work with a work query for the project",
         "list_issues": "search_work with a work query (`is:open project:ATH`)",
         "recent_events": "wait_for_events with wait=0",
         "whoami": "my_desk: its identity says who you are and what you may do",
@@ -1473,10 +1466,6 @@ def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str,
             "retired": name,
             "instead": instead,
         }
-    if name in _PARKED_OUT.get(mcp, frozenset()):
-        subsystem = parking.tool_subsystem(name)
-        assert subsystem is not None, name
-        return {**failure, **parking.refusal(subsystem)}
     if name in declared() and sdk_tool(mcp, name) is None:
         return {
             **failure,
@@ -2067,6 +2056,6 @@ def main() -> None:
     session = checkins.SessionCheckins(client, interval=checkin_seconds)
     session.start()
     try:
-        build_server(client, scopes=scopes, profile=profile, parked=found.parked).run()
+        build_server(client, scopes=scopes, profile=profile).run()
     finally:
         session.stop()

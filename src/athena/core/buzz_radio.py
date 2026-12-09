@@ -86,34 +86,6 @@ def assignment_message(
     )
 
 
-def event_message(
-    *,
-    verb: str,
-    issue_key: str,
-    title: str,
-    url: str,
-    actor_name: str = "",
-    note: str = "",
-) -> str:
-    """The deterministic body an automation rule posts for one issue event.
-
-    Composed from the event and the issue alone — rules carry no template
-    language, only an optional operator-authored note, so what a rule can say
-    is inspectable from this one function. Every human-authored field goes
-    through ``_one_line`` first: a rule fires automatically on issues anyone may
-    file, so an unflattened title here would be a directive-forgery broadcast.
-    """
-    safe_actor = _one_line(actor_name, limit=64)
-    actor = f" by {safe_actor}" if safe_actor else ""
-    safe_note = _one_line(note)
-    extra = f"\n\nNote: {safe_note}" if safe_note else ""
-    return (
-        f"ATHENA_EVENT {_one_line(verb, limit=64)} {issue_key}{actor}\n\n"
-        f"{_one_line(title)}\n{url}"
-        f"{extra}"
-    )
-
-
 #: The activity verb for "this assignment has a Buzz ping, and here it is".
 #: Recorded on the issue so an assignment can point at the message that
 #: announced it, instead of the trail saying only that a ping was attempted.

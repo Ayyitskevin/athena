@@ -1,14 +1,19 @@
-"""Pin non-webhook subsystems that borrow webhook transport primitives."""
+"""Pin which modules send or check an outbound POST through ``core/outbound``.
+
+The SSRF guard, the signature and the pinned poster live in one module. Every
+module that uses one is recorded here, so a new sender of outbound POSTs is
+noticed when it appears.
+"""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-from athena.core import webhooks
+from athena.core import outbound
 
 
-WEBHOOK_PRIMITIVE_BORROWERS = {
+OUTBOUND_PRIMITIVE_USERS = {
     "athena.aegis.icarus_commands": {
         "Poster",
         "is_safe_url",
@@ -21,28 +26,23 @@ WEBHOOK_PRIMITIVE_BORROWERS = {
     "athena.core.event_sources": {"sign"},
 }
 
-_WEBHOOK_FEATURE_MODULES = {
-    "athena.core.webhooks",
-    "athena.core.webhooks_api",
-    "athena.web.admin",
-}
-_SHARED_PRIMITIVES = frozenset().union(*WEBHOOK_PRIMITIVE_BORROWERS.values())
+_PRIMITIVES = frozenset().union(*OUTBOUND_PRIMITIVE_USERS.values())
 
 
-def test_borrowed_webhook_primitives_keep_their_security_contract() -> None:
-    for module, primitives in WEBHOOK_PRIMITIVE_BORROWERS.items():
+def test_outbound_primitives_keep_their_security_contract() -> None:
+    for module, primitives in OUTBOUND_PRIMITIVE_USERS.items():
         for name in primitives:
-            assert callable(getattr(webhooks, name)), f"{module} borrows {name}"
+            assert callable(getattr(outbound, name)), f"{module} uses {name}"
 
-    safe, _ = webhooks.is_safe_url("http://127.0.0.1/dispatch")
+    safe, _ = outbound.is_safe_url("http://127.0.0.1/dispatch")
     assert safe is False
 
-    signature = webhooks.sign("secret", b"body")
+    signature = outbound.sign("secret", b"body")
     assert signature
-    assert webhooks.verify("secret", b"body", signature) is True
+    assert outbound.verify("secret", b"body", signature) is True
 
 
-def test_every_webhook_primitive_borrower_is_recorded() -> None:
+def test_every_user_of_an_outbound_primitive_is_recorded() -> None:
     source_root = Path(__file__).resolve().parents[1] / "src" / "athena"
     found: dict[str, set[str]] = {}
 
@@ -50,8 +50,6 @@ def test_every_webhook_primitive_borrower_is_recorded() -> None:
         dotted = "athena." + str(path.relative_to(source_root).with_suffix("")).replace(
             "/", "."
         ).removesuffix(".__init__")
-        if dotted in _WEBHOOK_FEATURE_MODULES:
-            continue
 
         tree = ast.parse(path.read_text())
         uses = {
@@ -59,10 +57,10 @@ def test_every_webhook_primitive_borrower_is_recorded() -> None:
             for node in ast.walk(tree)
             if isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
-            and node.value.id == "webhooks"
-            and node.attr in _SHARED_PRIMITIVES
+            and node.value.id == "outbound"
+            and node.attr in _PRIMITIVES
         }
         if uses:
             found[dotted] = uses
 
-    assert found == WEBHOOK_PRIMITIVE_BORROWERS
+    assert found == OUTBOUND_PRIMITIVE_USERS

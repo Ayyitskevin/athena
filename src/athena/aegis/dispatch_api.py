@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from athena import config
 from athena.aegis import icarus_commands
-from athena.core import dispatch, identity, tokens, webhooks
+from athena.core import dispatch, identity, outbound, tokens
 from athena.core.deps import get_conn
 from athena.core.identity import current_actor
 from athena.core.refusals import Refusal
@@ -150,7 +150,7 @@ async def _verified_callback(
             code="unavailable",
         )
     body = await request.body()
-    if not webhooks.verify(config.ICARUS_SECRET, body, x_athena_signature):
+    if not outbound.verify(config.ICARUS_SECRET, body, x_athena_signature):
         raise Refusal(
             status_code=401, detail="invalid signature", code="unauthenticated"
         )

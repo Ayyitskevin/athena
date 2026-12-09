@@ -70,9 +70,6 @@ ALLOWLIST: dict[str, str] = {
     "board-filter-search": "marker; .search-input carries the rules",
     "board-filter-sprint": "marker; .filter-select carries the rules",
     "board-filter-status": "marker; .filter-select carries the rules",
-    # SVG surfaces. The scroll wrappers carry real rules now that style-src
-    # dropped 'unsafe-inline' and their inline overflow moved into styles.css.
-    "timeline-lane": "SVG <g> grouping element",
     # Markdown fence language tag; nh3 strips it before it reaches a page.
     "language-athena": "mentioned in render.py comments only; sanitizer strips it",
     # Embed kind markers — the base .embed rule carries the box; the kind

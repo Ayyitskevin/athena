@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from athena.core import db
 from athena.main import create_app
+from support import legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -199,11 +200,7 @@ def test_sprint_filter_dropdown_hides_private_sprint(tmp_path):
         pp = client.post(
             "/projects", json={"name": "Secret", "key": "SEC"}, headers=H_CREATOR
         ).json()["id"]
-        client.post(
-            f"/projects/{pp}/sprints",
-            json={"name": "secretsprintname"},
-            headers=H_CREATOR,
-        )
+        legacy_sprint(client, pp, "secretsprintname")
         conn = db.connect(db_file)
         conn.execute("UPDATE projects SET visibility='private' WHERE id=?", (pp,))
         conn.commit()

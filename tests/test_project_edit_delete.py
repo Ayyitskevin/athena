@@ -17,9 +17,10 @@ import re
 
 from fastapi.testclient import TestClient
 
-from athena.aegis import projects, sprints
+from athena.aegis import projects
 from athena.core import db
 from athena.main import create_app
+from support import legacy_sprint
 
 
 def _seed_two_users(db_file):
@@ -225,41 +226,61 @@ def test_delete_with_issues_is_409_and_project_survives(tmp_path):
         assert client.get(f"/projects/{proj['id']}").status_code == 200  # survives
 
 
-def test_delete_with_sprint_is_409_and_project_survives(tmp_path):
-    # WHY: sprints.project_id is NOT NULL with no ON DELETE — a project owning any sprint
-    # (even empty) would trip the FK on the bare DELETE and surface as a 500, permanently
-    # undeletable. Refuse cleanly (409), the same no-cascade rule as issues; the project
-    # survives, and once the sprint is gone the delete goes through.
+def _sprint_rows(db_file, project_id):
+    conn = db.connect(db_file)
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) FROM sprints WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_delete_takes_the_projects_sprints_with_it(tmp_path):
+    # WHY: sprints.project_id is NOT NULL with no ON DELETE — a project owning any
+    # sprint would trip the FK on the bare DELETE and surface as a 500. No surface
+    # removes a sprint any more, so a refusal would leave the project undeletable
+    # for good: the sprints go with it. While an issue is in the project the
+    # delete is still refused, and the sprint stays with the project.
     db_file = tmp_path / "sprint_del.db"
     app = create_app(db_file)
+    headers = {"X-Athena-Actor": "1"}
     with TestClient(app) as client:
         _seed_two_users(db_file)
         proj = _make_project(client)
-        sprint = client.post(
-            f"/projects/{proj['id']}/sprints",
-            json={"name": "Launch"},
-            headers={"X-Athena-Actor": "1"},
+        other = _make_project(client, name="Other", key="OTH")
+        sprint = legacy_sprint(client, proj["id"], "Launch")
+        legacy_sprint(client, other["id"], "Not this one")
+        issue = client.post(
+            "/issues",
+            json={"title": "In the way", "project_id": proj["id"]},
+            headers=headers,
+        ).json()
+        placed = client.patch(
+            f"/issues/{issue['id']}", json={"sprint_id": sprint["id"]}, headers=headers
         )
-        assert sprint.status_code == 201, sprint.text
+        assert placed.status_code == 200, placed.text
 
-        refused = client.delete(
-            f"/projects/{proj['id']}", headers={"X-Athena-Actor": "1"}
-        )
+        refused = client.delete(f"/projects/{proj['id']}", headers=headers)
         assert refused.status_code == 409
         assert client.get(f"/projects/{proj['id']}").status_code == 200  # survives
+        assert _sprint_rows(db_file, proj["id"]) == 1
 
-        assert (
-            client.delete(
-                f"/sprints/{sprint.json()['id']}", headers={"X-Athena-Actor": "1"}
-            ).status_code
-            == 204
+        moved = client.put(
+            f"/issues/{issue['id']}/project",
+            json={"project_id": other["id"]},
+            headers=headers,
         )
+        # Leaving the project took the issue out of its sprint, so no issue is
+        # left pointing at a sprint this delete removes.
+        assert moved.status_code == 200, moved.text
+        assert moved.json()["sprint_id"] is None
         assert (
-            client.delete(
-                f"/projects/{proj['id']}", headers={"X-Athena-Actor": "1"}
-            ).status_code
-            == 204
+            client.delete(f"/projects/{proj['id']}", headers=headers).status_code == 204
         )
+        assert _sprint_rows(db_file, proj["id"]) == 0
+        # Another project's sprint is not this delete's to take.
+        assert _sprint_rows(db_file, other["id"]) == 1
 
 
 def test_delete_unknown_project_is_404(tmp_path):
@@ -399,22 +420,21 @@ def test_web_delete_with_issues_is_409_and_survives(tmp_path):
         assert client.get(f"/projects/{proj['id']}").status_code == 200
 
 
-def test_web_delete_with_sprint_is_409_and_survives(tmp_path):
+def test_web_delete_takes_the_projects_sprints_with_it(tmp_path):
     # WHY: the web delete had drifted from its REST twin — it only checked issues, so a
     # project owning a sprint (but no issues) tripped the sprint FK on the bare DELETE and
-    # 500'd, leaving it undeletable from the UI. It must be a clean 409, and survive.
+    # 500'd, leaving it undeletable from the UI. Both go through the one command now.
     db_file = tmp_path / "web_sprint.db"
     app = create_app(db_file)
     with TestClient(app) as client:
         _bootstrap_first_user(client)
         proj = _make_project(client, actor="1")
-        conn = db.connect(db_file)
-        sprints.create_sprint(conn, project_id=proj["id"], name="Launch", commit=True)
-        conn.close()
+        legacy_sprint(client, proj["id"], "Launch")
 
-        r = client.post(f"/aegis/projects/{proj['id']}/delete")
-        assert r.status_code == 409
-        assert client.get(f"/projects/{proj['id']}").status_code == 200  # survives
+        r = client.post(f"/aegis/projects/{proj['id']}/delete", follow_redirects=False)
+        assert r.status_code == 303, r.text
+        assert client.get(f"/projects/{proj['id']}").status_code == 404
+        assert _sprint_rows(db_file, proj["id"]) == 0
 
 
 def test_web_bystander_cannot_delete(tmp_path):

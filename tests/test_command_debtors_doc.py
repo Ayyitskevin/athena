@@ -49,8 +49,7 @@ def test_the_bare_actor_rule_finds_known_debtors_and_spares_migrated_commands():
     assert "athena.mentor.page_commands" not in debtors
     assert "athena.aegis.sprint_commands" not in debtors  # paid in G1
     assert "athena.core.token_commands" not in debtors  # paid in Wave 10
-    assert "athena.aegis.comment_commands" in debtors  # only its automation entry
-    assert debtors["athena.aegis.comment_commands"] == ["create_comment_as_automation"]
+    assert "athena.aegis.comment_commands" not in debtors
     assert "set_blocked_close_policy" not in debtors["athena.aegis.project_commands"]
 
 

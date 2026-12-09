@@ -1,9 +1,7 @@
 """Registered inbound event sources — who is allowed to tell Athena things.
 
-The mirror image of ``webhooks``. That module is how Athena *pushes* events out;
-this is how a forge *pushes* events in. Same trust boundary, opposite direction,
-deliberately managed the same way: a registered row, a one-time secret, an
-enable/disable switch, and an audited lifecycle.
+This is how a forge *pushes* events in: a registered row, a one-time secret,
+an enable/disable switch, and an audited lifecycle.
 
 The secret stored here is **Athena's**, not the forge's. It is the value an
 inbound request must prove knowledge of. Athena holds no credential that would
@@ -21,7 +19,7 @@ import hmac
 import secrets
 import sqlite3
 
-from athena.core import forge_events, webhooks
+from athena.core import forge_events, outbound
 
 #: Raw secrets carry a short prefix so humans recognize them, matching the
 #: convention API tokens and webhook secrets already use.
@@ -136,7 +134,7 @@ def verify_signature(
     except UnicodeEncodeError:
         supplied = b""  # malformed: take the ordinary mismatch path below
     secret = row["secret"] if row is not None else _UNKNOWN_SOURCE_SECRET
-    expected = webhooks.sign(secret, body).encode("ascii")
+    expected = outbound.sign(secret, body).encode("ascii")
     matched = bool(supplied) and hmac.compare_digest(supplied, expected)
     # A match against the stand-in secret is not authentication: no real source,
     # no acceptance.

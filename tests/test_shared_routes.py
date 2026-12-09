@@ -32,7 +32,7 @@ def test_two_apps_share_the_included_routers_and_nothing_else(tmp_path):
     first, _ = make_app(tmp_path, "first.db")
     second, _ = make_app(tmp_path, "second.db")
     shared_first, shared_second = _included(first), _included(second)
-    assert len(shared_first) >= 60
+    assert len(shared_first) >= 50
     assert all(a is b for a, b in zip(shared_first, shared_second, strict=True))
     assert first.state is not second.state
     assert first.router is not second.router

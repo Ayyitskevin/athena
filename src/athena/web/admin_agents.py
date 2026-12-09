@@ -16,7 +16,6 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from athena import config
 from athena.aegis import (
     approval_rows,
-    automation,
     delegations,
     fleet_work,
     issue_commands,
@@ -1117,7 +1116,6 @@ def agent_runs_admin(
         conn, agent_id=agent_id, limit=work_limit, attention_state=attention_state
     )
     context["attention_states"] = list(fleet_work.ATTENTION_STATES)
-    context["automation_failures"] = automation.list_rules(conn, failing_only=True)
     context["live"] = live.build(request, live.ACTIVE_WORK)
     # The table refreshes itself, and its poll re-enters this route — past the same
     # admin_required above, through the same parse of the same query string. The

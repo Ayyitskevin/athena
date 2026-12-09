@@ -20,7 +20,6 @@ from athena.aegis import (
     review_queue,
     status_commands,
     statuses,
-    timeline,
 )
 from athena.core import (
     access,
@@ -430,8 +429,8 @@ def delete_project(
     _project_for_write(conn, project_id, actor)
     # The command owns the delete, its atomic 'deleted_project' event (which
     # outlives the vanished container), AND the block-don't-cascade refusal while
-    # the project owns issues or sprints — checked inside its transaction, so a
-    # concurrent issue create is a 409 here rather than a 500 and a phantom event.
+    # the project owns issues — checked inside its transaction, so a concurrent
+    # issue create is a 409 here rather than a 500 and a phantom event.
     try:
         project_commands.delete_project(
             conn, actor_id=actor["id"], project_id=project_id
@@ -561,29 +560,6 @@ def remove_project_member(
     ):
         raise Refusal(status_code=404, detail="user is not a member", code="not_found")
     return access.list_project_members(conn, project_id)
-
-
-@projects_router.get("/{project_id}/timeline")
-def project_timeline(
-    project_id: RowIdPath,
-    max_per_lane: int = timeline.DEFAULT_MAX_PER_LANE,
-    max_items: int = timeline.DEFAULT_MAX_ITEMS,
-    actor: dict | None = Depends(optional_actor),
-    conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # The project's roadmap as positioned data rather than markup — the same
-    # structure the browser draws, so an agent reads the plan the operator sees.
-    # A project the caller cannot see is the same 404 a missing one gives.
-    project = projects.get_project(conn, project_id)
-    if project is None or not access.can_see_project(conn, actor, project_id):
-        raise Refusal(status_code=404, detail="no such project", code="not_found")
-    return timeline.project_timeline(
-        conn,
-        project_id=project_id,
-        visible_project_ids=access.visible_project_filter(conn, actor),
-        max_per_lane=max_per_lane,
-        max_items=max_items,
-    )
 
 
 @projects_router.get("/{project_id}/statuses", response_model=list[StatusOut])

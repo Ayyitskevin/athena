@@ -116,34 +116,19 @@ def test_imported_watcher_guard_loss_fails(tmp_path, mutation):
 
 def test_an_exemption_that_stops_reading_the_trail_fails_as_stale(tmp_path):
     package_root = _tree_copy(tmp_path)
-    target = package_root / "core" / "webhooks.py"
+    target = package_root / "core" / "portability.py"
     source = target.read_text(encoding="utf-8")
-    assert "FROM activity" in source
-    target.write_text(
-        source.replace("FROM activity", "FROM webhooks"),
-        encoding="utf-8",
-    )
+    # The export's one read of the trail. The space after the table name keeps
+    # the replacement off activity_target_id_sequences, which is another table.
+    read = "FROM activity "
+    assert source.count(read) == 1
+    target.write_text(source.replace(read, "FROM issues "), encoding="utf-8")
 
     result = _run(package_root)
 
     assert result.returncode == 1
     assert "stale exemption" in result.stderr
-    assert "webhooks.py::current_tip" in result.stderr
-
-
-def test_automation_scan_without_native_only_fails(tmp_path):
-    package_root = _tree_copy(tmp_path)
-    target = package_root / "aegis" / "automation.py"
-    source = target.read_text(encoding="utf-8")
-    assert "native_only=True" in source
-    target.write_text(
-        source.replace("native_only=True", "native_only=False"), encoding="utf-8"
-    )
-
-    result = _run(package_root)
-
-    assert result.returncode == 1
-    assert "Automation scan" in result.stderr
+    assert "portability.py::_activity_for_targets" in result.stderr
 
 
 def _forge_guard_table() -> list[tuple[str, str]]:
@@ -177,16 +162,18 @@ def test_forge_guard_table_is_pinned_to_the_checker():
         assert guard in cell
 
 
-# --- the declarations live beside their modules (B8) ---------------------------
+# --- the declarations live beside their modules --------------------------------
 
 AEGIS_FILE = Path("aegis") / "imported_at_guards.toml"
 CORE_FILE = Path("core") / "imported_at_guards.toml"
-WEBHOOKS_ENTRY = '''[[exempt]]
-module = "webhooks.py"
-function = "current_tip"
+# core/portability.py's only entry: one exempt function, the module's one read
+# of the trail, under a name no other module defines.
+PORTABILITY_ENTRY = '''[[exempt]]
+module = "portability.py"
+function = "_activity_for_targets"
 why = """\\
-    the delivery cursor spans the whole firehose; webhook subscribers to the \\
-    trail receive foreign history too, honestly marked"""
+    export must carry foreign history (with its imported_at marker) or the \\
+    bundle would silently drop part of the trail"""
 '''
 LIFECYCLE_ENTRY = """[[mechanism]]
 label = "Lifecycle facts (0055)"
@@ -235,24 +222,26 @@ def test_the_views_are_the_gathered_registry():
 
 
 def test_an_entry_declared_in_the_wrong_packages_file_fails(tmp_path):
-    # core/webhooks.py's exemption, moved into the aegis file: the aegis file
+    # core/portability.py's exemption, moved into the aegis file: the aegis file
     # names a module it does not hold, and the core reader is now undeclared.
     package_root = _tree_copy(tmp_path)
-    _edit(package_root, CORE_FILE, WEBHOOKS_ENTRY, "")
+    _edit(package_root, CORE_FILE, PORTABILITY_ENTRY, "")
     target = package_root / AEGIS_FILE
     target.write_text(
-        target.read_text(encoding="utf-8") + "\n" + WEBHOOKS_ENTRY, encoding="utf-8"
+        target.read_text(encoding="utf-8") + "\n" + PORTABILITY_ENTRY,
+        encoding="utf-8",
     )
 
     details = _details(package_root)
 
     assert any(
-        "declared in the wrong home: aegis/webhooks.py does not exist" in d
-        and "core/webhooks.py defines there" in d
+        "declared in the wrong home: aegis/portability.py does not exist" in d
+        and "core/portability.py defines there" in d
         for d in details
     ), details
     assert any(
-        "new activity reader core/webhooks.py::current_tip" in d for d in details
+        "new activity reader core/portability.py::_activity_for_targets" in d
+        for d in details
     )
 
 
@@ -280,19 +269,20 @@ def test_an_exemption_naming_a_function_that_does_not_exist_fails(tmp_path):
     _edit(
         package_root,
         CORE_FILE,
-        'function = "current_tip"',
-        'function = "current_tips"',
+        'function = "_activity_for_targets"',
+        'function = "_activity_for_target"',
     )
 
     details = _details(package_root)
 
     assert any(
-        "exempt entry names core/webhooks.py::current_tips, a function that "
-        "module does not define" in d
+        "exempt entry names core/portability.py::_activity_for_target, a "
+        "function that module does not define" in d
         for d in details
     ), details
     assert any(
-        "new activity reader core/webhooks.py::current_tip" in d for d in details
+        "new activity reader core/portability.py::_activity_for_targets" in d
+        for d in details
     )
 
 
@@ -301,15 +291,15 @@ def test_a_guarded_entry_naming_a_function_that_does_not_exist_fails(tmp_path):
     _edit(
         package_root,
         AEGIS_FILE,
-        'function = "_schedule_target_query"',
-        'function = "_schedule_target"',
+        'function = "_events_after"',
+        'function = "_events"',
     )
 
     details = _details(package_root)
 
-    assert "aegis/automation.py has no function _schedule_target" in details
+    assert "aegis/operator_since.py has no function _events" in details
     assert any(
-        "new activity reader aegis/automation.py::_schedule_target_query" in d
+        "new activity reader aegis/operator_since.py::_events_after" in d
         for d in details
     ), details
 
@@ -325,14 +315,14 @@ def test_a_guarded_entry_naming_a_function_that_does_not_exist_fails(tmp_path):
         ('label = "Undo"', 'label = "Undo"\nowner = "core"', "unknown keys ['owner']"),
         ('module = "undo.py"\n', "", "missing keys ['module']"),
         (
-            'module = "webhooks.py"',
-            'module = "../core/webhooks.py"',
+            'module = "portability.py"',
+            'module = "../core/portability.py"',
             "must be a path relative to",
         ),
         (
-            'function = "current_tip"',
+            'function = "_activity_for_targets"',
             'function = "<module>"',
-            "stale exemption: core/webhooks.py::<module>",
+            "stale exemption: core/portability.py::<module>",
         ),
         (
             'label = "Undo"\nmodule = "undo.py"\nfunction = "undo"',
@@ -377,13 +367,13 @@ pattern = 'event\\["imported_at"\\] is not None'
 def test_an_entry_declared_twice_or_both_ways_fails(tmp_path):
     package_root = _tree_copy(tmp_path)
     target = package_root / CORE_FILE
-    guarded_twin = WEBHOOKS_ENTRY.replace("[[exempt]]", "[[guarded]]").replace(
+    guarded_twin = PORTABILITY_ENTRY.replace("[[exempt]]", "[[guarded]]").replace(
         'why = """', 'pattern = \'FROM activity\'\nwhy = """'
     )
     target.write_text(
         target.read_text(encoding="utf-8")
         + "\n"
-        + WEBHOOKS_ENTRY
+        + PORTABILITY_ENTRY
         + "\n"
         + guarded_twin,
         encoding="utf-8",
@@ -392,11 +382,12 @@ def test_an_entry_declared_twice_or_both_ways_fails(tmp_path):
     details = _details(package_root)
 
     assert any(
-        "core/webhooks.py::current_tip is declared twice as exempt" in d
+        "core/portability.py::_activity_for_targets is declared twice as exempt" in d
         for d in details
     ), details
     assert any(
-        "core/webhooks.py::current_tip is declared both guarded and exempt" in d
+        "core/portability.py::_activity_for_targets is declared both guarded and "
+        "exempt" in d
         for d in details
     ), details
 

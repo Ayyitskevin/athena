@@ -1,8 +1,8 @@
 """Core invariants for the opt-in blocked-issue close policy.
 
 The shared issue command is the enforcement point for REST, browser, board,
-bulk, MCP, and automation writes. These tests stay below those transports so a
-new adapter cannot accidentally invent weaker policy semantics.
+bulk, and MCP writes. These tests stay below those transports so a new adapter
+cannot accidentally invent weaker policy semantics.
 """
 
 import pytest
@@ -394,34 +394,6 @@ def test_project_only_move_that_implicitly_enters_done_category_is_still_a_close
     _assert_policy_error(rejected.value)
     unchanged = issues.get_issue(conn, target["id"])
     assert (unchanged["project_id"], unchanged["status"]) == (source["id"], "ready")
-    conn.close()
-
-
-def test_automation_actor_is_also_denied_and_cannot_request_override(tmp_path):
-    # WHY: the in-process automation bypasses issue ownership, not governance.
-    conn, admin, _, _, _ = _setup(tmp_path / "automation.db")
-    automation_actor = users.create_user(
-        conn,
-        email=issue_commands.AUTOMATION_ACTOR_EMAIL,
-        name="Automation",
-        is_agent=True,
-        commit=True,
-    )
-    governed = _project(conn, admin, "Governed", policy=True)
-    target = _issue(conn, admin, "Target", governed)
-    blocker = _issue(conn, admin, "Blocker", governed)
-    _block(conn, blocker, target, admin)
-
-    with pytest.raises(issue_commands.IssueCommandError) as rejected:
-        issue_commands.update_issue_as_automation(
-            conn,
-            actor_id=automation_actor["id"],
-            issue_id=target["id"],
-            status="done",
-        )
-
-    _assert_policy_error(rejected.value)
-    assert issues.get_issue(conn, target["id"])["status"] == "open"
     conn.close()
 
 

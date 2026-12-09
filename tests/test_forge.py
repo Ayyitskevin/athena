@@ -459,10 +459,10 @@ def test_registering_a_source_is_admin_only_and_the_secret_is_shown_once(tmp_pat
 
 def test_source_crud_requires_an_admin_scoped_token_not_just_the_role(tmp_path):
     # WHY: a bearer token's SCOPES bound what the admin holding it may do — the
-    # same boundary every parallel admin surface (webhooks, security, approvals,
-    # automation, users) enforces through require_admin. Before this fix the
-    # event-source routes checked only the admin ROLE, so an admin's read-scoped
-    # token could register a source and walk off with its evtsec_ signing secret.
+    # same boundary every parallel admin surface (security, approvals, users)
+    # enforces through require_admin. Before this fix the event-source routes
+    # checked only the admin ROLE, so an admin's read-scoped token could
+    # register a source and walk off with its evtsec_ signing secret.
     with TestClient(_app(tmp_path)) as c:
         _bootstrap(c)
         source = _source(c)  # registered by the header-trusted admin (control)
@@ -490,8 +490,10 @@ def test_source_crud_requires_an_admin_scoped_token_not_just_the_role(tmp_path):
         # The parallel admin surface already refused this token the same way —
         # this test mirrors that boundary onto the forge routes.
         assert (
-            c.post(
-                "/webhooks", json={"url": "http://localhost:9/x"}, headers=bearer
+            c.put(
+                "/approvals/policies/1",
+                json={"action_kind": "issue.close"},
+                headers=bearer,
             ).status_code
             == 403
         )

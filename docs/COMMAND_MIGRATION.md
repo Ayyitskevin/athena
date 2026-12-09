@@ -115,19 +115,15 @@ recorder that only attributes an event, so the app-level refusal recorders
 <!-- BEGIN GENERATED debtors:bare-actor-id (scripts/generate_command_debtors.py; do not edit by hand) -->
 | Command module | Takes `actor_id`, not the actor | Automation entry points |
 |---|---|---|
-| `athena.aegis.automation_commands` | `create_rule`, `set_rule_enabled`, `delete_rule` | — |
-| `athena.aegis.comment_commands` | — | `create_comment_as_automation` |
-| `athena.aegis.issue_commands` | — | `update_issue_as_automation`, `attach_label_as_automation`, `add_contributor_as_automation` |
 | `athena.aegis.project_commands` | `create_project`, `update_project`, `delete_project`, `set_project_visibility`, `add_project_member`, `remove_project_member` | — |
 | `athena.core.approval_commands` | `decide`, `set_policy`, `clear_policy`, `open_request` | — |
 | `athena.core.budget_commands` | `set_budget`, `clear_budget`, `record_exhaustion` | — |
 | `athena.core.oidc_commands` | `link_identity`, `unlink_identity` | — |
 | `athena.core.security_event_commands` | `record_failure` | — |
 | `athena.core.user_commands` | `create_user`, `set_user_role`, `set_user_agent` | — |
-| `athena.core.webhook_commands` | `register_webhook`, `set_webhook_active`, `delete_webhook` | — |
 | `athena.mentor.space_commands` | `create_space`, `edit_space`, `delete_space`, `set_space_visibility`, `add_space_member`, `remove_space_member` | — |
 
-*35 commands in 11 modules.*
+*25 commands in 7 modules.*
 <!-- END GENERATED debtors:bare-actor-id -->
 
 **Writes outside a command.** Every exception in `ALLOWED_TRANSPORT_WRITES` of
@@ -141,9 +137,6 @@ audit, forge delivery and the startup migration are documented as deliberate.
 <!-- BEGIN GENERATED debtors:outside-command (scripts/generate_command_debtors.py; do not edit by hand) -->
 | Transport | Writer it calls | Why the ownership check permits it |
 |---|---|---|
-| any transport | `athena.aegis.saved_filters.create_filter` | personal state |
-| any transport | `athena.aegis.saved_filters.update_filter` | personal state |
-| any transport | `athena.aegis.saved_filters.delete_filter` | personal state |
 | any transport | `athena.core.notifications.mark_read` | personal state |
 | any transport | `athena.core.notifications.mark_all_read` | personal state |
 | any transport | `athena.core.notifications.watch` | personal state |
@@ -165,7 +158,7 @@ audit, forge delivery and the startup migration are documented as deliberate.
 | `athena.aegis.forge_api` | `athena.aegis.forge.land_delivery` | the HMAC-verified delivery path writes imported history by design |
 | `athena.main` | `athena.core.db.migrate` | startup schema migration in the app lifespan; DDL, not a domain write |
 
-*23 writers.*
+*20 writers.*
 <!-- END GENERATED debtors:outside-command -->
 
 What neither table can see: authorization or uniqueness checks that run at the

@@ -7,10 +7,10 @@ resource's existence never leaks through a write attempt.
 
 The gates concentrate at choke points: _issue_for_write (issue mutations),
 issue_for_read (issue comments/attachments — visibility without modify rights),
-_project_for_sprint_write (sprint mutations), and _page_for_read (page mutations). These
-tests exercise each, plus the subtle cases: an issue owner who loses access when the
-project goes private, creating/moving into a hidden project, and linking to a hidden
-issue (an existence oracle, now closed).
+and _page_for_read (page mutations). These tests exercise each, plus the subtle
+cases: an issue owner who loses access when the project goes private,
+creating/moving into a hidden project, and linking to a hidden issue (an existence
+oracle, now closed).
 """
 
 from fastapi.testclient import TestClient
@@ -317,41 +317,6 @@ def test_container_writes_require_visibility_without_leak(tmp_path):
             == 200
         )
         assert client.delete(f"/spaces/{sid}", headers=H_CREATOR).status_code == 204
-
-
-# --- Sprint writes ---------------------------------------------------------
-
-
-def test_sprint_writes_require_visibility_without_leak(tmp_path):
-    db_file = tmp_path / "sp.db"
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap(client)
-        pid, _ = _private_project_with_issue(client, db_file)
-        # An outsider can't manage sprints AND gets 404 (not 403) — the private project's
-        # existence doesn't leak through a sprint-write attempt.
-        assert (
-            client.post(
-                f"/projects/{pid}/sprints", json={"name": "S"}, headers=H_OUTSIDER
-            ).status_code
-            == 404
-        )
-        # The creator can.
-        assert (
-            client.post(
-                f"/projects/{pid}/sprints", json={"name": "S"}, headers=H_CREATOR
-            ).status_code
-            == 201
-        )
-        # A member who CAN see the project but isn't its creator gets the honest 403 —
-        # sprint management stays creator-only, and they already know it exists.
-        conn = db.connect(db_file)
-        access.add_project_member(conn, pid, 3, added_by=2, commit=True)
-        assert (
-            client.post(
-                f"/projects/{pid}/sprints", json={"name": "S2"}, headers=H_OUTSIDER
-            ).status_code
-            == 403
-        )
 
 
 # --- Page / space writes ---------------------------------------------------

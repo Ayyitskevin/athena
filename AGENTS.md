@@ -56,7 +56,7 @@ app, runnable on the operator's machine or tailnet.
 AI agents alongside them.
 
 **Differentiator:** agents are first-class actors — scoped bearer tokens, MCP
-server, webhooks, idempotent writes, append-only activity log, run replay/lineage,
+server, idempotent writes, append-only activity log, run replay/lineage,
 delegation/contributors. The audit log is load-bearing, not decorative.
 
 **North star:** [`docs/VISION.md`](docs/VISION.md) — *mission control for a one-person
@@ -70,7 +70,7 @@ their agents, it doesn't belong here.
 | Module | Path | Role |
 |--------|------|------|
 | **Mentor** | `src/athena/mentor/` | Knowledge — spaces, page tree, versions, wikilinks |
-| **Aegis** | `src/athena/aegis/` | Work — issues, boards, sprints, labels, automation |
+| **Aegis** | `src/athena/aegis/` | Work — issues, boards, labels |
 | **core** | `src/athena/core/` | Shared auth, db, search, links, activity, portability |
 
 **In scope:** API-first design, self-host simplicity (single process, no JS build),
@@ -122,7 +122,7 @@ Therefore:
   the route module), so the same refusal can be a 422 in REST and a 400 in a
   form without the command knowing a transport exists. Every command module
   carries the target shape now — the last `status_code`-carrying holdouts
-  (`automation_commands`, `status_commands`, `agent_commands`,
+  (`status_commands`, `agent_commands`,
   `attachment_commands`, and `project_commands`' access errors) were migrated
   2026-08-24, so `grep -l status_code src/athena/*/*commands*.py` returns
   nothing, and that grep — not this sentence — stays the authority. Do not
@@ -285,7 +285,7 @@ src/athena/
   main.py    app factory: create_app(), deployment boundary, health, wiring
   middleware.py  request middleware the app factory installs
   request_log.py  the outermost layer: one log line per request, X-Request-Id
-  background.py  which process runs the webhook and automation loops (a lock)
+  background.py  which process runs the background loops (a lock)
   agent_openapi.py  the agent-facing OpenAPI document (/openapi-agent.json)
   guide.py   seeds the Field Guide as a space
   demo.py    athena-demo: a disposable, seeded review workspace

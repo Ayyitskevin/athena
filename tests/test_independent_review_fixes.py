@@ -7,8 +7,6 @@ A2  A password login racing a reset could open a session on the old password,
 V1  The download authorized one attachment row and served the bytes of another
     read (an id reused between the two); and the space export inlined any
     attachment a page named, whoever was exporting.
-B1  A webhook's whole URL, credentials and all, went into the audit log that
-    every other webhook is sent.
 H   Hidden work showed through what an agent sees: whether a parent waits on
     its owner, the work query's has: atoms, and the moment and count of the
     children_done notice. These are tested through the REST surface athena-mcp
@@ -21,19 +19,15 @@ import base64
 import json
 
 from fastapi.testclient import TestClient
-import pytest
 
 from athena import config
 from athena.core import (
-    activity,
     attachments,
     db,
     oidc_flow,
     passwords,
     sessions,
     users,
-    webhook_commands,
-    webhooks,
 )
 from support import (
     ADMIN,
@@ -344,61 +338,6 @@ def test_deleting_an_attachment_row_reads_it_once(tmp_path, monkeypatch):
     finally:
         conn.rollback()
         conn.close()
-
-
-# --- B1: where a webhook points, never its credential ------------------------
-
-
-@pytest.mark.parametrize(
-    ("url", "where"),
-    [
-        (
-            "https://user:pw@93.184.216.34:8443/T0/B1/s3cr3t?token=abc#f",
-            "https://93.184.216.34:8443",
-        ),
-        (
-            "https://Hooks.Example.com/services/T0/B1/s3cr3t",
-            "https://hooks.example.com",
-        ),
-        ("http://[2001:db8::1]:9000/x?k=v", "http://[2001:db8::1]:9000"),
-        ("https://93.184.216.34:notaport/x", "(a URL that does not parse)"),
-        ("no scheme at all", "(a URL that does not parse)"),
-    ],
-)
-def test_a_destination_keeps_scheme_host_and_port_only(url, where):
-    assert webhook_commands.destination(url) == where
-
-
-def test_a_webhook_credential_reaches_no_audit_row_and_no_other_webhook(tmp_path):
-    secret_url = "https://user:pw@93.184.216.34:8443/T0/B1/s3cr3t?token=abc"
-    app, db_file = make_app(tmp_path)
-    with TestClient(app) as client:
-        bootstrap(client)
-        watcher = client.post(
-            "/webhooks", json={"url": "https://93.184.216.34/watch"}, headers=ADMIN
-        )
-        assert watcher.status_code == 201, watcher.text
-        made = client.post("/webhooks", json={"url": secret_url}, headers=ADMIN)
-        assert made.status_code == 201, made.text
-        hook = made.json()["id"]
-        client.patch(f"/webhooks/{hook}", json={"active": False}, headers=ADMIN)
-        assert client.delete(f"/webhooks/{hook}", headers=ADMIN).status_code == 204
-
-    (registered,) = [
-        row
-        for row in events(db_file, webhook_commands.VERB_REGISTERED)
-        if row["target_id"] == hook
-    ]
-    assert registered["detail"] == "https://93.184.216.34:8443"
-    conn = db.connect(db_file)
-    try:
-        rows = activity.list_events(conn, after_id=0, limit=500)
-        sent = [webhooks._event_payload(row) for row in rows]
-    finally:
-        conn.close()
-    for leaked in ("user:pw", "pw@", "s3cr3t", "token=abc", "/T0/"):
-        assert all(leaked not in str(row["detail"]) for row in rows), leaked
-        assert all(leaked not in str(payload) for payload in sent), leaked
 
 
 # --- H: hidden work does not show through an agent's reads -------------------

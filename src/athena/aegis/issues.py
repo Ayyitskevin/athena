@@ -288,7 +288,7 @@ def update_issue(
 def update_status(conn: sqlite3.Connection, issue_id: int, status: str) -> dict | None:
     """Move an issue to a new status. Thin data-layer wrapper over update_issue.
 
-    User-facing and automation writes go through issue_commands so this mutation
+    User-facing writes go through issue_commands so this mutation
     and its audit event share one transaction.
     """
     return update_issue(conn, issue_id, status=status, commit=True)
@@ -900,7 +900,7 @@ def list_issues(
       (which hands back None for an admin, skipping the clause entirely).
     - limit / offset: page the result at the SQL level. limit=None (the default)
       returns every match — the historical behaviour every internal/aggregate caller
-      relies on (board, dashboard, saved filters, search resolution). The REST list
+      relies on (board, dashboard, search resolution). The REST list
       endpoint passes a bounded limit so an anonymous caller can't pull the whole
       table in one request; offset walks the pages. Ordering is stable (id ASC) so
       paging is well-defined.

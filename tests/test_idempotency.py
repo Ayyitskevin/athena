@@ -378,7 +378,7 @@ def test_concurrent_same_key_executes_once_and_waiter_replays(tmp_path, monkeypa
     lock = threading.Lock()
     calls = {"count": 0}
 
-    @app.post("/automation/idempotency-probe")
+    @app.post("/labels/idempotency-probe")
     def probe():
         with lock:
             calls["count"] += 1
@@ -388,7 +388,7 @@ def test_concurrent_same_key_executes_once_and_waiter_replays(tmp_path, monkeypa
             {"result": "once"},
             status_code=201,
             headers={
-                "Location": "/automation/idempotency-probe/1",
+                "Location": "/labels/idempotency-probe/1",
                 "ETag": '"probe-v1"',
                 "Set-Cookie": "must-not-be-replayed=secret",
             },
@@ -411,7 +411,7 @@ def test_concurrent_same_key_executes_once_and_waiter_replays(tmp_path, monkeypa
         with ThreadPoolExecutor(max_workers=1) as pool:
             owner_future = pool.submit(
                 client.post,
-                "/automation/idempotency-probe",
+                "/labels/idempotency-probe",
                 headers=headers,
             )
             # A dispatch failure must wake us even if the handler never ran.
@@ -427,7 +427,7 @@ def test_concurrent_same_key_executes_once_and_waiter_replays(tmp_path, monkeypa
                         f"owner returned HTTP {early.status_code} before the duplicate"
                     )
                 waiter_response = client.post(
-                    "/automation/idempotency-probe", headers=headers
+                    "/labels/idempotency-probe", headers=headers
                 )
             finally:
                 release.set()  # Unblock the owner if the test exits before the duplicate claim.
@@ -439,7 +439,7 @@ def test_concurrent_same_key_executes_once_and_waiter_replays(tmp_path, monkeypa
     assert owner_response.json() == waiter_response.json() == {"result": "once"}
     assert owner_response.headers.get("idempotent-replay") is None
     assert waiter_response.headers["idempotent-replay"] == "true"
-    assert waiter_response.headers["location"] == "/automation/idempotency-probe/1"
+    assert waiter_response.headers["location"] == "/labels/idempotency-probe/1"
     assert waiter_response.headers["etag"] == '"probe-v1"'
     assert "set-cookie" in owner_response.headers
     assert "set-cookie" not in waiter_response.headers
@@ -452,7 +452,7 @@ def test_concurrent_wait_timeout_never_runs_a_second_handler(tmp_path):
     release = threading.Event()
     calls = {"count": 0}
 
-    @app.post("/automation/slow-probe")
+    @app.post("/labels/slow-probe")
     def probe():
         calls["count"] += 1
         entered.set()
@@ -463,11 +463,11 @@ def test_concurrent_wait_timeout_never_runs_a_second_handler(tmp_path):
         _bootstrap(client)
         headers = {"Idempotency-Key": "slow", **H1}
         with ThreadPoolExecutor(max_workers=2) as pool:
-            owner = pool.submit(client.post, "/automation/slow-probe", headers=headers)
+            owner = pool.submit(client.post, "/labels/slow-probe", headers=headers)
             try:
                 # Allow slow CI setup; the duplicate's runtime wait stays 50 ms.
                 assert entered.wait(timeout=15)
-                waiting = client.post("/automation/slow-probe", headers=headers)
+                waiting = client.post("/labels/slow-probe", headers=headers)
                 assert waiting.status_code == 409
                 assert waiting.json()["code"] == "idempotency_in_progress"
                 assert waiting.headers["retry-after"] == "1"
@@ -477,7 +477,7 @@ def test_concurrent_wait_timeout_never_runs_a_second_handler(tmp_path):
                 release.set()
             first = owner.result(timeout=15)
 
-        replay = client.post("/automation/slow-probe", headers=headers)
+        replay = client.post("/labels/slow-probe", headers=headers)
 
     assert first.status_code == 200
     assert replay.status_code == 200
@@ -726,13 +726,7 @@ def test_secret_bearing_creation_routes_reject_keys_without_persisting_secret(tm
             client.post(
                 "/tokens", json={"name": "unsafe", "scopes": ["admin"]}, headers=headers
             ),
-            client.post(
-                "/webhooks",
-                json={"url": "https://example.com/events"},
-                headers=headers,
-            ),
             client.post("/settings/tokens", headers=headers),
-            client.post("/admin/webhooks", headers=headers),
         ]
 
         for response in responses:
@@ -743,7 +737,6 @@ def test_secret_bearing_creation_routes_reject_keys_without_persisting_secret(tm
     try:
         assert conn.execute("SELECT COUNT(*) FROM idempotency_keys").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM webhooks").fetchone()[0] == 0
     finally:
         conn.close()
 
@@ -789,15 +782,15 @@ def test_unhandled_owner_failure_becomes_indeterminate(tmp_path):
     db_path = tmp_path / "unknown.db"
     app = create_app(db_path)
 
-    @app.post("/automation/explodes")
+    @app.post("/labels/explodes")
     def explodes():
         raise RuntimeError("simulated worker failure")
 
     with TestClient(app, raise_server_exceptions=False) as client:
         _bootstrap(client)
         headers = {"Idempotency-Key": "unknown-outcome", **H1}
-        first = client.post("/automation/explodes", headers=headers)
-        retry = client.post("/automation/explodes", headers=headers)
+        first = client.post("/labels/explodes", headers=headers)
+        retry = client.post("/labels/explodes", headers=headers)
 
     assert first.status_code == 500
     assert retry.status_code == 409
@@ -992,15 +985,15 @@ def test_oversized_success_response_becomes_indeterminate(tmp_path):
     db_path = tmp_path / "response-bound.db"
     app = create_app(db_path, idempotency_max_response_bytes=8)
 
-    @app.post("/automation/large-response")
+    @app.post("/labels/large-response")
     def large_response():
         return JSONResponse({"value": "larger than eight bytes"})
 
     with TestClient(app, raise_server_exceptions=False) as client:
         _bootstrap(client)
         headers = {"Idempotency-Key": "bounded-response", **H1}
-        first = client.post("/automation/large-response", headers=headers)
-        retry = client.post("/automation/large-response", headers=headers)
+        first = client.post("/labels/large-response", headers=headers)
+        retry = client.post("/labels/large-response", headers=headers)
 
     assert first.status_code == 500
     assert retry.status_code == 409
@@ -1184,19 +1177,12 @@ def test_cookie_session_secret_forms_reject_keys_before_mutating(tmp_path):
             data={"name": "must-not-exist", "scope_admin": "1"},
             headers=headers,
         )
-        webhook_response = client.post(
-            "/admin/webhooks",
-            data={"url": "https://example.com/events"},
-            headers=headers,
-        )
 
-    for response in (token_response, webhook_response):
-        assert response.status_code == 400
-        assert "one-time secret" in response.json()["detail"]
+    assert token_response.status_code == 400
+    assert "one-time secret" in token_response.json()["detail"]
     conn = db.connect(db_path)
     try:
         assert conn.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM webhooks").fetchone()[0] == 0
     finally:
         conn.close()
 
@@ -1222,31 +1208,27 @@ def test_first_user_bootstrap_cannot_silently_ignore_key(tmp_path):
         conn.close()
 
 
-def test_sprint_mutation_supports_durable_replay(tmp_path):
-    with TestClient(create_app(tmp_path / "sprint-replay.db")) as client:
+def test_project_mutation_supports_durable_replay(tmp_path):
+    with TestClient(create_app(tmp_path / "project-replay.db")) as client:
         _bootstrap(client)
         project = client.post(
-            "/projects", json={"name": "Ops", "key": "OPS"}, headers=H1
+            "/projects", json={"name": "Original", "key": "OPS"}, headers=H1
         ).json()
-        sprint = client.post(
-            f"/projects/{project['id']}/sprints",
-            json={"name": "Original"},
-            headers=H1,
-        ).json()
-        headers = {"Idempotency-Key": "rename-sprint", **H1}
+        headers = {"Idempotency-Key": "rename-project", **H1}
 
         first = client.patch(
-            f"/sprints/{sprint['id']}",
+            f"/projects/{project['id']}",
             json={"name": "Renamed"},
             headers=headers,
         )
         replay = client.patch(
-            f"/sprints/{sprint['id']}",
+            f"/projects/{project['id']}",
             json={"name": "Renamed"},
             headers=headers,
         )
 
     assert first.status_code == 200
+    assert first.json()["name"] == "Renamed"
     assert replay.status_code == 200
     assert replay.json() == first.json()
     assert replay.headers["idempotent-replay"] == "true"
@@ -1264,19 +1246,21 @@ def test_role_downgrade_fences_admin_response_replay(tmp_path):
             "/tokens", json={"name": "admin-agent", "scopes": ["admin"]}, headers=H1
         ).json()["token"]
         bearer = {"Authorization": f"Bearer {admin_token}"}
-        webhook = client.post(
-            "/webhooks",
-            json={"url": "https://93.184.216.34/events"},
+        # An admin-only write whose answer carries an account's email.
+        viewer = client.post(
+            "/users",
+            json={"email": "viewer@example.com", "name": "Viewer", "role": "member"},
             headers=H1,
         ).json()
-        keyed = {"Idempotency-Key": "admin-webhook-edit", **bearer}
+        keyed = {"Idempotency-Key": "admin-role-edit", **bearer}
 
-        first = client.patch(
-            f"/webhooks/{webhook['id']}",
-            json={"active": False},
+        first = client.put(
+            f"/users/{viewer['id']}/role",
+            json={"role": "viewer"},
             headers=keyed,
         )
         assert first.status_code == 200
+        assert "example.com" in first.text
         assert (
             client.put(
                 "/users/1/role",
@@ -1286,14 +1270,14 @@ def test_role_downgrade_fences_admin_response_replay(tmp_path):
             == 200
         )
 
-        normal = client.patch(
-            f"/webhooks/{webhook['id']}",
-            json={"active": False},
+        normal = client.put(
+            f"/users/{viewer['id']}/role",
+            json={"role": "viewer"},
             headers=bearer,
         )
-        retry = client.patch(
-            f"/webhooks/{webhook['id']}",
-            json={"active": False},
+        retry = client.put(
+            f"/users/{viewer['id']}/role",
+            json={"role": "viewer"},
             headers=keyed,
         )
 

@@ -226,8 +226,7 @@ next observer and never fails the read.
   counts nothing.
 - **Nothing is released.** The row stays until its holder clears it with
   `complete_claim`, an admin settles it (below), or the next claim replaces it
-  (ruling K1). Automation never fires
-  on `lease_lapsed`, and it does not reset a schedule's inactivity clock.
+  (ruling K1).
 
 For an account without admin authority, the attention ranking's
 `claim_needs_attention` rows are the claims it holds plus, on issues it can see,

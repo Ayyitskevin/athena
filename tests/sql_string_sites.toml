@@ -13,12 +13,11 @@
 # is not there for the next site to take unseen.
 
 [sites]
-"src/athena/aegis/automation.py" = 7
 "src/athena/aegis/claim_handoffs.py" = 1
 "src/athena/aegis/comments.py" = 1
 "src/athena/aegis/dashboard.py" = 6
 "src/athena/aegis/delegations.py" = 2
-"src/athena/aegis/dependencies.py" = 5
+"src/athena/aegis/dependencies.py" = 3
 "src/athena/aegis/desk.py" = 4
 "src/athena/aegis/fence_overlaps.py" = 1
 "src/athena/aegis/fleet_attention.py" = 3
@@ -44,9 +43,8 @@
 "src/athena/aegis/review_request_projection.py" = 2
 "src/athena/aegis/rollups.py" = 2
 "src/athena/aegis/run_state.py" = 7
-"src/athena/aegis/saved_filters.py" = 1
 "src/athena/aegis/similar_issues.py" = 1
-"src/athena/aegis/sprints.py" = 2
+"src/athena/aegis/sprints.py" = 1
 "src/athena/aegis/statuses.py" = 1
 "src/athena/aegis/work_context.py" = 5
 "src/athena/aegis/work_progress.py" = 6
@@ -66,7 +64,6 @@
 "src/athena/core/labels.py" = 3
 "src/athena/core/links.py" = 4
 "src/athena/core/maintenance_commands.py" = 3
-"src/athena/core/mentions.py" = 1
 "src/athena/core/notifications.py" = 10
 "src/athena/core/portability.py" = 11
 "src/athena/core/recovery.py" = 1
@@ -76,7 +73,6 @@
 "src/athena/core/security_events.py" = 2
 "src/athena/core/tokens.py" = 2
 "src/athena/core/users.py" = 2
-"src/athena/core/webhooks.py" = 4
 "src/athena/core/workers.py" = 1
 "src/athena/demo.py" = 1
 "src/athena/mentor/page_drafts.py" = 1

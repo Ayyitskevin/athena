@@ -14,8 +14,8 @@ would rot silently, each pinned:
   existence oracle for hidden things;
 * **the bound is disclosed** — a cut list says what it cut, like every other
   bounded read here;
-* **every surface agrees** — REST (both kinds), the work-context packet, and
-  MCP all serve the same derivation.
+* **every surface agrees** — the work-context packet, read over REST or
+  through MCP, serves the same derivation the function gives.
 """
 
 import pytest
@@ -150,6 +150,26 @@ def test_a_missing_or_hidden_focus_is_the_same_empty_answer(conn, world):
     assert missing["focus"] is None and missing["items"] == []
 
 
+def test_the_derivation_answers_for_both_kinds_and_clamps_its_limit(conn, world):
+    issue_side = graph.related_items(
+        conn, kind="issue", node_id=world["focus"], actor={"id": 1}
+    )
+    assert [i["id"] for i in issue_side["items"]] == [world["twin"], world["half"]]
+    # The page side: Hub A is cited by focus, twin, half, and linked — all
+    # direct neighbours — so its related list holds what co-cites Hub B
+    # beside it, minus anything already linked to Hub A.
+    page_side = graph.related_items(
+        conn, kind="page", node_id=world["hub_a"], actor={"id": 1}, limit=3
+    )
+    assert page_side["focus"] == {"kind": "page", "id": world["hub_a"]}
+    assert page_side["limit"] == 3
+    # limit is clamped, not trusted.
+    clamped = graph.related_items(
+        conn, kind="issue", node_id=world["focus"], actor={"id": 1}, limit=9999
+    )
+    assert clamped["limit"] == graph.MAX_RELATED_LIMIT
+
+
 # --- visibility: absent, and non-conducting ----------------------------------
 
 
@@ -197,29 +217,6 @@ def test_hidden_things_neither_appear_nor_conduct(world, tmp_path):
 # --- the surfaces ------------------------------------------------------------
 
 
-def test_both_rest_routes_serve_the_derivation(world):
-    with TestClient(world["app"]) as c:
-        issue_side = c.get(f"/issues/{world['focus']}/related", headers=H1)
-        assert issue_side.status_code == 200
-        assert [i["id"] for i in issue_side.json()["items"]] == [
-            world["twin"],
-            world["half"],
-        ]
-        # The page side: Hub A is cited by focus, twin, half, and linked — all
-        # direct neighbours — so its related list holds what co-cites Hub B
-        # beside it, minus anything already linked to Hub A.
-        page_side = c.get(f"/pages/{world['hub_a']}/related", headers=H1)
-        assert page_side.status_code == 200
-        assert page_side.json()["focus"] == {"kind": "page", "id": world["hub_a"]}
-        # And a hidden/missing focus 404s at the route, same as its siblings.
-        assert c.get("/issues/99999/related", headers=H1).status_code == 404
-        # limit is clamped, not trusted.
-        clamped = c.get(
-            f"/issues/{world['focus']}/related?limit=9999", headers=H1
-        ).json()
-        assert clamped["limit"] == graph.MAX_RELATED_LIMIT
-
-
 def test_the_work_context_packet_carries_the_section(world):
     with TestClient(world["app"]) as c:
         packet = c.get(f"/issues/{world['focus']}/work-context", headers=H1).json()
@@ -232,14 +229,12 @@ def test_the_work_context_packet_carries_the_section(world):
         assert "references" in packet
 
 
-def test_mcp_serves_the_same_answer_for_both_kinds(world):
+def test_mcp_reads_the_same_answer_in_the_work_context(world):
     with TestClient(world["app"]) as tc:
         tc.headers.update(H1)
         client = AthenaClient(client=tc)
-        issue_side = client.related_items("issue", world["focus"])
-        assert [i["id"] for i in issue_side["items"]] == [
+        packet = client.get_issue_work_context(str(world["focus"]))
+        assert [i["id"] for i in packet["related"]["items"]] == [
             world["twin"],
             world["half"],
         ]
-        page_side = client.related_items("page", world["hub_a"], limit=3)
-        assert page_side["limit"] == 3

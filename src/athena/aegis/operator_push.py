@@ -21,7 +21,7 @@ measured runs two agents asked three questions within ten seconds; the
 operator opened Athena on the first push and answered all three, and the
 other two pushes then opened a second session that found nothing to do.
 
-It posts through the webhook subsystem's poster (pinned address, no
+It posts through ``core/outbound``'s poster (pinned address, no
 redirects, private hosts only by ``ATHENA_EGRESS_PRIVATE_HOSTS``) and runs as
 a background loop in the one process that holds the loops' lock.
 """
@@ -40,7 +40,7 @@ import sqlite3
 
 from athena import config
 from athena.aegis import fleet_attention
-from athena.core import db, users, webhooks
+from athena.core import db, outbound, users
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +210,7 @@ def push_pass(db_path: str | Path) -> int:
             url=config.NOTIFY_URL,
             fmt=config.NOTIFY_FORMAT,
             base=config.public_base_url(),
-            poster=webhooks.urllib_poster(config.WEBHOOK_TIMEOUT_SECONDS),
+            poster=outbound.urllib_poster(config.WEBHOOK_TIMEOUT_SECONDS),
         )
     finally:
         conn.close()

@@ -12,9 +12,8 @@
 limit = 20
 
 [functions]
-"src/athena/aegis/automation.py::_perform_action" = 28
 "src/athena/aegis/desk.py::next_moves" = 27
-"src/athena/aegis/issue_commands.py::_update_issue" = 34
+"src/athena/aegis/issue_commands.py::_update_issue" = 32
 "src/athena/aegis/issue_narrative.py::_build" = 29
 "src/athena/aegis/lease_commands.py::_normalize_completion_report" = 28
 "src/athena/aegis/lease_commands.py::claim_issue" = 21
@@ -23,9 +22,9 @@ limit = 20
 "src/athena/core/attachments.py::reconcile_storage" = 23
 "src/athena/core/etag.py::parse_if_match" = 23
 "src/athena/core/forge_events.py::parse_github" = 22
-"src/athena/main.py::create_app" = 47
+"src/athena/main.py::create_app" = 45
 "src/athena/mcp/server.py::declare" = 22
 "src/athena/mcp/tools_admin.py::register_admin_tools" = 39
-"src/athena/mcp/tools_read.py::register_read_tools" = 58
-"src/athena/mcp/tools_work.py::register_work_tools" = 48
+"src/athena/mcp/tools_read.py::register_read_tools" = 47
+"src/athena/mcp/tools_work.py::register_work_tools" = 40
 "src/athena/middleware.py::__call__" = 43

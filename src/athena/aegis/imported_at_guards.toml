@@ -16,34 +16,6 @@
 #                constant. An exempt reader that stops reading the trail fails
 #                as stale.
 
-# --- automation.py -----------------------------------------------------------
-
-# The scan opts into native-only at the call site (H-0.3); the
-# guard itself lives in list_events' native_only branch.
-[[mechanism]]
-label = "Automation scan"
-module = "automation.py"
-function = "process_pending"
-pattern = 'native_only=True'
-
-[[guarded]]
-module = "automation.py"
-function = "_schedule_target_query"
-pattern = 'AND a\.imported_at IS NULL'
-why = """\
-    the inactive_for schedule condition measures NATIVE inactivity: a forge \
-    delivery or import bundle is foreign history and must not reset the \
-    clock on work it never touched (the schedule twin of the event scan's \
-    native_only guard)"""
-
-[[exempt]]
-module = "automation.py"
-function = "_already_fired"
-why = """\
-    run-scoped existence check; imported rows carry NULL run coordinates \
-    (activity.record enforces), so foreign history can never satisfy run_id \
-    = ?"""
-
 # --- claim_handoffs.py -------------------------------------------------------
 
 [[exempt]]

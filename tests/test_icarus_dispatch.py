@@ -29,14 +29,14 @@ from fastapi.testclient import TestClient
 import athena.main as athena_main
 from athena import config
 from athena.aegis import icarus_commands
-from athena.core import access, activity, db, dispatch, webhooks
+from athena.core import access, activity, db, dispatch, outbound
 from athena.core.deps import get_conn
 from athena.main import create_app
 from athena.mcp.client import AthenaClient
 
 H1 = {"X-Athena-Actor": "1"}
 SECRET = "icarus-test-secret"
-# A literal public address, like the webhook tests use: the SSRF guard resolves the
+# A literal public address: the SSRF guard resolves the
 # host, and a sandbox without DNS must not turn every dispatch into a refusal.
 ICARUS_URL = "https://93.184.216.34"
 
@@ -73,7 +73,7 @@ def _issue(client, title="ship it", headers=H1):
 
 
 def _accepting_poster(run_id="icarus-run-1", record=None):
-    """A stub executor that accepts. Mirrors how the webhook tests inject one."""
+    """A stub executor that accepts."""
 
     def poster(url, body, headers):
         if record is not None:
@@ -187,7 +187,7 @@ def test_a_dispatch_records_what_athena_asked_and_what_it_was_told(tmp_path):
     }
     # Signed with the shared secret, and carrying the key that makes a retry
     # single-flight on both sides.
-    assert headers["X-Athena-Signature"] == webhooks.sign(SECRET, body)
+    assert headers["X-Athena-Signature"] == outbound.sign(SECRET, body)
     assert headers["Idempotency-Key"] == record["idempotency_key"]
 
     assert len(_events(db_file, dispatch.VERB_REQUESTED)) == 1
@@ -322,7 +322,7 @@ def test_callback_authentication_precedes_json_parsing_and_database(
     }
     good_headers = {
         "Content-Type": "application/json",
-        "X-Athena-Signature": webhooks.sign(SECRET, malformed),
+        "X-Athena-Signature": outbound.sign(SECRET, malformed),
     }
     with TestClient(app) as c:
         unsigned = c.post(
@@ -340,7 +340,7 @@ def test_callback_authentication_precedes_json_parsing_and_database(
             content=invalid_utf8,
             headers={
                 "Content-Type": "application/json",
-                "X-Athena-Signature": webhooks.sign(SECRET, invalid_utf8),
+                "X-Athena-Signature": outbound.sign(SECRET, invalid_utf8),
             },
         )
         non_ascii = c.post(
@@ -1096,7 +1096,7 @@ def test_dispatching_is_metered_and_gated_like_any_other_write(tmp_path):
 def test_the_rest_route_dispatches_and_lists(tmp_path, monkeypatch):
     # The command tests inject a poster directly; this one exercises the real route
     # wiring, with the transport stubbed so no test ever reaches the network.
-    monkeypatch.setattr(webhooks, "urllib_poster", lambda timeout: _accepting_poster())
+    monkeypatch.setattr(outbound, "urllib_poster", lambda timeout: _accepting_poster())
     app, _ = _app(tmp_path)
     with TestClient(app) as c:
         _bootstrap(c)
@@ -1236,7 +1236,7 @@ def test_dispatch_reads_cannot_bypass_private_issue_visibility(tmp_path, monkeyp
             {"icarus_run_id": f"visible-test-{envelope['dispatch_id']}"}
         )
 
-    monkeypatch.setattr(webhooks, "urllib_poster", lambda timeout: poster)
+    monkeypatch.setattr(outbound, "urllib_poster", lambda timeout: poster)
     app, _ = _app(tmp_path, "dispatch-visibility.db")
     with TestClient(app) as c:
         _bootstrap(c)
@@ -1450,7 +1450,7 @@ def test_an_approved_gate_is_recorded_on_the_dispatch(tmp_path, monkeypatch):
     # The dispatch carries the approval state it was authorized under, and that
     # state is part of the digest — so "this ran with an approval" is checkable
     # later rather than being a story told after the fact.
-    monkeypatch.setattr(webhooks, "urllib_poster", lambda timeout: _accepting_poster())
+    monkeypatch.setattr(outbound, "urllib_poster", lambda timeout: _accepting_poster())
     app, _ = _app(tmp_path)
     with TestClient(app) as c:
         _bootstrap(c)
@@ -1504,7 +1504,7 @@ def test_a_close_gate_and_a_dispatch_gate_are_separate_intents(tmp_path, monkeyp
     def _distinct_run_poster(url, body, headers):
         return True, json.dumps({"icarus_run_id": f"icarus-run-{next(runs)}"})
 
-    monkeypatch.setattr(webhooks, "urllib_poster", lambda timeout: _distinct_run_poster)
+    monkeypatch.setattr(outbound, "urllib_poster", lambda timeout: _distinct_run_poster)
     app, _ = _app(tmp_path)
     with TestClient(app) as c:
         _bootstrap(c)
@@ -1878,7 +1878,7 @@ def test_dispatch_requires_a_configured_executor(tmp_path, monkeypatch):
 
 def test_egress_reuses_the_ssrf_guard(tmp_path, monkeypatch):
     # A control plane that can be made to POST anywhere is a probe. The dispatch
-    # URL goes through the same validation webhooks use, and a blocked target is
+    # URL goes through the same guard as every outbound POST, and a blocked target is
     # recorded as undeliverable rather than attempted.
     monkeypatch.setattr(config, "ICARUS_URL", "http://127.0.0.1:9")
     app, db_file = _app(tmp_path)

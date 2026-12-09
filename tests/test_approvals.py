@@ -257,51 +257,15 @@ def test_the_retry_revalidates_rather_than_replaying(tmp_path):
         assert c.get(f"/approvals/{request_id}", headers=H1).json()["consumed_at"]
 
 
-def test_humans_and_automation_are_not_gated(tmp_path):
-    from athena.aegis import automation
-
-    app, db_file = _app(tmp_path)
+def test_humans_are_not_gated(tmp_path):
+    app, _ = _app(tmp_path)
     with TestClient(app) as c:
         _bootstrap(c)
         # Gating the admin would be odd, but it proves the gate follows the POLICY,
         # not the actor's kind: an ungated human closes freely.
         issue = c.post("/issues", json={"title": "human"}, headers=H1).json()
         assert _close(c, issue["id"], H1).status_code == 200
-
-        conn = db.connect(db_file)
-        system_id = automation.system_actor_id(conn)
-        conn.commit()
-        conn.close()
-        # Even fully gated, the operator's own automation must never wait on the
-        # operator: rule firings go through the ungated command path.
-        _gate(c, system_id)
-        conn = db.connect(db_file)
-        automation.create_rule(
-            conn,
-            name="close it",
-            trigger_verb="created",
-            action_type="set_status",
-            action_params={"status": "done"},
-            created_by=1,
-            commit=True,
-        )
-        conn.commit()
-        conn.close()
-        target = c.post("/issues", json={"title": "auto close"}, headers=H1).json()
-        conn = db.connect(db_file)
-        fired = automation.process_pending(
-            conn,
-            executor=lambda cx, r, e: automation.execute_action(
-                cx, r, e, actor_id=automation.system_actor_id(cx)
-            ),
-        )
-        conn.commit()
-        conn.close()
-        # Two `created` events were pending (the human issue's and the target's),
-        # so the rule fires twice. What matters is that a fully gated automation
-        # actor completed both closes without ever queuing an ask.
-        assert fired == 2
-        assert _status(c, target["id"]) == "done"
+        assert _status(c, issue["id"]) == "done"
         assert c.get("/approvals", headers=H1).json() == []
 
 

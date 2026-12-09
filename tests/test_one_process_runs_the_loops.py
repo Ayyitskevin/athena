@@ -1,9 +1,14 @@
 """The background loops run in one process, and only once it is bound (H13).
 
 WHY (OPS-5): a second ``athena-serve`` on a port already in use ran the
-webhook and automation loops before it failed to bind, so 30 events gave 47
-deliveries; and a second process on another port ran them for as long as it
-lived, with no warning.
+background loops before it failed to bind, and did again what the first
+process's loops had done; and a second process on another port ran them for
+as long as it lived, with no warning.
+
+The app's one loop is the operator push, on while a topic is configured; the
+tests put a probe in its place. What holds between an enabled loop and a
+disabled one takes two, so that test hands a pair to ``background.Loops`` as
+the app does.
 
 Now a server starts the loops itself after its listener is bound, and only
 the process holding an exclusive lock on ``<database>.loops.lock`` runs
@@ -27,8 +32,8 @@ from fastapi.testclient import TestClient
 import uvicorn
 
 from athena import background, config, ops
-from athena.aegis import automation
-from athena.core import db, webhooks
+from athena.aegis import operator_push
+from athena.core import db
 from athena.main import create_app
 
 
@@ -51,12 +56,11 @@ class _Probe:
 
 @pytest.fixture
 def probes(monkeypatch):
-    delivery, rules = _Probe(), _Probe()
-    monkeypatch.setattr(config, "WEBHOOK_DELIVERY_ENABLED", True)
-    monkeypatch.setattr(config, "AUTOMATION_ENABLED", True)
-    monkeypatch.setattr(webhooks, "delivery_loop", delivery.run)
-    monkeypatch.setattr(automation, "process_loop", rules.run)
-    return delivery, rules
+    """The app's loops, each replaced by a probe and turned on."""
+    push = _Probe()
+    monkeypatch.setattr(config, "NOTIFY_URL", "https://ntfy.example/ops")
+    monkeypatch.setattr(operator_push, "push_loop", push.run)
+    return (push,)
 
 
 def _ran(*probes: _Probe) -> bool:
@@ -90,10 +94,7 @@ def test_the_process_that_holds_the_lock_runs_the_loops_and_says_so(
         assert lock.read_bytes() == b""
 
     assert all(probe.stopped.is_set() for probe in probes)
-    assert _lines(caplog) == [
-        "background loops: webhook delivery started, automation started, "
-        "operator push disabled"
-    ]
+    assert _lines(caplog) == ["background loops: operator push started"]
 
 
 def test_a_second_process_serves_without_the_loops_and_says_so_once(
@@ -103,9 +104,8 @@ def test_a_second_process_serves_without_the_loops_and_says_so_once(
     caplog.set_level(logging.INFO, logger="athena")
     with TestClient(create_app(database)) as first:
         assert all(probe.started.wait(timeout=2) for probe in probes)
-        second_delivery, second_rules = _Probe(), _Probe()
-        monkeypatch.setattr(webhooks, "delivery_loop", second_delivery.run)
-        monkeypatch.setattr(automation, "process_loop", second_rules.run)
+        second_push = _Probe()
+        monkeypatch.setattr(operator_push, "push_loop", second_push.run)
         caplog.clear()
 
         with TestClient(create_app(database)) as second:
@@ -117,7 +117,7 @@ def test_a_second_process_serves_without_the_loops_and_says_so_once(
                 "database": "ok",
                 "background_loops": "standby",
             }
-            assert not _ran(second_delivery, second_rules)
+            assert not _ran(second_push)
             assert first.get("/readyz").json()["background_loops"] == "running"
 
         assert _lines(caplog) == [
@@ -142,7 +142,7 @@ def test_the_lock_is_given_up_when_its_holder_stops(tmp_path, probes):
 
     with TestClient(create_app(database)) as later:
         assert later.get("/readyz").json()["background_loops"] == "running"
-    assert [probe.starts for probe in probes] == [2, 2]
+    assert [probe.starts for probe in probes] == [2]
 
 
 @pytest.mark.parametrize("in_the_way", ["directory", "symlink"])
@@ -170,27 +170,30 @@ def test_a_lock_that_cannot_be_opened_leaves_the_process_serving(
     assert not elsewhere.exists()
 
 
-def test_only_an_enabled_loop_runs_and_the_line_names_both(
-    tmp_path, probes, monkeypatch, caplog
-):
-    delivery, rules = probes
-    monkeypatch.setattr(config, "AUTOMATION_ENABLED", False)
+def test_only_an_enabled_loop_runs_and_the_line_names_both(tmp_path, caplog):
+    database = tmp_path / "athena.db"
+    enabled = _Probe()
     caplog.set_level(logging.INFO, logger="athena")
 
-    with TestClient(create_app(tmp_path / "athena.db")) as client:
-        assert delivery.started.wait(timeout=2)
-        assert client.get("/readyz").json()["background_loops"] == "running"
-        assert not _ran(rules)
+    async def run() -> str:
+        # What the app builds: a name for each loop, and no loop where its
+        # setting turns it off.
+        loops = background.Loops(database, {"first": enabled.run, "second": None})
+        await loops.start()
+        await asyncio.sleep(0)
+        state = loops.state
+        await loops.stop()
+        return state
 
-    assert _lines(caplog) == [
-        "background loops: webhook delivery started, automation disabled, "
-        "operator push disabled"
-    ]
+    assert asyncio.run(run()) == background.RUNNING
+    assert enabled.starts == 1
+    assert enabled.stopped.is_set()
+    assert _lines(caplog) == ["background loops: first started, second disabled"]
 
 
-def test_with_both_loops_off_no_lock_is_taken(tmp_path, monkeypatch, caplog):
+def test_with_the_loop_off_no_lock_is_taken(tmp_path, monkeypatch, caplog):
     # The suite's own setting: every other test's app is this one.
-    assert not config.WEBHOOK_DELIVERY_ENABLED and not config.AUTOMATION_ENABLED
+    assert not config.NOTIFY_URL
     database = tmp_path / "athena.db"
     caplog.set_level(logging.INFO, logger="athena")
 
@@ -201,13 +204,7 @@ def test_with_both_loops_off_no_lock_is_taken(tmp_path, monkeypatch, caplog):
             assert second.get("/readyz").json()["background_loops"] == "disabled"
 
     assert not Path(f"{database}.loops.lock").exists()
-    assert (
-        _lines(caplog)
-        == [
-            "background loops: webhook delivery disabled, automation disabled, operator push disabled"
-        ]
-        * 2
-    )
+    assert _lines(caplog) == ["background loops: operator push disabled"] * 2
 
 
 # --- after the bind ---------------------------------------------------------------
@@ -278,7 +275,7 @@ def test_a_start_that_binds_runs_the_loops(tmp_path, probes, monkeypatch):
     _serve(app, port)
 
     assert seen == [(True, "running")]
-    assert [probe.starts for probe in probes] == [1, 1]
+    assert [probe.starts for probe in probes] == [1]
     assert all(probe.stopped.is_set() for probe in probes)
 
 

@@ -27,12 +27,6 @@ why = """\
 
 # --- activity.py -------------------------------------------------------------
 
-[[mechanism]]
-label = "Automation scan"
-module = "activity.py"
-function = "list_events"
-pattern = 'imported_at IS NULL'
-
 [[guarded]]
 module = "activity.py"
 function = "reversed_counts_by_actor"
@@ -47,8 +41,7 @@ module = "activity.py"
 function = "<module>"
 why = """\
     _SELECT backs the general audit readers (list_activity, the event \
-    stream); the native-only consumer applies the guard in list_events' \
-    native_only branch, asserted in MECHANISMS"""
+    stream), which show foreign history too, marked as imported"""
 
 [[exempt]]
 module = "activity.py"
@@ -259,15 +252,6 @@ label = "Undo"
 module = "undo.py"
 function = "undo"
 pattern = 'event\["imported_at"\] is not None'
-
-# --- webhooks.py -------------------------------------------------------------
-
-[[exempt]]
-module = "webhooks.py"
-function = "current_tip"
-why = """\
-    the delivery cursor spans the whole firehose; webhook subscribers to the \
-    trail receive foreign history too, honestly marked"""
 
 # --- migrations/0055_issue_lifecycle_facts.sql -------------------------------
 

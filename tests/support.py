@@ -157,6 +157,41 @@ def onboard_agent(
     return response.json()
 
 
+def legacy_sprint(
+    target: TestClient | sqlite3.Connection,
+    project_id: int,
+    name: str = "Sprint 1",
+    *,
+    state: str = "planned",
+) -> dict[str, Any]:
+    """A sprint row, as an Athena from before the sprint pages were cut left one.
+
+    Nothing in Athena makes, starts or completes a sprint now. An issue still
+    carries its sprint (``sprint_id`` on an edit, the list and board filters,
+    the ``sprint:`` query term), so a test of that puts the row there
+    itself. ``target`` is the app's client or an open connection."""
+    from athena.core import db
+
+    conn = (
+        db.connect(target.app.state.db_path)
+        if isinstance(target, TestClient)
+        else target
+    )
+    try:
+        made = conn.execute(
+            "INSERT INTO sprints (project_id, name, state) VALUES (?, ?, ?)",
+            (project_id, name, state),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM sprints WHERE id = ?", (made.lastrowid,)
+        ).fetchone()
+        return dict(row)
+    finally:
+        if isinstance(target, TestClient):
+            conn.close()
+
+
 def declare_seat(
     target: TestClient | sqlite3.Connection,
     slug: str,
@@ -424,8 +459,7 @@ def mcp_server_for(
     profile: str | None = None,
 ) -> FastMCP:
     """The server ``athena-mcp`` builds from the config Athena emitted for an
-    onboarded agent: its token, its profile, its probed scopes and parked
-    subsystems, a fixed run id.
+    onboarded agent: its token, its profile, its probed scopes, a fixed run id.
 
     ``profile`` replaces the emitted ``ATHENA_MCP_PROFILE``, as an operator who
     edits a printed config does; onboarding with ``profile`` prints it instead."""
@@ -443,7 +477,6 @@ def mcp_server_for(
         client,
         scopes=found.scopes,
         profile=mcp_server.profile_from_env(env),
-        parked=found.parked,
     )
 
 

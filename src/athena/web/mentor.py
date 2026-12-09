@@ -1,8 +1,7 @@
 """Shared Mentor browser gates.
 
-The page, space, and graph routes live in mentor_pages, mentor_spaces, and
-mentor_graph. This module owns the sign-in, write, and visibility checks those
-routes share, so they do not import private names from each other. It owns no
+The page and space routes live in mentor_pages and mentor_spaces. This module
+owns the sign-in, write, and visibility checks those routes share, so they do not import private names from each other. It owns no
 data: every check reads through mentor.pages and core.access.
 
 Mentor's authorization is deliberately simpler than Aegis's: reads are open and

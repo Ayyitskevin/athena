@@ -151,7 +151,6 @@ def aegis_dashboard(request: Request, conn: sqlite3.Connection = Depends(get_con
             "priority_counts": dashboard.priority_counts(conn, vis),
             "projects": dashboard.project_open_counts(conn, vis),
             "backlog_count": dashboard.backlog_count(conn),
-            "active_sprints": dashboard.active_sprints(conn, vis),
             # The user's own plate only makes sense when we know who they are.
             "my_issues": dashboard.my_open_issues(
                 conn, user["id"], visible_project_ids=vis
