@@ -2,7 +2,7 @@
 
 Code under study: `fb010d0` (`main` after the recovery specification, #508).
 This report records what was observed. The changes it led to are in
-[`HABIT_SPEC.md`](../HABIT_SPEC.md).
+[`HABIT_SPEC.md`](../archive/HABIT_SPEC.md).
 
 ## Why
 

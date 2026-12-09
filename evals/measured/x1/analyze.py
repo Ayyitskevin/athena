@@ -182,7 +182,9 @@ def master_history(R):
         text=True,
     ).stdout.splitlines()
     return [
-        dict(zip(("sha", "time", "author", "subject"), line.split(" ", 3)))
+        dict(
+            zip(("sha", "time", "author", "subject"), line.split(" ", 3), strict=False)
+        )
         for line in out
     ]
 

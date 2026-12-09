@@ -215,7 +215,8 @@ def _attach_recovery_phase_results(
     exc: BaseException, phase_results: tuple[RecoveryPhaseResult, ...]
 ) -> None:
     try:
-        setattr(exc, "recovery_phase_results", phase_results)
+        # Not an attribute the exception's type declares, hence setattr.
+        setattr(exc, "recovery_phase_results", phase_results)  # noqa: B010
     except (AttributeError, TypeError):
         pass
 
@@ -2368,8 +2369,8 @@ def _require_directory_identity_at(
 def recovery_platform_problem() -> str | None:
     """Why recovery bundles cannot run here, or None where they can.
 
-    Recovery is Linux-only by decision (docs/OPERATIONS.md, "Supported
-    platform"): capture and materialization need mounted procfs and
+    Recovery is Linux-only by decision (docs/BACKUP_AND_RESTORE.md,
+    "Supported platform"): capture and materialization need mounted procfs and
     renameat2(RENAME_NOREPLACE), and no portable primitive publishes a
     directory atomically without clobbering. The doctor reports this at
     install time rather than letting a restore discover it.
@@ -2379,7 +2380,7 @@ def recovery_platform_problem() -> str | None:
     if not Path("/proc/self/fd").is_dir():
         return "procfs is not mounted at /proc"
     try:
-        ctypes.CDLL(None, use_errno=True).renameat2
+        _ = ctypes.CDLL(None, use_errno=True).renameat2
     except (AttributeError, OSError):
         return "the C library has no renameat2"
     return None

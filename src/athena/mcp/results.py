@@ -235,7 +235,8 @@ def cursor_object(
             return answer
         shown = rows  # narrowed to a list for the closure below
         kept = _largest_fitting(
-            lambda n: serialized_size({**answer, field: shown[:n]}) <= cap,
+            # Called here, before the loop rebinds any of the three.
+            lambda n: serialized_size({**answer, field: shown[:n]}) <= cap,  # noqa: B023
             1,
             len(rows) - 1,
         )
@@ -448,9 +449,11 @@ def _fit_declared(
         if not fits(index, cut.floor):
             kept[index] = cut.floor
             continue
-        settling = index
         kept[index] = _largest_fitting(
-            lambda amount: fits(settling, amount), cut.floor, span - 1
+            # Called here, and the loop ends below.
+            lambda amount: fits(index, amount),  # noqa: B023
+            cut.floor,
+            span - 1,
         )
         break
     return _render(result, cuts, kept)

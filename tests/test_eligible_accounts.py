@@ -398,13 +398,13 @@ def test_a_removed_account_answers_as_a_missing_one_on_every_write(tmp_path):
             gone = _user_id(cast[kind])
             issue = _conducted_issue(admin, cast)
             calls = {
-                "assign": lambda uid: conductor.put(
+                "assign": lambda uid, issue=issue: conductor.put(
                     f"/issues/{issue['id']}/assignee", json={"assignee_id": uid}
                 ),
-                "delegate": lambda uid: conductor.post(
+                "delegate": lambda uid, issue=issue: conductor.post(
                     f"/issues/{issue['id']}/delegate", json={"user_id": uid}
                 ),
-                "contributor": lambda uid: conductor.post(
+                "contributor": lambda uid, issue=issue: conductor.post(
                     f"/issues/{issue['id']}/contributors", json={"user_id": uid}
                 ),
                 "create assignee": lambda uid: conductor.post(
@@ -464,7 +464,7 @@ def test_assignment_has_no_ineligible_class_to_leak(tmp_path):
 def _call(server, name: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
     async def run():
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             return await session.call_tool(name, arguments)
 

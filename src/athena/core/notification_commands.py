@@ -18,7 +18,7 @@ What it keeps:
   the caller's read keeps its unread state for the next read to find.
 
 It also owns the acknowledgement no call names (D93, M4 of
-docs/plans/MEASURED_SPEC.md): an agent account's claim, comment, yield or
+docs/plans/archive/MEASURED_SPEC.md): an agent account's claim, comment, yield or
 completion on an issue reads its own unread notifications about that issue, in
 the act's own transaction (:func:`read_on_act`).
 """

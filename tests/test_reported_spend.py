@@ -792,7 +792,7 @@ def test_reported_usage_never_changes_the_action_budget_or_blocks_a_write(tmp_pa
             headers=H1,
         )
         before = client.get(f"/users/{agent_id}/budget", headers=H1).json()
-        for n in range(5):
+        for _ in range(5):
             assert (
                 _beat(
                     client,

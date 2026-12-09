@@ -1,4 +1,4 @@
-"""The session checks its own run in (Q8.1 of docs/plans/CONVERSATION_SPEC.md).
+"""The session checks its own run in (Q8.1 of docs/plans/archive/CONVERSATION_SPEC.md).
 
 A check-in says a run's process is alive. It was the agent's to send
 (``heartbeat_agent_run``), and in a mock run of three fresh agents none sent

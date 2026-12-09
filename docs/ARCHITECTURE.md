@@ -175,9 +175,9 @@ check without importing application code.
 ## Roadmap (dogfood-first)
 
 These phases are the **original build plan** (Phase 0–4), kept as the record of
-how the system was bootstrapped. The **current** plan and its phase numbering
-live in [ROADMAP.md](ROADMAP.md) — the two numberings are unrelated; read
-"Phase N" in this section as history, not as ROADMAP.md's Phase N.
+how the system was bootstrapped. The **current** plan is
+[ROADMAP.md](ROADMAP.md), which has steps and no phases; read "Phase N" in
+this section as history.
 
 - **Phase 0 — Project setup** *(done)*: repo, skeleton, dev environment,
   first commit, GitHub remote.

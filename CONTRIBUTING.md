@@ -112,7 +112,10 @@ everything, is what catches them.
 ## Development setup
 
 Athena supports Python 3.12 (`>=3.12,<3.13`). It is the only Python version
-verified in CI. `scripts/bootstrap.sh` prepares a fresh checkout in one step: it
+verified in CI. The suite also runs every day on Python 3.13 and 3.14, from the
+same pinned set (the `Newer Python` workflow), so an incompatibility is known
+when it arrives; neither is supported, and a failure there opens an issue and
+blocks no pull request. `scripts/bootstrap.sh` prepares a fresh checkout in one step: it
 fetches full history (a shallow clone has no merge base for `--profile changed`)
 and builds `.venv` with exactly the first five commands below, skipping the
 install while `pyproject.toml`, the two constraints files and the script itself
@@ -177,6 +180,9 @@ measures the routes, MCP tools and tables and fails unless
 `scripts/surface_counts.toml` accounts for each (B6b): a change that adds or
 removes one records a `[[change]]` there, and an addition says what it earns
 (`earns`), so the prune ledger's counts cannot go stale and growth is argued.
+The same check holds the runtime to a budget: the lines of Python code under
+`src/athena` may not pass `[budget]` in that file, so a change that would pass
+it removes as much as it adds, and raising the number is the owner's decision.
 `generate_command_debtors.py --check` holds `docs/COMMAND_MIGRATION.md`'s two
 generated debt tables to the code and each count to its ceiling in
 `[tool.athena.command_debts]` of `pyproject.toml`: a count above its ceiling

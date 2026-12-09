@@ -163,7 +163,7 @@ def test_the_signal_vocabulary_and_the_awaiting_input_rank_are_pinned():
         "open_blocker",
         "open_run_control",
         # A control that expired with no receipt, told to its sender
-        # (docs/plans/RECOVERY_SPEC.md, R2.1).
+        # (docs/plans/archive/RECOVERY_SPEC.md, R2.1).
         "run_control_unread",
         "failing_automation_rule",
         "failing_webhook",

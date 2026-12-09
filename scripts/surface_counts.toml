@@ -19,6 +19,24 @@
 # when any delta is positive, one sentence on what the addition is for. Setting a
 # prune verdict is the owner's act and is not recorded here.
 
+# The budget (Z16 of docs/plans/reports/repo-review-2026-12-08.md). The ledger
+# below limits nothing: an addition says what it earns and is added, and every
+# addition did, to 106,000 lines of Python for one operator. This is the limit.
+#
+#   code_lines  lines of Python code under src/athena: a line with code on it.
+#               Comments, docstrings and blank lines are free, so the budget
+#               is never met by deleting an explanation. Templates, styles,
+#               scripts, migrations and tests are not counted.
+#
+# The check fails when the measure is over the budget. A change that would pass
+# it removes as much as it adds, in the same pull request. A cut lowers the
+# measure and leaves the room it made. The number is the measure of
+# 2026-12-08. Lowering it is welcome at any time; raising it is the owner's
+# decision, made by editing it here with the reason in the pull request.
+
+[budget]
+code_lines = 74844
+
 [baseline]
 date = "2026-11-25"
 routes = 417

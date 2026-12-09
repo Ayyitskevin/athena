@@ -1,7 +1,7 @@
 """The scripts the documents tell a reader to run, run (F4).
 
 ``scripts/seed_benchmark.py`` is the script the performance numbers in
-``src/athena/main.py`` and ``docs/plans/OPUS_PERFORMANCE_ADOPTION_GUIDE_ATHENA.md``
+``src/athena/main.py`` and ``docs/plans/archive/OPUS_PERFORMANCE_ADOPTION_GUIDE_ATHENA.md``
 call reproducible. It stopped running when the writers it calls took a required
 ``commit`` keyword, and nothing noticed, because no test ran it. The first test
 runs it at its smallest size into a temporary database and reads back what it

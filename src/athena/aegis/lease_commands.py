@@ -755,7 +755,7 @@ HELD_VERDICTS = ("HOLD", "BLOCKED")
 
 def _refuse_over_unread_control(conn: sqlite3.Connection, actor: dict) -> None:
     """Refuse a completion while the operator's control for the completing run
-    is unread (Q2.2 of docs/plans/CONVERSATION_SPEC.md).
+    is unread (Q2.2 of docs/plans/archive/CONVERSATION_SPEC.md).
 
     In the mock run a steer was sent while an agent worked, and the agent
     completed its claim nine seconds later without having seen it. A control is
@@ -1575,7 +1575,7 @@ def _resume_own_handoff(
     handoff: dict | None,
 ) -> dict | None:
     """Resume the open ``handoff`` when ``actor`` wrote it (D91 of
-    docs/plans/MEASURED_SPEC.md), under the possession ``generation`` the
+    docs/plans/archive/MEASURED_SPEC.md), under the possession ``generation`` the
     caller holds, and return it as resumed with the replies it was read with;
     None, and nothing written, for another account's handoff or none.
 

@@ -57,7 +57,7 @@ import generated_blocks  # noqa: E402 — after the sys.path entry above
 
 def _settings():
     sys.path.insert(0, str(REPO / "src"))
-    from athena import config  # noqa: PLC0415 — after sys.path
+    from athena import config  # after sys.path
 
     return config.SETTING_GROUPS, config.SETTINGS
 

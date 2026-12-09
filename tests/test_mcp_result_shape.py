@@ -45,7 +45,7 @@ def _wire(server, calls: list[tuple[str, dict]]):
 
     async def run():
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             return [await session.call_tool(name, args) for name, args in calls]
 
@@ -327,7 +327,7 @@ def _bare_list() -> list:
 
 def test_a_tool_that_returns_a_bare_list_refuses_to_build():
     with pytest.raises(RuntimeError, match="ListResult"):
-        mcp_server._one_object(  # noqa: SLF001 — the registration guard itself
+        mcp_server._one_object(  # the registration guard itself
             _bare_list, read_only=True
         )
 

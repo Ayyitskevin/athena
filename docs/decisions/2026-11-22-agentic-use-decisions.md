@@ -6,7 +6,7 @@ Superseded-by: None.
 
 ## Context
 
-The [agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md) follows
+The [agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md) follows
 from the [review of `99a0286`](../plans/reports/repo-review-2026-11-21.md). It
 lists fifteen decisions, D1 to D15, each with a recommendation. Several of its
 requirements cannot be built until the decision they depend on is made, and

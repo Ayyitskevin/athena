@@ -2,7 +2,7 @@
 
 WHY: an empty database file meant every migration again, 0.18 s of the 0.22 s
 an app took to start, some seven thousand times a run (K1.2 of
-docs/plans/CONSOLIDATION_SPEC.md). tests/conftest.py now fills an empty
+docs/plans/archive/CONSOLIDATION_SPEC.md). tests/conftest.py now fills an empty
 database from a template the worker migrated once. That is only sound if the
 copy is the database the migrations would have built, and if anything that is
 not an empty database with the packaged inventory still takes the real

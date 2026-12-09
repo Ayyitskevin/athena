@@ -555,7 +555,7 @@ issue whose open handoff you wrote, and another account has acted on the issue s
 same call: the answer carries `resumed: true` and the handoff as `resumed_handoff`,
 with the `replies` posted since, and `open_claim_handoff` (a pickup's
 `open_handoff`) is null. No `resume_claim_handoff` follows it (D91 of
-[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). A claim before anyone answered
+[plans/archive/MEASURED_SPEC.md](plans/archive/MEASURED_SPEC.md)). A claim before anyone answered
 leaves the question open on the operator's list: the answer says `resumed: false`
 and `waiting` says the question has no answer yet. Then yield again
 (`yield_claim`, which asks again and replaces your open handoff) to put the issue

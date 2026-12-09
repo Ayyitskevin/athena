@@ -41,7 +41,7 @@ lapsed lease is an event the conductor receives) and C5 (what the conductor
 gates on is what the requested reviewer reported; the recipe above gates on it).
 
 A scenario for a requirement that is not built yet is marked ``@unmet`` until
-its requirement in docs/plans/ATHENA_IN_USE_SPEC.md lands. None is marked now.
+its requirement in docs/plans/archive/ATHENA_IN_USE_SPEC.md lands. None is marked now.
 A marked scenario must stop by raising ``RequirementUnmet`` at the check that
 states its requirement, and its test passes when it does; any other failure,
 such as a refused setup step, is a real failure. When the requirement lands the
@@ -469,7 +469,7 @@ async def design_resumes(fleet: Fleet, design: FleetAgent) -> None:
     generation = picked["lease"]["generation"]
     await design.call("get_issue_work_context", issue_id=issue_id)
     # The recipe: the claim resumes the seat's own handoff (D91 of
-    # docs/plans/MEASURED_SPEC.md); another account's is resumed explicitly.
+    # docs/plans/archive/MEASURED_SPEC.md); another account's is resumed explicitly.
     if not picked.get("resumed"):
         handoff = picked["lease"].get("open_claim_handoff")
         design.expect(bool(handoff), "the pickup returned no open handoff to resume")
@@ -819,6 +819,11 @@ def test_the_ceilings_file_says_how_it_may_change():
     ceilings = json.loads(CEILINGS.read_text(encoding="utf-8"))
     assert set(ceilings) == {"note", *ROLES, "total"}
     assert "stated reason in the same PR" in ceilings["note"]
+    # The reasons are kept beside the files, one line a change, and the note
+    # says where: a note that grows with every change is read by nobody.
+    log = CEILINGS.with_name("CEILINGS.md")
+    assert log.name in ceilings["note"] and len(ceilings["note"]) < 1000
+    assert f"## `tests/{CEILINGS.name}`" in log.read_text(encoding="utf-8")
     for role in (*ROLES, "total"):
         assert set(ceilings[role]) == set(MEASURES), role
         assert all(isinstance(value, int) for value in ceilings[role].values()), role

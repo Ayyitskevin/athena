@@ -205,13 +205,12 @@ def test_web_canonicalizes_ascii_decimal_assignee_ids(tmp_path):
     with TestClient(create_app(tmp_path / "web-valid.db")) as client:
         _admin(client)
         csrf = _login(client)
-        for index, (raw, expected) in enumerate(
-            (
-                ("0", 0),
-                ("01", 1),
-                (str(issues.MAX_SQLITE_INTEGER), issues.MAX_SQLITE_INTEGER),
-            )
-        ):
+        cases = (
+            ("0", 0),
+            ("01", 1),
+            (str(issues.MAX_SQLITE_INTEGER), issues.MAX_SQLITE_INTEGER),
+        )
+        for index, (raw, _) in enumerate(cases):
             response = client.post(
                 "/aegis/filters",
                 data={"name": f"valid-{index}", "assignee_id": raw},
@@ -221,9 +220,7 @@ def test_web_canonicalizes_ascii_decimal_assignee_ids(tmp_path):
             assert response.status_code == 303
         stored = client.get("/filters", headers=H1).json()
         assert [flt["criteria"]["assignee_id"] for flt in stored] == [
-            0,
-            1,
-            issues.MAX_SQLITE_INTEGER,
+            expected for _, expected in cases
         ]
 
 

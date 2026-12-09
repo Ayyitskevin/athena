@@ -33,7 +33,7 @@ _LOOPBACK_OPENER = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar(
 
 def _read_json(url: str, *, headers: dict[str, str] | None = None) -> dict:
     request = Request(url, headers=headers or {})
-    with _LOOPBACK_OPENER.open(request, timeout=1) as response:  # noqa: S310
+    with _LOOPBACK_OPENER.open(request, timeout=1) as response:
         if response.status != 200:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
         return json.loads(response.read().decode("utf-8"))
@@ -50,7 +50,7 @@ def _post_json(
         headers=request_headers,
         method="POST",
     )
-    with _LOOPBACK_OPENER.open(request, timeout=1) as response:  # noqa: S310
+    with _LOOPBACK_OPENER.open(request, timeout=1) as response:
         if response.status != 201:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
         return json.loads(response.read().decode("utf-8"))
@@ -63,13 +63,13 @@ def _post_form(url: str, payload: dict[str, str]) -> None:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
     )
-    with _LOOPBACK_OPENER.open(request, timeout=1) as response:  # noqa: S310
+    with _LOOPBACK_OPENER.open(request, timeout=1) as response:
         if response.status != 200:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
 
 
 def _read_asset(url: str) -> tuple[str, bytes]:
-    with _LOOPBACK_OPENER.open(url, timeout=1) as response:  # noqa: S310
+    with _LOOPBACK_OPENER.open(url, timeout=1) as response:
         if response.status != 200:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
         return response.headers.get_content_type(), response.read()

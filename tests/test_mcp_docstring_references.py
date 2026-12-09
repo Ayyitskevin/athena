@@ -292,7 +292,7 @@ def test_no_description_names_a_document_its_reader_cannot_open():
     """WHY: tool descriptions said "Rules: docs/ACTIVE_WORK.md". An agent's only
     way into Athena is the MCP server, which serves four resources and none of
     those files. Four sessions across two runs said they could not tell whether
-    the documents were readable; they were not (docs/plans/RECOVERY_SPEC.md,
+    the documents were readable; they were not (docs/plans/archive/RECOVERY_SPEC.md,
     R5). A description names a resource (`athena://...`) or nothing."""
     texts = {**_tools(), "(server instructions)": mcp_server.SERVER_INSTRUCTIONS}
     named = {

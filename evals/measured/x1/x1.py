@@ -414,9 +414,9 @@ class Run:
         )
         (self.R / "forge.secret").write_text(source["secret"])
         keys = {}
-        for n, title in (
-            (1, "Report totals by tag"),
-            (2, "Export entries as CSV for the bank"),
+        for title in (
+            "Report totals by tag",
+            "Export entries as CSV for the bank",
         ):
             issue = self.api(
                 "POST",

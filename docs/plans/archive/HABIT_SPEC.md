@@ -22,7 +22,7 @@ Ten sessions of agents that had never seen Athena built a small program from
 an empty repository, over two days, with three different tool sets and two
 sizes of model. Every call was logged, and every agent was asked the same
 questions afterwards. The record is
-[`reports/habit-study-2026-11-29.md`](reports/habit-study-2026-11-29.md).
+[`reports/habit-study-2026-11-29.md`](../reports/habit-study-2026-11-29.md).
 
 The work got done, and the conductor caught two real defects by running the
 code. What the study found is not a failure. It is a cost, paid a little on
@@ -370,7 +370,7 @@ acceptance test.
 ## Acceptance
 
 The study run again on `dc78b63`, as
-[`reports/habit-acceptance-2026-11-30.md`](reports/habit-acceptance-2026-11-30.md)
+[`reports/habit-acceptance-2026-11-30.md`](../reports/habit-acceptance-2026-11-30.md)
 records: the same work, briefs, accounts, operator answers, steer and
 overnight issues; ten sessions, eight on the mid-size model and two on the
 small one. Tally 0.1 shipped with 100 tests passing.
@@ -402,7 +402,7 @@ the evidence strings `yield_claim` takes.
 
 What the acceptance run found that the requirements above did not cover.
 Each is small, and each answers a finding of
-[`reports/habit-acceptance-2026-11-30.md`](reports/habit-acceptance-2026-11-30.md).
+[`reports/habit-acceptance-2026-11-30.md`](../reports/habit-acceptance-2026-11-30.md).
 Decided by the advisor's default ("go with your recs"), each reversible.
 
 **E9. A peer's check leaves the work on the checker's desk.** E5.1 took a

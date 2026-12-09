@@ -1513,13 +1513,13 @@ def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str,
 def sdk_tool(mcp: FastMCP, name: str) -> Any:
     """FastMCP's own record of the tool ``name``, or None: its ``parameters``
     (the listed input schema) and ``fn_metadata`` (the argument model)."""
-    return mcp._tool_manager.get_tool(name)  # noqa: SLF001
+    return mcp._tool_manager.get_tool(name)
 
 
 def sdk_protocol_server(mcp: FastMCP) -> Any:
     """The low-level server FastMCP wraps: its ``call_tool`` registration and
     its ``request_handlers``."""
-    return mcp._mcp_server  # noqa: SLF001
+    return mcp._mcp_server
 
 
 def _refuse_unknown_arguments(tool: Any) -> None:

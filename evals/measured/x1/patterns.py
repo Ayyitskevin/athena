@@ -6,7 +6,7 @@ Run it from `x1/` or `x5/` (or set MEASURED_RUNS). Per run: the patterns the
 first acceptance runs' transcripts showed (reads before a claim, sessions that
 did nothing else, the operator's reads of finished issues), who was shown the
 project's conventions, commits under the default author, and the totals those
-roll into. The specification's acceptance table (docs/plans/MEASURED_SPEC.md)
+roll into. The specification's acceptance table (docs/plans/archive/MEASURED_SPEC.md)
 is built from this and analyze.py. Counts only: nothing is inferred from text
 beyond fixed markers.
 """

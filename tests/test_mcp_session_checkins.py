@@ -1,5 +1,5 @@
 """An MCP session checks its own run in (Q8.1 of
-docs/plans/CONVERSATION_SPEC.md).
+docs/plans/archive/CONVERSATION_SPEC.md).
 
 WHY: in the mock run no agent sent a check-in, because nothing an agent reads
 makes a model stop work to call a tool every minute. After the stale threshold

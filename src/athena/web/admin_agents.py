@@ -231,7 +231,7 @@ def _build_agents_context(
         # Each marked answered or not by the ready lane's rule (U7).
         "open_questions": open_questions,
         # How long each has waited, in words, row for row (R4.1 of
-        # docs/plans/RECOVERY_SPEC.md): the time asked alone read the same at
+        # docs/plans/archive/RECOVERY_SPEC.md): the time asked alone read the same at
         # zero minutes and at ten.
         "question_ages": [
             work_progress.age_text(question["waiting_seconds"])

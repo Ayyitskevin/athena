@@ -235,7 +235,8 @@ is the volume control
 - `athena-doctor "$ATHENA_DB" --attach-dir "$ATHENA_ATTACH_DIR"`
   — migrations, storage integrity, and a full activity-chain walk. Run it after
   any restore.
-- [`OPERATIONS.md`](OPERATIONS.md) — backups, tailnet exposure, health checks,
-  the hardened bootstrap.
+- [`OPERATIONS.md`](OPERATIONS.md) — tailnet exposure, health checks, the
+  hardened bootstrap; [`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md) — backups
+  and getting them back.
 - [`VISION.md`](VISION.md) — what this tool is, and refuses to be.
 - [`AGENTS.md`](../AGENTS.md) — if your agents will also *develop* Athena.

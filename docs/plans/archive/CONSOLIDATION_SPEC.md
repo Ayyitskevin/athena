@@ -14,7 +14,7 @@ specification's, from D36.
 The three specifications before this one each added to Athena. Since August the
 surface went from 124 to 148 MCP tools, 362 to 424 routes and 65 to 73 tables,
 and November alone has 394 commits. The one usage measurement in the repository
-([PRUNE_LEDGER.md](../PRUNE_LEDGER.md), 2026-08-22) found 64 issues, 6 pages and
+([PRUNE_LEDGER.md](../../PRUNE_LEDGER.md), 2026-08-22) found 64 issues, 6 pages and
 no automation rule or webhook in the deployment.
 
 A review of `e4ee42f` found the code healthy: `core` imports no feature

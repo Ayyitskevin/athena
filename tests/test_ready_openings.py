@@ -1,7 +1,7 @@
 """Questions go first: a seat sees what each queued issue asks before it
 claims any (M1, D89).
 
-WHY: in the measured runs (docs/plans/MEASURED_SPEC.md, F2) a folder agent
+WHY: in the measured runs (docs/plans/archive/MEASURED_SPEC.md, F2) a folder agent
 that read every issue up front asked the operator about TALLY-10 in round 1 in
 5 of 6 runs; an Athena seat, which saw titles only and claimed one issue at a
 time, asked in round 1 in 1 of 7, so the answer came one to two check-ins

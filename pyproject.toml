@@ -135,7 +135,40 @@ target-version = "py312"
 # code; it is here so the NEXT accidental `except Exception:` fails the gate
 # instead of being reviewed by hope. It also makes the `# noqa: BLE001` comments
 # that were already in the tree load-bearing rather than decorative.
-select = ["E4", "E7", "E9", "F", "BLE"]
+#
+# B (flake8-bugbear) is on for the same reason: its 28 findings were fixed or
+# answered where they stood, so the next closure over a loop variable or
+# unchecked zip() fails here. FastAPI's parameter markers are calls in a
+# default argument by design and are named below.
+#
+# RUF100 keeps every `# noqa` honest: one that suppresses nothing, or names a
+# rule that is not on, fails. 61 did when it was turned on.
+#
+# S310 (an opened URL) is on for the runtime, where both sites carry a noqa
+# saying why the URL is trusted. Scripts, tests and examples open URLs they
+# build themselves and are left out. S608 (SQL built from strings) is not
+# selected: 70 runtime files do it by design, from constants and allow-listed
+# names, and tests/test_sql_string_sites.py holds each file's count instead.
+select = ["E4", "E7", "E9", "F", "BLE", "B", "RUF100", "S310"]
+
+[tool.ruff.lint.per-file-ignores]
+"evals/**" = ["S310"]
+"examples/**" = ["S310"]
+"scripts/**" = ["S310"]
+"tests/**" = ["S310"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Cookie",
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Security",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -506,7 +506,7 @@ def create_control(
 
 
 #: What an attempt to answer a control that expired with no receipt is told
-#: (R2.3 of docs/plans/RECOVERY_SPEC.md): it is not delivered late, and its
+#: (R2.3 of docs/plans/archive/RECOVERY_SPEC.md): it is not delivered late, and its
 #: sender knows.
 EXPIRED_UNREAD_DETAIL = (
     "control has expired: it was not acknowledged within the lifetime its "

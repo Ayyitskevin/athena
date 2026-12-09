@@ -1,7 +1,7 @@
 # The operator specification's closing run: 2026-12-01
 
 Code under test: `8eea2c5` (`main` after O6, #521), then the follow-ups below.
-The specification is [`OPERATOR_SPEC.md`](../OPERATOR_SPEC.md); its delivery
+The specification is [`OPERATOR_SPEC.md`](../archive/OPERATOR_SPEC.md); its delivery
 plan ends with "a short run with fresh agents: a seat with the hooks, and an
 operator session supervising it".
 

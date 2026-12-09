@@ -543,7 +543,7 @@ def _wire_call(server, name: str, arguments: dict):
 
     async def call():
         async with create_connected_server_and_client_session(
-            server._mcp_server  # noqa: SLF001 — the protocol server under test
+            server._mcp_server  # the protocol server under test
         ) as session:
             return await session.call_tool(name, arguments)
 

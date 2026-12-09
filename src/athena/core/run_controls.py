@@ -238,7 +238,7 @@ def count_open(conn: sqlite3.Connection, *, now_stamp: str) -> int:
 
 
 #: An unacknowledged control whose lifetime ended, and that nothing newer of its
-#: kind has replaced on its run (R2.1 of docs/plans/RECOVERY_SPEC.md). Sending
+#: kind has replaced on its run (R2.1 of docs/plans/archive/RECOVERY_SPEC.md). Sending
 #: the instruction again makes a newer control, which is what clears this one.
 _EXPIRED_UNREAD = (
     "c.settled_at IS NULL AND c.acknowledged_at IS NULL "
@@ -287,7 +287,7 @@ def unread_for_run(
 ) -> tuple[dict | None, int]:
     """The oldest control addressed to this run that its agent has not
     acknowledged, as ``{id, kind}``, and how many such controls there are
-    (Q2.1 of docs/plans/CONVERSATION_SPEC.md).
+    (Q2.1 of docs/plans/archive/CONVERSATION_SPEC.md).
 
     "Not acknowledged" is the derived ``requested`` state: unsettled, unexpired
     and with no acknowledgement, the same predicate the list reads use. A run
@@ -366,7 +366,7 @@ def cas_settle(
     """Record the agent's settlement claim, first-writer-wins. Does not commit.
 
     A control acknowledged in time can be settled after its expiry (R2.2 of
-    docs/plans/RECOVERY_SPEC.md): expiry ends the wait for a receipt, and
+    docs/plans/archive/RECOVERY_SPEC.md): expiry ends the wait for a receipt, and
     ``acknowledged_at`` is only ever set before it. One with no receipt cannot
     be settled once expired."""
     cur = conn.execute(

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import tomllib
 
+from packaging.specifiers import SpecifierSet
 import pytest
 import yaml
 
@@ -179,7 +181,63 @@ def test_pins_runs_cis_own_audit_steps_every_day_and_writes_nothing():
     ]
 
 
-@pytest.mark.parametrize("name", ["pins.yml", "report-scheduled-failure.yml"])
+# --- the daily run on interpreters Athena does not yet support ---------------
+
+
+def test_newer_python_runs_the_suite_daily_on_versions_the_package_excludes():
+    """WHY (Z25): only Python 3.12 was ever run. The suite now runs daily on
+    the next two, from the same pinned set, so an incompatibility is known
+    when it arrives. It tests; it does not widen what is supported."""
+    newer = _workflow("newer-python.yml")
+    assert set(newer[True]) == {"schedule", "workflow_dispatch"}
+    (schedule,) = newer[True]["schedule"]
+    assert schedule["cron"].split()[2:] == ["*", "*", "*"], "it runs every day"
+    assert newer["permissions"] == {"contents": "read"}
+    (job,) = newer["jobs"].values()
+    assert "permissions" not in job
+    assert job["strategy"]["fail-fast"] is False
+    versions = job["strategy"]["matrix"]["python-version"]
+    assert versions == ["3.13", "3.14"]
+
+    # None of them is a version the package accepts. When one becomes
+    # supported it leaves this job for CI, with a pinned set of its own.
+    requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"][
+        "requires-python"
+    ]
+    accepted = SpecifierSet(requires)
+    assert not [version for version in versions if accepted.contains(version)]
+
+    # The install is CI's, step for step, on the pinned set CI uses.
+    ci = {
+        step["name"]: step
+        for step in _workflow("ci.yml")["jobs"]["coverage"]["steps"]
+        if "name" in step
+    }
+    steps = {step["name"]: step for step in job["steps"] if "name" in step}
+    for shared in (
+        "Create isolated test environment",
+        "Install hash-verified package installer",
+        "Verify pinned dependency set",
+    ):
+        assert steps[shared] == ci[shared], shared
+    install = " ".join(
+        steps["Install the pinned set on an interpreter the package excludes"][
+            "run"
+        ].split()
+    )
+    assert install == ci["Install test extras (including MCP)"]["run"].replace(
+        "pip install ", "pip install --ignore-requires-python "
+    )
+    # The whole suite but the one file that builds release evidence, which
+    # refuses an interpreter the wheel excludes.
+    assert steps["Run the suite"]["run"] == (
+        ".venv/bin/python -m pytest -q -n 4 --deselect tests/test_wheel_evidence.py"
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["newer-python.yml", "pins.yml", "report-scheduled-failure.yml"]
+)
 def test_the_new_workflows_take_no_secret_but_the_runs_own_token(name):
     text = (WORKFLOWS / name).read_text()
     assert "secrets." not in text

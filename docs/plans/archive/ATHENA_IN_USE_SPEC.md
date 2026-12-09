@@ -3,7 +3,7 @@
 Date: 2026-11-22. Review baseline: `0b42d40` (`main` after Waves 0, 0b, 1 and 2
 of [the agentic-use specification](AGENTIC_USE_SPEC_ATHENA.md)).
 Status: **decisions accepted by standing instruction, and the owner's open ones by delegation on 2026-11-26; Waves 3 to 10 built; three questions need the owner's facts (Next step).**
-Evidence: [reports/repo-review-2026-11-22-round2.md](reports/repo-review-2026-11-22-round2.md).
+Evidence: [reports/repo-review-2026-11-22-round2.md](../reports/repo-review-2026-11-22-round2.md).
 Finding IDs such as `FLEET-4`, `OPS-5`, `PERF-1` and `COCKPIT-2` refer to that
 report. Requirement IDs that begin A, B or C are carried from the first
 specification and keep their numbers.
@@ -60,17 +60,17 @@ Nothing has been re-graded since.
 
 **Decisions in force.**
 
-- D1 to D15: [accepted 2026-11-22](../decisions/2026-11-22-agentic-use-decisions.md).
+- D1 to D15: [accepted 2026-11-22](../../decisions/2026-11-22-agentic-use-decisions.md).
 - The ready rule after a settlement:
-  [its own record](../decisions/2026-11-22-ready-rule-awaiting-decision.md).
+  [its own record](../../decisions/2026-11-22-ready-rule-awaiting-decision.md).
 - D16 to D28, below:
-  [accepted by standing instruction](../decisions/2026-11-22-athena-in-use-decisions.md).
+  [accepted by standing instruction](../../decisions/2026-11-22-athena-in-use-decisions.md).
   Each can be reversed by the owner; reversing one reopens the requirements
   that name it.
 - Three successor records landed with Wave 3:
-  [a review request answers a completion](../decisions/2026-11-22-review-request-answers.md) (D16),
-  [the requested reviewer's verdict](../decisions/2026-11-22-requested-reviewer-verdict.md) (D4) and
-  [lease-lapse events](../decisions/2026-11-22-lease-lapse-events.md) (D11).
+  [a review request answers a completion](../../decisions/2026-11-22-review-request-answers.md) (D16),
+  [the requested reviewer's verdict](../../decisions/2026-11-22-requested-reviewer-verdict.md) (D4) and
+  [lease-lapse events](../../decisions/2026-11-22-lease-lapse-events.md) (D11).
 
 **Known issues, most serious first.**
 
@@ -157,7 +157,7 @@ each.
 
 **Next step.** Waves 3 to 9 are built. On 2026-11-26 the owner delegated the
 open decisions to the lead; they are recorded in
-[decisions/2026-11-26-owner-decisions.md](../decisions/2026-11-26-owner-decisions.md),
+[decisions/2026-11-26-owner-decisions.md](../../decisions/2026-11-26-owner-decisions.md),
 and their builds are Wave 10, built: the idle sort that H5 left (a stored
 key, migration 0096), the three missing twins the parity gate named (assign to
 a seat over REST and MCP, resume a claim handoff in the palette, edit a sprint
@@ -174,7 +174,7 @@ in the same commit.
 
 **How work is done here.** One requirement, one commit, with the test that
 fails without it. Delegated build work is briefed with
-[BUILD_BRIEF_TEMPLATE.md](BUILD_BRIEF_TEMPLATE.md), and the lead reads, re-runs
+[BUILD_BRIEF_TEMPLATE.md](../BUILD_BRIEF_TEMPLATE.md), and the lead reads, re-runs
 and probes each build before committing it. In Wave 4 every build also went to
 a review agent that had not written it and ran it against a throwaway
 instance; each review reproduced defects the build's own tests passed, so a
@@ -1672,7 +1672,7 @@ place in a product specification.
 
 | ID | Pri | Baseline | Required behaviour |
 |---|---|---|---|
-| W1 | P1 | Build agents were briefed in free prose, different each time. *(lead)* | A committed brief template in six parts: goal, context, inputs, action, format, success criteria. **Done in the change that adds this document**: [BUILD_BRIEF_TEMPLATE.md](BUILD_BRIEF_TEMPLATE.md). |
+| W1 | P1 | Build agents were briefed in free prose, different each time. *(lead)* | A committed brief template in six parts: goal, context, inputs, action, format, success criteria. **Done in the change that adds this document**: [BUILD_BRIEF_TEMPLATE.md](../BUILD_BRIEF_TEMPLATE.md). |
 | W2 | P1 | The state of the work was spread over three results sections, two decision records and a session summary. *(lead)* | One page states the objective, the decisions in force, the known issues, what is already fixed and the next step. **Done**: "State of the project" above. It is updated in each wave's results commit. |
 | W3 | P1 | An issue is a title and a free-text body. The recipe keeps the contract and the acceptance criteria in the body, and nothing tells a seat that an issue has no success criteria before it claims. *(read)* | An issue template with the six parts as headings. The work-context packet reports which parts the body has and which it lacks. Nothing is refused for a missing part. Needs D21. |
 | W4 | P2 | A HOLD review says what is wrong with one candidate. Nothing asks what rule would have prevented it. `RUN_LEARNINGS.md` requires promotion to be explicit. *(read)* | The answer to a HOLD or BLOCKED report names, in `next`, the call that records a learning. The conductor recipe asks for one rule per HOLD. Nothing is promoted automatically. |
@@ -1715,7 +1715,7 @@ design, which this specification keeps.
 
 ## Track U: the operator's cockpit
 
-Read [`docs/DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) before any of these.
+Read [`docs/DESIGN_SYSTEM.md`](../../DESIGN_SYSTEM.md) before any of these.
 
 | ID | Pri | Baseline | Required behaviour |
 |---|---|---|---|
@@ -1800,7 +1800,7 @@ On 2026-11-22 the owner told the lead to go with its recommendations for this
 specification and to default to them at stopping points. Each recommendation
 below is therefore recorded as accepted, and each is the owner's to reverse.
 The record is
-[decisions/2026-11-22-athena-in-use-decisions.md](../decisions/2026-11-22-athena-in-use-decisions.md).
+[decisions/2026-11-22-athena-in-use-decisions.md](../../decisions/2026-11-22-athena-in-use-decisions.md).
 
 | ID | Decision | Recommendation (accepted by standing instruction) |
 |---|---|---|
@@ -1820,7 +1820,7 @@ The record is
 
 Six questions stayed with the owner and were not answered here. On
 2026-11-26 the owner delegated them; three are decided in
-[decisions/2026-11-26-owner-decisions.md](../decisions/2026-11-26-owner-decisions.md)
+[decisions/2026-11-26-owner-decisions.md](../../decisions/2026-11-26-owner-decisions.md)
 (root catalog stays withheld, assignment refuses an account that cannot see
 the project, an admin may remove a kept prior text) and three still need facts
 only the owner has (Astra, the handbook, an operated instance). The six were: what the name

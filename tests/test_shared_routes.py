@@ -4,7 +4,7 @@ WHY: FastAPI works out a route's dependency graph and models per included
 router object, on first match: 0.74 s for Athena's routes. ``create_app``
 included 62 routers into every app, so each of the suite's seven thousand apps
 paid it again, and the local product gate took 34:54 (K1.1 of
-docs/plans/CONSOLIDATION_SPEC.md). The routers are now included once per
+docs/plans/archive/CONSOLIDATION_SPEC.md). The routers are now included once per
 process and every app takes those same objects.
 
 Sharing is only sound if nothing an app owns is shared with them. These tests

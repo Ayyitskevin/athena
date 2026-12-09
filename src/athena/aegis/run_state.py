@@ -137,7 +137,7 @@ def _scope_index(run_id: str | None) -> str:
     (``idx_activity_target``). Named, because without statistics SQLite chose
     ``idx_activity_kind_id`` for the run's newest work and walked every issue
     event in the workspace (12 ms a claim at a year; M8 of
-    docs/plans/MEASURED_SPEC.md), and the holder's whole trail for its newest
+    docs/plans/archive/MEASURED_SPEC.md), and the holder's whole trail for its newest
     claim act."""
     return "idx_activity_run" if run_id is not None else "idx_activity_target"
 
@@ -327,7 +327,7 @@ _ANSWER_VERB_LIST = ", ".join(f"'{verb}'" for verb in ready_queue.ANSWER_VERBS)
 
 
 def _first_asked_sql() -> str:
-    """When a question was first asked (R4.2 of docs/plans/RECOVERY_SPEC.md).
+    """When a question was first asked (R4.2 of docs/plans/archive/RECOVERY_SPEC.md).
 
     An asker that resumes its own unanswered question and yields it again
     makes a new handoff, and the time shown moved forward with it: a question

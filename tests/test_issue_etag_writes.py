@@ -142,7 +142,7 @@ def _dispatch() -> dict[Callable[..., Any], list[Callable[..., Any]]]:
     """Calls the code reader cannot resolve by name: registry dispatch."""
     compensators = [
         entry.compensator
-        for entry in undo._REGISTRY.values()  # noqa: SLF001 — the registry is the dispatch
+        for entry in undo._REGISTRY.values()  # the registry is the dispatch
         if entry.compensator is not None
     ]
     return {undo.undo: compensators}
@@ -180,7 +180,7 @@ def etag_changing_routes(app) -> dict[tuple[str, str], Any]:
         verbs = set(route.methods or ()) - {"GET", "HEAD", "OPTIONS"}
         if not verbs:
             continue
-        roots = agent_openapi._code_roots(route)  # noqa: SLF001 — the document's own roots
+        roots = agent_openapi._code_roots(route)  # the document's own roots
         if any(_reaches(reader, root, writers) for root in roots):
             for verb in verbs:
                 found[(verb, route.path_format)] = route

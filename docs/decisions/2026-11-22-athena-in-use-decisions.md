@@ -6,7 +6,7 @@ Superseded-by: None.
 
 ## Context
 
-The [Athena in use specification](../plans/ATHENA_IN_USE_SPEC.md) follows from
+The [Athena in use specification](../plans/archive/ATHENA_IN_USE_SPEC.md) follows from
 the [second review round, at `0b42d40`](../plans/reports/repo-review-2026-11-22-round2.md).
 It lists thirteen decisions, D16 to D28, each with the lead's recommendation.
 The owner was away while it was written and had said how such points should be

@@ -5,7 +5,7 @@ does not take, and answers every call as one JSON object. FastMCP has no
 public API for any of the three, so ``mcp/server.py`` reads four private
 names. They were read in six places; an SDK release that moved one would have
 failed hundreds of tests with no word on why. They are now read in two
-functions (K2.3 of docs/plans/CONSOLIDATION_SPEC.md), and this test names
+functions (K2.3 of docs/plans/archive/CONSOLIDATION_SPEC.md), and this test names
 each one against the installed SDK.
 """
 

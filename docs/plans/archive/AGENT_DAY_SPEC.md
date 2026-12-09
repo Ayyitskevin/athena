@@ -3,7 +3,7 @@
 Date: 2026-11-26. Baseline: `13585e5` (`main` after Wave 10 of
 [the in-use specification](ATHENA_IN_USE_SPEC.md)).
 Status: **specified; decisions accepted by standing instruction. Built: AD1 (#491); AD6, AD7, AD8 and the server halves of AD10 to AD13 (#492); AD3 and the MCP halves of AD10 to AD13 (#493); AD9 and AD2 (#494); AD5, AD4 and AD12's grouped desk preview. Every requirement AD1 to AD13 is built.**
-Evidence: [reports/agent-day-2026-11-26.md](reports/agent-day-2026-11-26.md).
+Evidence: [reports/agent-day-2026-11-26.md](../reports/agent-day-2026-11-26.md).
 Finding IDs such as `DAY-3` refer to that report. Requirement IDs begin `AD`.
 Decision IDs continue the in-use specification's, from D29.
 

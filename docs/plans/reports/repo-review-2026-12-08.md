@@ -329,6 +329,21 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
 | Z19 | Move ceiling history out of JSON notes into the changelog | C4 | S | agent |
 | Z20 | Delete merged remote branches | E4 | S | owner |
 
+**Built on 2026-12-08:**
+
+- **Z16:** the surface check holds the lines of Python code under `src/athena`
+  to `[budget]` in `scripts/surface_counts.toml`, set at that day's 74,844.
+  Comments, docstrings and blank lines are not counted. Adopted when merged.
+- **Z18:** `docs/ROADMAP.md` is one page. The August ledger and the 14 finished
+  specifications and guides are in `docs/plans/archive/`. `OPERATIONS.md`
+  (19,235 words) is three guides: it keeps running the instance (12,636), and
+  `BACKUP_AND_RESTORE.md` and `API_CALLERS.md` take the rest.
+- **Z19:** the 110 reasons are in `tests/CEILINGS.md`, word for word. "Into the
+  changelog" was the wrong home: the changelog is for readers of a release.
+- **Z15, Z17, Z20 wait for the owner.** The pilot has not run, so there is no
+  evidence of what it needed. Of 320 remote branches, 293 are merged with
+  their tip still the merged head.
+
 ### Structure, as the code is touched
 
 | ID | What | Why | Size | Who |
@@ -340,6 +355,24 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
 | Z25 | Test on Python 3.13 and 3.14 | E3 | S | agent |
 | Z26 | Comments state what must hold, not which requirement asked for it | C4 | as touched | agent |
 
+**Built on 2026-12-08:**
+
+- **Z21, the ceiling only.** `tests/complexity_ceilings.toml` records the 17
+  functions over a McCabe complexity of 20, as ruff counts it (the branch
+  counts in D1 came from another measure and run higher). None may grow and no
+  new function may pass 20. The splits themselves wait: each adds lines, and
+  the budget of Z16 has no room until something is cut.
+- **Z22 and Z23 are not started,** for the same reason and because this
+  section's heading means it: they are done where other work touches the code.
+- **Z24:** `B`, `RUF100` and, for the runtime, `S310` are on. `S608` is held
+  as a count per file in `tests/sql_string_sites.toml`. Turning on `S310`
+  found that a sign-in provider's endpoints were not held to HTTPS; they are.
+  The 33 unused suppressions counted here were 59 once the rules were on.
+- **Z25:** the suite runs daily on 3.13 and 3.14 and passes on both, but for
+  the release-evidence tests, which refuse an interpreter the wheel excludes.
+  Two real differences on 3.14 were found and handled.
+- **Z26:** a rule in `AGENTS.md`.
+
 ### Process
 
 | ID | What | Why | Size | Who |
@@ -347,6 +380,10 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
 | Z27 | A second reader on every pull request over a set size: another model, or the owner weekly | F1 | S | owner decides |
 | Z28 | An evidence rule: state the measure before the runs, report every run, keep one workload unseen | A3, A4 | S | agent |
 | Z29 | One specification at a time, and each closes with something removed | F2 | none | owner |
+
+**Written on 2026-12-08:** Z27 (over 400 changed lines under `src/athena`),
+Z28 and Z29 are rules in `AGENTS.md`, with Z28's three in full in
+`evals/measured/README.md`. Z27 and Z29 are adopted when merged.
 
 ## Method and what was not checked
 

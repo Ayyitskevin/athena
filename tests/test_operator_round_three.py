@@ -1,6 +1,6 @@
 """The operator checks, and stops, in fewer reads (P1 to P4).
 
-WHY: in the measured runs (docs/plans/MEASURED_SPEC.md, round three) the
+WHY: in the measured runs (docs/plans/archive/MEASURED_SPEC.md, round three) the
 operator cost about 1.8 times what it cost with a shared folder, on 3.5 times
 the calls, and the extra calls had four sources:
 

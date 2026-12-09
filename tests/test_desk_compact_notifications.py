@@ -1,6 +1,6 @@
 """The desk previews each notification group's newest event compactly (M5).
 
-WHY: in the measured runs (docs/plans/MEASURED_SPEC.md, F3) a seat's desk was
+WHY: in the measured runs (docs/plans/archive/MEASURED_SPEC.md, F3) a seat's desk was
 3.9 KB, and half of it was notification groups, each repeating a whole event
 envelope: the notification's id, the event's id, two timestamps, the actor's
 id, and the target the group already names. About 350 bytes a group, read on

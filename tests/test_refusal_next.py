@@ -90,7 +90,7 @@ class Seat:
         argument itself, or always sends a precondition)."""
         response = self.http.request(method, path, **kwargs)
         try:
-            answer = self.api._result(response)  # noqa: SLF001 — the MCP client's own read
+            answer = self.api._result(response)  # the MCP client's own read
         except AthenaError as exc:
             return exc.refusal()
         assert isinstance(answer, dict) and "next" in answer, answer
@@ -109,7 +109,7 @@ class Seat:
 
         async def run():
             async with create_connected_server_and_client_session(
-                self.server._mcp_server  # noqa: SLF001 — the protocol server under test
+                self.server._mcp_server  # the protocol server under test
             ) as session:
                 return await session.call_tool(tool, arguments)
 

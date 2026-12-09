@@ -420,7 +420,7 @@ A fresh seat (Sol, with the hooks) worked two issues on a fresh instance with
 every operator feature on, a stand-in forge reporting CI on each push, and a
 fresh operator session (Kevin's, administrator token, no profile) dealing with
 what waited on him. The report is
-[`reports/operator-run-2026-12-01.md`](reports/operator-run-2026-12-01.md).
+[`reports/operator-run-2026-12-01.md`](../reports/operator-run-2026-12-01.md).
 
 O1 to O5 held: the operator session listed the operator set and the seat the
 seat's; the seat's question reached the operator's topic once, within

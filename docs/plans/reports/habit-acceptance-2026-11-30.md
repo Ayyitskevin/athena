@@ -3,7 +3,7 @@
 Code under test: `dc78b63` (`main` after the habit specification's three
 groups, #509, #510, #511). The baseline is
 [`habit-study-2026-11-29.md`](habit-study-2026-11-29.md), on `fb010d0`. The
-specification and its scorecard are [`HABIT_SPEC.md`](../HABIT_SPEC.md).
+specification and its scorecard are [`HABIT_SPEC.md`](../archive/HABIT_SPEC.md).
 
 ## Design
 

@@ -193,7 +193,7 @@ def needs_you(
     # and derived with the same predicate the controls page lists by.
     open_controls = run_controls.count_open(conn, now_stamp=run_controls.stamp(current))
     # Controls whose lifetime ended with no receipt, and that were not sent
-    # again (R2.1 of docs/plans/RECOVERY_SPEC.md). A steer that expired while a
+    # again (R2.1 of docs/plans/archive/RECOVERY_SPEC.md). A steer that expired while a
     # server was down was on no surface: the agent was never told, and its
     # sender learned it only by opening the run's page.
     unread_controls = run_controls.count_expired_unread(
@@ -1198,7 +1198,7 @@ def _last_checkins(conn: sqlite3.Connection, agent_ids: set[int]) -> dict[int, s
 def _claim_headline(owner: str, reasons: list[str], claim: dict | None, now: datetime):
     """A claim's trouble in words. A missed check-in says when the last one
     was, and a lease still running says until when and what frees the issue
-    (R4.3 of docs/plans/RECOVERY_SPEC.md): "missed its check-in: the last one
+    (R4.3 of docs/plans/archive/RECOVERY_SPEC.md): "missed its check-in: the last one
     is overdue" told an operator neither how long nor what to do."""
     words = []
     for code in reasons:

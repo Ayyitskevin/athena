@@ -12,8 +12,8 @@ holder and to admins, and to nobody else. The review of `0b42d40` reproduced the
 result as FLEET-2: a 60-second lease lapsed, and four wait timeouts over 100
 seconds showed the conductor that delegated the work nothing; no event, no
 notification, no attention row. Requirement C4 of the
-[agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md), carried into
-[Athena in use](../plans/ATHENA_IN_USE_SPEC.md), fixes it.
+[agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md), carried into
+[Athena in use](../plans/archive/ATHENA_IN_USE_SPEC.md), fixes it.
 
 The fix makes a read path write. The accepted
 [coordination reliability specification](../COORDINATION_RELIABILITY_SPEC.md)
@@ -79,8 +79,8 @@ The once-per-generation check reads the issue's activity through the existing
   [Agentic-use specification: fifteen decisions accepted as recommended](2026-11-22-agentic-use-decisions.md):
   "A request that observes an expired lease may record a `lease_lapsed` event,
   in its own transaction after the read snapshot."
-- [Agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md), section
-  "C4: failure is an event"; [Athena in use](../plans/ATHENA_IN_USE_SPEC.md),
+- [Agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md), section
+  "C4: failure is an event"; [Athena in use](../plans/archive/ATHENA_IN_USE_SPEC.md),
   requirement C4; [review report](../plans/reports/repo-review-2026-11-22-round2.md),
   finding FLEET-2.
 - Implementation and tests: `src/athena/aegis/lease_lapse_commands.py`,

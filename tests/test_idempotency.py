@@ -540,7 +540,7 @@ def test_a_restarted_mcp_session_replays_the_key_it_was_given(tmp_path):
         async def create(run_id: str) -> dict:
             server = mcp_server_for(app, seat, run_id=run_id)
             async with create_connected_server_and_client_session(
-                server._mcp_server  # noqa: SLF001 — the protocol server under test
+                server._mcp_server  # the protocol server under test
             ) as session:
                 result = await session.call_tool(
                     "create_issue",

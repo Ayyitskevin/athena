@@ -89,7 +89,7 @@ for its owner, weighed by the sub-issues they can see. And `approval_consumed` r
 an act that has its own event.
 
 An agent account's act on an issue reads its notices about it (D93,
-docs/plans/MEASURED_SPEC.md M4): its claim, comment, yield or completion on the
+docs/plans/archive/MEASURED_SPEC.md M4): its claim, comment, yield or completion on the
 issue marks its own unread notifications whose event is on that issue read, in
 the act's transaction, so REST and MCP agree. Only rows it can still see are
 touched, nothing that arrives after the act, and never another account's. A

@@ -360,7 +360,7 @@ holder acknowledges it through
 A claim that acquires the issue for the handoff's own author acknowledges it in the
 same transaction once it is answered (another account acted on the issue since the
 yield, the ready rule's definition), recording the same `claim_handoff_resumed`
-event right after the claim's (D91 of [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md));
+event right after the claim's (D91 of [plans/archive/MEASURED_SPEC.md](plans/archive/MEASURED_SPEC.md));
 its answer says `resumed: true` and carries the handoff as `resumed_handoff`.
 Unanswered, the handoff stays open on the operator's list and the answer carries
 `waiting`. A renewal never resumes. A yield by the handoff's author over its own

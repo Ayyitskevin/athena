@@ -81,8 +81,10 @@ def test_every_profile_runs_the_command_debt_ratchet():
         ".venv/bin/python scripts/generate_command_debtors.py --check",
     )
     for profile in ("quick", "product"):
-        called = []
-        gate.run_profile(profile, lambda stage: called.append(stage.name) or True)
+        called: list[str] = []
+        gate.run_profile(
+            profile, lambda stage, seen=called: seen.append(stage.name) or True
+        )
         assert "command-debts" in called, profile
 
 

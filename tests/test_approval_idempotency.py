@@ -1,7 +1,7 @@
 """An approval-gated write is retryable under its own Idempotency-Key.
 
 `AGENT_GUIDE.md` tells a gated agent to "wait for the decision, then retry the
-same write", and `OPERATIONS.md` tells every retry-critical caller to keep ONE
+same write", and `API_CALLERS.md` tells every retry-critical caller to keep ONE
 key for one logical request. Before A1 those two instructions contradicted each
 other: the 202 `approval_required` was stored as the key's 24-hour receipt, so
 after the operator approved, the same key replayed the stale 202 and the close

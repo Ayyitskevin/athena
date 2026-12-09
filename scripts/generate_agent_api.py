@@ -165,9 +165,9 @@ def tool_client_methods() -> dict[str, list[str]]:
 def registered_descriptions() -> dict[str, str]:
     """First docstring line of every registered tool, via the real registry."""
     sys.path.insert(0, str(REPO / "src"))
-    from athena.mcp.server import build_server  # noqa: PLC0415 — after sys.path
+    from athena.mcp.server import build_server  # after sys.path
 
-    import asyncio  # noqa: PLC0415
+    import asyncio
 
     server = build_server(None, scopes=None)  # type: ignore[arg-type]
     listed = asyncio.run(server.list_tools())
@@ -198,7 +198,7 @@ def _hints(annotations) -> str:
 
 def render() -> str:
     sys.path.insert(0, str(REPO / "src"))
-    from athena.mcp.server import TOOL_SCOPES, tool_annotations  # noqa: PLC0415
+    from athena.mcp.server import TOOL_SCOPES, tool_annotations
 
     methods = client_method_calls()
     tool_methods = tool_client_methods()
@@ -335,7 +335,7 @@ def render() -> str:
 def refusal_code_lines() -> list[str]:
     """The reference table of refusal codes, one row per registry entry."""
     sys.path.insert(0, str(REPO / "src"))
-    from athena.core.refusal_codes import (  # noqa: PLC0415
+    from athena.core.refusal_codes import (
         MCP_REFUSAL_CODES,
         REFUSAL_CODES,
     )
@@ -390,7 +390,7 @@ def refusal_code_lines() -> list[str]:
 def render_answer_glossary() -> str:
     """docs/ANSWER_GLOSSARY.md, from the constants the answers carry."""
     sys.path.insert(0, str(REPO / "src"))
-    from athena.aegis import answer_glossary  # noqa: PLC0415 — after sys.path
+    from athena.aegis import answer_glossary  # after sys.path
 
     return answer_glossary.render()
 

@@ -588,7 +588,7 @@ CLIENT_VARIABLES: Mapping[str, str] = MappingProxyType(
         "ATHENA_ADMIN_TOKEN": "admin bearer token in the documents' curl examples",
         "ATHENA_AGENT_TOKEN": "agent bearer token in the documents' curl examples",
         "ATHENA_HOME": "QUICKSTART.md path B's data directory, for the reader's shell",
-        "ATHENA_ISSUE_ETAG": "ETag in docs/OPERATIONS.md's If-Match example",
+        "ATHENA_ISSUE_ETAG": "ETag in docs/API_CALLERS.md's If-Match example",
         "ATHENA_PORT": "QUICKSTART.md path B's port, passed to athena-serve --port",
         "ATHENA_URL": "examples/icarus_executor.py's Athena base URL",
     }
@@ -1037,7 +1037,7 @@ DEFAULT_VISIBILITY = _visibility_env("ATHENA_DEFAULT_VISIBILITY")
 # because the floor is a load statement and not a preference: at 10s each polling
 # admin costs about 2.5 ms of server time per second (the badge and the attention
 # card answer in about 9 and 15 ms with three held claims, on a one-year ledger
-# and a three-year one alike: M8 of docs/plans/MEASURED_SPEC.md), and a 1s
+# and a three-year one alike: M8 of docs/plans/archive/MEASURED_SPEC.md), and a 1s
 # interval would multiply that by ten without making anything more legible to a
 # human eye.
 LIVE_REFRESH_MIN_SECONDS = 5

@@ -1,14 +1,14 @@
 """Fail on a commit that ``db.transaction`` does not own.
 
 ``db.transaction`` owns the final commit or rollback of the work inside it
-(B5, docs/plans/AGENTIC_USE_SPEC_ATHENA.md). Anything that commits underneath
+(B5, docs/plans/archive/AGENTIC_USE_SPEC_ATHENA.md). Anything that commits underneath
 it splits one atomic write in two: the part before the commit lands even when
 the rest of the block then fails. Review ARCH-1 was exactly that, a lifecycle
 event recorded through a helper whose ``commit`` parameter defaulted to true.
 
 And every write either takes a ``commit`` parameter, committing only when it
 is true, or goes through ``db.transaction`` (G2,
-docs/plans/ATHENA_IN_USE_SPEC.md). A writer that commits whatever it is asked
+docs/plans/archive/ATHENA_IN_USE_SPEC.md). A writer that commits whatever it is asked
 cannot be composed into a command: called inside another's transaction it
 commits that transaction's first half. A transaction opened by hand (``BEGIN
 IMMEDIATE`` ... ``commit()``) is the same writer with the same defect, and it
@@ -260,7 +260,9 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> _Signature | Non
             offset = index - (len(positional) - len(arguments.defaults))
             default = arguments.defaults[offset] if offset >= 0 else None
             return _Signature(index, _default_kind(default))
-    for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults):
+    for argument, default in zip(
+        arguments.kwonlyargs, arguments.kw_defaults, strict=True
+    ):
         if argument.arg == COMMIT_PARAMETER:
             return _Signature(None, _default_kind(default))
     return None

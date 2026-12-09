@@ -159,7 +159,7 @@ def _stalled(
     the threshold (and, after a look, idle since the look's threshold) is read
     off ``idx_issues_closed_idle``. It grouped every native work event in the
     workspace by issue first (25 ms at a year of one fleet's history, M8 of
-    docs/plans/MEASURED_SPEC.md). ``status_closed = 0`` is implied by the doing
+    docs/plans/archive/MEASURED_SPEC.md). ``status_closed = 0`` is implied by the doing
     category and is what the index seeks on."""
     threshold = timedelta(days=work_progress.STALE_WORK_DAYS)
     stale_before = (now - threshold).strftime(_TS_FORMAT)

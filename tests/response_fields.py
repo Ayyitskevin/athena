@@ -19,6 +19,13 @@ one needs a reason a reviewer accepts.
 FastAPI does not promise ``routing.serialize_response``. It is read here and
 nowhere else, and tests/test_response_fields.py fails by name if it moves.
 
+A drop is reported under its endpoint's file and function, which FastAPI
+works out once and remembers under ``id(function)`` for good. A suite that
+makes and releases an app per test makes route functions at the addresses of
+dead ones, and FastAPI then names the new one for the dead one.
+``install`` also replaces that lookup with one that remembers by the function
+itself and forgets it when it dies.
+
 Audit which listed entries the suite still meets (one that no test meets any
 more should be deleted):
 
@@ -36,6 +43,7 @@ import sys
 import threading
 import tomllib
 from typing import Any
+import weakref
 
 from fastapi import routing
 
@@ -55,6 +63,9 @@ _seen: list[tuple[str, str]] = []
 _lock = threading.Lock()
 _logged: set[tuple[str, str]] = set()
 _original = None
+_original_context = None
+#: An endpoint function to its context, for as long as the function lives.
+_contexts: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def endpoint_name(context: Any) -> str:
@@ -131,19 +142,39 @@ def _log(endpoint: str, paths: list[str]) -> None:
             out.write(json.dumps(found) + "\n")
 
 
+def _context_of_this_function(func: Any) -> Any:
+    """The endpoint's context, never one a dead function left at its address."""
+    try:
+        return _contexts[func]
+    except (KeyError, TypeError):
+        pass
+    # FastAPI's own memory is keyed by address: drop what it holds for this one
+    # before asking, so the answer is worked out from this function.
+    getattr(routing, "_endpoint_context_cache", {}).pop(id(func), None)
+    context = _original_context(func)
+    try:
+        _contexts[func] = context
+    except TypeError:
+        pass  # Not something a weak reference can hold; ask afresh each time.
+    return context
+
+
 def install() -> None:
-    """Wrap FastAPI's serializer once per process."""
-    global _original
+    """Wrap FastAPI's serializer, and its endpoint lookup, once per process."""
+    global _original, _original_context
     if _original is not None:
         return
     original = getattr(routing, "serialize_response", None)
-    if original is None:
+    context = getattr(routing, "_extract_endpoint_context", None)
+    if original is None or context is None:
         raise RuntimeError(
-            "fastapi.routing.serialize_response is gone: tests/response_fields.py "
-            "watches dropped response fields through it and needs its new name"
+            "fastapi.routing.serialize_response or _extract_endpoint_context is "
+            "gone: tests/response_fields.py watches dropped response fields "
+            "through them and needs their new names"
         )
-    _original = original
+    _original, _original_context = original, context
     routing.serialize_response = _serialize_and_watch
+    routing._extract_endpoint_context = _context_of_this_function
 
 
 def take() -> list[tuple[str, str]]:

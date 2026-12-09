@@ -224,7 +224,7 @@ async def push_loop(db_path: str | Path) -> None:
             await asyncio.to_thread(push_pass, db_path)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — a failed pass must not stop the loop
+        except Exception:  # a failed pass must not stop the loop
             logger.warning("operator push pass failed; loop continues", exc_info=True)
         await asyncio.sleep(config.NOTIFY_INTERVAL_SECONDS)
 

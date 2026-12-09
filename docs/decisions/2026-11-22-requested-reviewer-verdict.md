@@ -19,8 +19,8 @@ unrelated issue naming candidate 1 with PASS. The queue then reads
 `reported_pass` with that account as `latest_review.reported_by`, and the request
 row, `fulfilled`, carries no verdict. A conductor following the recipe could not
 read what the reviewer it asked had said. Requirement C5 of the
-[in-use specification](../plans/ATHENA_IN_USE_SPEC.md), carried from the
-[agentic-use specification](../plans/AGENTIC_USE_SPEC_ATHENA.md), fixes it; its
+[in-use specification](../plans/archive/ATHENA_IN_USE_SPEC.md), carried from the
+[agentic-use specification](../plans/archive/AGENTIC_USE_SPEC_ATHENA.md), fixes it; its
 decision D4 allowed the queue to join a request to the verdict that fulfilled it.
 
 ## Decision
@@ -91,7 +91,7 @@ requests are not listed.
   [Agentic-use specification: fifteen decisions accepted as recommended](2026-11-22-agentic-use-decisions.md):
   "The review queue may carry a field that joins a request to the verdict that
   fulfilled it. `review_state` is unchanged."
-- [In-use specification](../plans/ATHENA_IN_USE_SPEC.md), requirement C5;
+- [In-use specification](../plans/archive/ATHENA_IN_USE_SPEC.md), requirement C5;
   [round-two review](../plans/reports/repo-review-2026-11-22-round2.md),
   finding FLEET-3.
 - Implementation and tests: `src/athena/aegis/review_request_projection.py`,

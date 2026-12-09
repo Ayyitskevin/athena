@@ -410,7 +410,7 @@ def test_a_future_migration_names_it_and_the_runbook(start, monkeypatch):
 
     assert "database has future migration: 9999_from_a_newer_release.sql" in line
     assert "newer Athena release" in line
-    assert 'docs/OPERATIONS.md "Restore a matched pair"' in line
+    assert 'docs/BACKUP_AND_RESTORE.md "Restore a matched pair"' in line
 
 
 def test_a_schema_difference_names_each_object(start):

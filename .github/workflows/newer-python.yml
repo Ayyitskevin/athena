@@ -1,0 +1,64 @@
+name: Newer Python
+
+# Athena supports Python 3.12 and nothing else: the pinned sets in constraints/
+# and the image are built and audited for it. This job asks a narrower question
+# every day. Does the same pinned set install on the next two interpreters, and
+# does the suite pass there? When the answer turns to no, the
+# `Report scheduled failure` workflow opens an issue, so an incompatibility is
+# known the day it arrives and not the day someone needs the newer interpreter.
+#
+# It changes nothing about what is supported. The install steps are CI's own
+# with one flag added, `--ignore-requires-python`, because the package says
+# `>=3.12,<3.13`. tests/test_wheel_evidence.py is left out for the same
+# reason: it builds the release evidence, which refuses an interpreter the
+# wheel excludes. Supporting a newer Python is a separate decision that needs a
+# pinned set of its own (constraints/README.md).
+on:
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_INPUT: "1"
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Create isolated test environment
+        run: python -m venv .venv
+      - name: Install hash-verified package installer
+        run: |
+          .venv/bin/python -I -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r constraints/bootstrap-py312.txt
+      - name: Install the pinned set on an interpreter the package excludes
+        run: >-
+          .venv/bin/python -I -m pip install --ignore-requires-python
+          -c constraints/ci-py312.txt -e ".[dev,mcp]"
+      - name: Verify pinned dependency set
+        run: |
+          .venv/bin/python -I -m pip check
+          .venv/bin/python -I -m pip freeze --exclude-editable | diff -u constraints/ci-py312.txt -
+      - name: Run the suite
+        run: .venv/bin/python -m pytest -q -n 4 --deselect tests/test_wheel_evidence.py

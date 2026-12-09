@@ -162,7 +162,7 @@ def test_only_existing_issue_actor_can_request_eligible_named_worker(board):
         refused(
             conn,
             "conflict",
-            lambda: request(conn, check, target, reviewer_id=unassigned),
+            lambda who=unassigned: request(conn, check, target, reviewer_id=who),
         )
     contributors.add_contributor(conn, check["id"], 2, 1, commit=True)
     refused(conn, "conflict", lambda: request(conn, check, target, reviewer_id=2))

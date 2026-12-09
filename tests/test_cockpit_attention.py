@@ -420,7 +420,7 @@ def test_the_dashboard_shows_the_rollup_to_admins_only(tmp_path):
         # and still links the issue's history.
         assert f'<a href="/aegis/issues/{urgent["id"]}">urgent</a>' in page.text
         assert f"/aegis/issues/{urgent['id']}/history" in page.text
-        # A missed check-in says since when (docs/plans/RECOVERY_SPEC.md,
+        # A missed check-in says since when (docs/plans/archive/RECOVERY_SPEC.md,
         # R4.3): "missed its check-in: the last one is overdue" told an
         # operator neither how long ago nor what to do.
         assert "Held by Sol: no check-in since" in page.text

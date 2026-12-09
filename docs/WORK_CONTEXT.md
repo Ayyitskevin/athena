@@ -88,7 +88,7 @@ texts, so lean it only drops its null keys.
   acquires (`claim_issue` without a generation, a successful
   `claim_next_ready`) answers with the lean brief packet as `work`, the same
   object, so no read of the issue follows a claim (M2 of
-  [plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). It carries the project's
+  [plans/archive/MEASURED_SPEC.md](plans/archive/MEASURED_SPEC.md)). It carries the project's
   rules the first time a session is sent them ([read once a
   session](#read-once-a-session), D95). Over the tool's budget it gives up its
   project's page bodies first, then its dependency rows, and its description
@@ -504,7 +504,7 @@ not carry it.
 ### Read once a session
 
 Over MCP a project page is sent whole once a session (M5 of
-[plans/MEASURED_SPEC.md](plans/MEASURED_SPEC.md)). Within one `athena-mcp`
+[plans/archive/MEASURED_SPEC.md](plans/archive/MEASURED_SPEC.md)). Within one `athena-mcp`
 process, a page in `project.pages.items` that the process already sent whole, and
 that has not changed since, comes back as a stub (unless the page is shorter than
 its stub: a page of a line is cheaper sent again than named):

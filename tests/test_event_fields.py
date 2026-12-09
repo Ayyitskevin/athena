@@ -422,8 +422,8 @@ def test_the_issue_gate_on_the_fields_holds_even_if_an_event_slips_past(desk):
             if row["verb"] == "claim_yielded"
         ]
         member = {"id": desk.member["id"], "role": "member", "is_agent": False}
-        shown = events_api._with_facts(conn, rows, member)  # noqa: SLF001
-        admin = events_api._with_facts(conn, rows, {"id": 1, "role": "admin"})  # noqa: SLF001
+        shown = events_api._with_facts(conn, rows, member)
+        admin = events_api._with_facts(conn, rows, {"id": 1, "role": "admin"})
     finally:
         conn.close()
     assert [_facts(row) for row in shown] == [{}]

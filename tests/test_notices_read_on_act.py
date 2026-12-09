@@ -1,6 +1,6 @@
 """An agent's act on an issue reads its notices about it (M4, D93).
 
-WHY: in the measured runs (docs/plans/MEASURED_SPEC.md, F3) seats spent 0.63
+WHY: in the measured runs (docs/plans/archive/MEASURED_SPEC.md, F3) seats spent 0.63
 calls per landed issue on ``list_notifications`` and ``mark_notification_read``
 for notices about work they already held: the operator's comment on the issue
 the seat was working, the assignment it had just acted on. A notification

@@ -158,7 +158,7 @@ class ClaimOut(LeaseOut):
     read does not carry it.
 
     ``resumed`` says the claim resumed the open handoff the claimant itself
-    wrote, once it was answered (D91 of docs/plans/MEASURED_SPEC.md): claiming
+    wrote, once it was answered (D91 of docs/plans/archive/MEASURED_SPEC.md): claiming
     again is the asker's act of coming back to its answer. ``resumed_handoff``
     is that handoff, resumed, with the replies posted since the yield;
     ``open_claim_handoff`` is then null. Unanswered, the handoff stays open on

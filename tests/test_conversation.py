@@ -1,4 +1,4 @@
-"""An ask reaches the one it is for (docs/plans/CONVERSATION_SPEC.md).
+"""An ask reaches the one it is for (docs/plans/archive/CONVERSATION_SPEC.md).
 
 WHY: a mock run put three agents that had never seen Athena in front of one
 operator. The work went well and the conversation did not. An agent asked its

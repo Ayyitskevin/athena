@@ -8,7 +8,7 @@ Superseded-by: None.
 
 Three items in [DECISIONS_PENDING.md](../DECISIONS_PENDING.md), the twenty
 verdicts in the [prune ledger](../PRUNE_LEDGER.md), and six questions the
-[Athena in use specification](../plans/ATHENA_IN_USE_SPEC.md#decisions-for-the-owner)
+[Athena in use specification](../plans/archive/ATHENA_IN_USE_SPEC.md#decisions-for-the-owner)
 left with the owner were all waiting on one person. Each had been held back from
 agents on purpose: they change what Athena claims, or what it promises users.
 
@@ -29,7 +29,7 @@ deployment.
 
 **2. Recovery is Linux-only (F-3.3, option b).** No portable primitive publishes a
 directory atomically without clobbering, so a port trades away the guarantee the
-recovery path exists for. Recorded in [OPERATIONS.md](../OPERATIONS.md#supported-platform);
+recovery path exists for. Recorded in [BACKUP_AND_RESTORE.md](../BACKUP_AND_RESTORE.md#supported-platform);
 `athena-doctor` warns in every mode on a platform without Linux, procfs or
 `renameat2`. *Reverse when* someone needs recovery off Linux: the symlink swap is
 the one substitute that keeps atomicity, scoped as its own item.
@@ -105,5 +105,5 @@ the owner's explicit delegation, cited.
   recommendations.
 - [PRUNE_LEDGER.md](../PRUNE_LEDGER.md) evidence, including the 2026-08-22 live
   snapshot.
-- [ATHENA_IN_USE_SPEC.md](../plans/ATHENA_IN_USE_SPEC.md), "Decisions for the
+- [ATHENA_IN_USE_SPEC.md](../plans/archive/ATHENA_IN_USE_SPEC.md), "Decisions for the
   owner" and "Next step".

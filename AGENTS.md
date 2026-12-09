@@ -31,7 +31,9 @@ of the handbook; where a handbook is present, it governs.
   a PR, an issue or a document.
 - **Do not weaken the gate.** Never lower a coverage floor, raise a
   command-debt ceiling, extend `ALLOWED_PRAGMAS`, add a checker exemption, or
-  skip or delete a test to get green. Fix the code or add the test.
+  skip or delete a test to get green. Fix the code or add the test. The size
+  budget (`[budget]` in `scripts/surface_counts.toml`) is the owner's to
+  raise: a change that would pass it removes as much as it adds.
 - **Migrations are forward-only**, and hidden things read as missing (404),
   never as forbidden (403).
 
@@ -227,6 +229,30 @@ check, generator and the changed profile's selection.
 4. Tests encode *why* the behavior matters, not just that a route returns 200.
 5. You stayed in scope. Anything extra you were tempted to add → note it in the
    PR as a follow-up, don't smuggle it in.
+
+---
+
+## Records, review and evidence
+
+- **A comment says what must hold, not who asked for it.** Write the invariant
+  and why the code beside it depends on it. A requirement or decision ID
+  (`AD12`, `D86`) is not a reason: the specification it names is archived and
+  the comment stops meaning anything. About 440 source lines cite one. Rewrite
+  them as you touch them, not in a sweep.
+- **A large change is read by someone who did not write it.** A PR that changes
+  more than 400 lines under `src/athena` (added plus removed; one merge in six)
+  gets a second reader before it merges: another model's review of the diff
+  with each finding answered in the PR, or the owner. The PR says who read it.
+  The gate does not stand in for a reader: 95 fields dropped by response
+  models passed it through several PRs.
+- **A measured claim follows the three rules in
+  [`evals/measured/README.md`](evals/measured/README.md):** the measure is
+  written before the runs, every run is reported, and a claim is confirmed on
+  a workload nobody read while building the change.
+- **One specification at a time, and each closes with something removed.** A
+  specification in `docs/plans/` is finished, acceptance run included, before
+  the next one starts, and its last PR removes something: a tool, a route, a
+  setting, code. Nine were written in 17 days and one of them removed anything.
 
 ---
 
