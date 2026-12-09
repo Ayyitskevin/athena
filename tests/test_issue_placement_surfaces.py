@@ -200,3 +200,34 @@ def test_web_placement_hides_and_rejects_private_destinations(tmp_path):
         assert "No such project" in response.text
         unchanged = client.get(f"/issues/{issue['id']}", headers=H2).json()
         assert unchanged["project_id"] == source
+
+
+def test_web_placement_is_refused_to_a_member_who_neither_made_nor_holds_it(tmp_path):
+    # WHY: moving an issue is an edit of it, gated to its creator or assignee
+    # (or an admin); the form must not let any member move someone else's work.
+    with TestClient(create_app(tmp_path / "placement-gate.db")) as client:
+        _bootstrap(client)
+        created_user = client.post(
+            "/users",
+            json={
+                "email": "b@example.com",
+                "name": "B",
+                "password": "secret",
+                "role": "member",
+            },
+            headers=H1,
+        )
+        assert created_user.status_code == 201, created_user.text
+        source = _project(client, "Source", "SRC")
+        destination = _project(client, "Destination", "DST")
+        issue = _issue(client, source)  # made by user 1, assigned to nobody
+        _login(client, "b@example.com")
+
+        denied = client.post(
+            f"/aegis/issues/{issue['id']}/placement",
+            data={"project_id": str(destination)},
+            follow_redirects=False,
+        )
+
+        assert denied.status_code == 403
+        assert _get_issue(client, issue["id"])["project_id"] == source

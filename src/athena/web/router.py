@@ -84,8 +84,9 @@ def home(request: Request):
 def aegis_dashboard(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     """A live overview of the work: headline totals, the issue distribution by status
     and priority, per-project and backlog counts, the signed-in user's assignee
-    plate and delegation inbox, and the latest activity. Read-only — aggregate numbers come from aegis.dashboard and delegated work comes
-    from aegis.delegations, so this route only lays them out. Open to read, like the
+    plate and delegation inbox, and the latest activity. Read-only — aggregate
+    numbers come from aegis.dashboard and delegated work comes from
+    aegis.delegations, so this route only lays them out. Open to read, like the
     issue list."""
     user = getattr(request.state, "user", None)
     # The navigation badge's poll (U12), answered before anything else is read:

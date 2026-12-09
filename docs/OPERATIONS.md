@@ -352,11 +352,13 @@ Athena that had them meets:
   table keep their rows, an issue's history still shows the sprint changes it
   had, and a project's export and import still carry its sprints (the bundle
   format is unchanged). Moving an issue to another project still takes it out
-  of its sprint, with a `removed_from_sprint` event, so that an export stays
-  importable. Deleting a project removes its sprints, each with a
-  `sprint_deleted` event, and first takes any issue elsewhere still in one of
-  them out of it, with a `removed_from_sprint` event; only a database written
-  to before 2026-07-11 can hold such an issue.
+  of its sprint, with a `removed_from_sprint` event. An export carries an
+  issue's sprint only when it is the project's own, so an issue that a
+  database written before 2026-07-11 left in another project's sprint leaves
+  in none, and the bundle still imports. Deleting a project removes its
+  sprints, each with a `sprint_deleted` event, and first takes any issue
+  elsewhere still in one of them out of it, with a `removed_from_sprint`
+  event; only a database written to before 2026-07-11 can hold such an issue.
 - **Every issue's `ETag` changes once.** The sprint was part of it. A client
   holding an older tag is refused 412 on its next conditional write, reads the
   issue again, and goes on, as after any other change.

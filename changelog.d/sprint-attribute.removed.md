@@ -12,4 +12,6 @@
   Nothing was deleted from a database. The `sprints` table and
   `issues.sprint_id` keep their rows, an issue's history still shows the
   sprint changes it had, and a project's export and import still carry its
-  sprints in the same bundle format.
+  sprints in the same bundle format. An export leaves out a sprint that is not
+  the project's own, which only a database written before 2026-07-11 can hold,
+  so that its bundle still imports.
