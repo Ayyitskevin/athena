@@ -226,26 +226,6 @@
         </div>
     </section>
 
-    {% if not parked("sprints") %}
-    <section class="panel">
-        <div class="panel-head"><h3>In flight</h3></div>
-        <div class="panel-body">
-        {% if active_sprints %}
-        <ul class="dashboard-list">
-            {% for s in active_sprints %}
-            <li>
-                <a href="/aegis/projects/{{ s.project_id }}/sprints">{{ s.name }}</a>
-                <span class="muted">{{ s.project_name }} · {{ s.issue_count }} issue{{ "s" if s.issue_count != 1 else "" }}</span>
-            </li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        <p class="note-small">No active sprints right now.</p>
-        {% endif %}
-        </div>
-    </section>
-    {% endif %}
-
     <section class="panel dashboard-activity">
         <div class="panel-head"><h3>Recent activity</h3></div>
         <div class="panel-body">

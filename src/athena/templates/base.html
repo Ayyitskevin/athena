@@ -62,7 +62,6 @@
                     <a href="/aegis/projects">Projects</a>
                     <a href="/mentor">Mentor</a>
                     <a href="/aegis/labels">Labels</a>
-                    {% if not parked("saved_filters") %}<a href="/aegis/filters">Filters</a>{% endif %}
                 </div>
             </details>
 
@@ -77,7 +76,6 @@
                     <a href="/aegis/fleet-metrics">Throughput</a>
                     {% if request.state.user and request.state.user.role == "admin" %}
                     <a href="/admin/agents/runs">Mission Control</a>
-                    {% if not parked("webhooks") %}<a href="/admin/webhooks">Webhooks</a>{% endif %}
                     {% endif %}
                 </div>
             </details>
@@ -91,7 +89,6 @@
                     {% if request.state.user.role == "admin" %}
                     <a href="/admin/agents">Agents</a>
                     <a href="/admin/fleet">Fleet</a>
-                    {% if not parked("automation") %}<a href="/admin/automation">Automation</a>{% endif %}
                     {% endif %}
                     <a href="/settings/tokens">Tokens</a>
                 </div>

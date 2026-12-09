@@ -29,8 +29,7 @@ How it stays honest:
 * **Hidden reads as missing.** An observer records only lapses on issues it may
   see, and a recipient who cannot see the issue gets no inbox row.
 
-Automation never fires on the verb (``automation.OBSERVED_VERBS``), and the verb
-is not work (``work_progress``) or a reason a schedule's inactivity clock resets.
+The verb is not work (``work_progress``).
 """
 
 from __future__ import annotations

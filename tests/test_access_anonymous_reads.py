@@ -209,7 +209,6 @@ def test_anonymous_rest_reads_are_refused(tmp_path, closed):
             "/projects",
             "/spaces",
             "/pages/by-title?title=x",
-            "/sprints/1",
             "/labels",
             "/embeds/help",
             "/forge/help",

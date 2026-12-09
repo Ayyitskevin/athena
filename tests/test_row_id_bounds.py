@@ -94,7 +94,7 @@ def test_oversized_ids_are_refused_as_validation_errors(client):
     # WHY: "not a 500" is not enough — the contract is that an id outside the
     # storable range is a REFUSAL the caller can act on, not a 404 that reads
     # as "this row does not exist" (it never could have).
-    for route in ("/workers/{worker_id}", "/webhooks/{webhook_id}"):
+    for route in ("/workers/{worker_id}", "/run-controls/{control_id}"):
         url = re.sub(r"\{[^}]+\}", str(OVERFLOW), route)
         assert client.get(url, headers=H1).status_code == 422, route
 

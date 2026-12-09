@@ -219,7 +219,9 @@ def test_nothing_is_pushed_without_an_operator(tmp_path):
         conn.close()
 
 
-def test_a_pass_uses_the_configured_topic_and_the_webhook_poster(tmp_path, monkeypatch):
+def test_a_pass_uses_the_configured_topic_and_the_outbound_poster(
+    tmp_path, monkeypatch
+):
     db_file = tmp_path / "push.db"
     with TestClient(create_app(db_file)) as client:
         bootstrap(client)
@@ -230,7 +232,7 @@ def test_a_pass_uses_the_configured_topic_and_the_webhook_poster(tmp_path, monke
     monkeypatch.setattr(config, "NOTIFY_FORMAT", "slack")
     monkeypatch.setenv("ATHENA_PUBLIC_BASE_URL", BASE + "/")
     monkeypatch.setattr(
-        operator_push.webhooks,
+        operator_push.outbound,
         "urllib_poster",
         lambda timeout: timeouts.append(timeout) or poster,
     )

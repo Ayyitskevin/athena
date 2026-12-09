@@ -329,7 +329,7 @@ Two strong, opaque validators appear, and they are not interchangeable:
    one: beside an issue, `_etag` is only ever the issue's.
 2. The JSON body's `issue_etag` validates the root issue's public singleton
    representation. Copy this value exactly into `If-Match`/`if_match`
-   for `PATCH /issues/{id}` and the guarded `PUT` assignee, project, and sprint
+   for `PATCH /issues/{id}` and the guarded `PUT` assignee and project
    issue mutations, and for both acquisition and same-holder renewal through
    `POST /issues/{id}/claim` or MCP `claim_issue`.
 

@@ -21,7 +21,6 @@ from athena.core import (
     approvals,
     budget_commands,
     budgets,
-    parked,
     user_commands,
     users,
 )
@@ -280,10 +279,6 @@ class UserMeOut(UserOut):
     # Action kinds this actor must get operator approval for before acting, empty
     # when ungated (the default) — same ask-don't-guess principle as `budget`.
     approval_required: list[str] = []
-    # The subsystems parked on this Athena (operator specification O3.1): their
-    # routes answer 410 and an MCP server leaves their tools out of its listing.
-    # The same for every caller; empty when ATHENA_UNPARK serves them all.
-    parked: list[str] = []
 
 
 @router.post("", response_model=UserOut, status_code=201)
@@ -415,8 +410,7 @@ def me(
     `budget` is this actor's durable action ceiling, or null when unbudgeted, and
     `approval_required` lists the action kinds gated behind an operator decision
     — the same discover-your-limits-by-asking principle as `scopes`, two DB
-    reads. `parked` names the subsystems this Athena parks (O3.1), which the
-    MCP server reads at startup to leave their tools out."""
+    reads."""
     scopes = actor.get("_token_scopes")
     budget = budgets.observed(conn, actor["id"])
     return {
@@ -424,7 +418,6 @@ def me(
         "scopes": list(scopes) if scopes is not None else None,
         "budget": None if budget is None else budget.public(),
         "approval_required": approvals.gated_kinds(conn, actor["id"]),
-        "parked": list(parked.parked_now()),
     }
 
 

@@ -13,9 +13,10 @@ deliberately absent, never guessed.
 from fastapi.testclient import TestClient
 
 from athena.aegis import issue_activity as ia
-from athena.aegis import issue_history, issues, projects, sprints
+from athena.aegis import issue_history, issues, projects
 from athena.core import activity, db, labels
 from athena.main import create_app
+from support import legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -134,9 +135,7 @@ def test_projection_folds_sprint_membership(tmp_path):
     pid = projects.create_project(conn, name="P", key="P", created_by=1, commit=True)[
         "id"
     ]
-    sid = sprints.create_sprint(conn, project_id=pid, name="Sprint 1", commit=True)[
-        "id"
-    ]
+    sid = legacy_sprint(conn, pid, "Sprint 1")["id"]
     iid = issues.create_issue(
         conn, title="x", body="", created_by=1, project_id=pid, commit=True
     )["id"]

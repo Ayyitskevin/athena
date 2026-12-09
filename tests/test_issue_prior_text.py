@@ -547,31 +547,6 @@ def test_other_fields_and_other_callers_are_unaffected(tmp_path):
         assert (prior["prior_title"], prior["prior_body"]) == ("By header", CONTRACT)
 
 
-def test_a_bearer_link_mention_on_an_issue_needs_the_tag(tmp_path):
-    """link-mention rewrites the issue's body, so it is a body edit."""
-    app, _ = _world(tmp_path)
-    with TestClient(app) as client:
-        bootstrap(client)
-        seat, seat_http = _seat(client, app)
-        project = _project(client)
-        target = _issue(client, project_id=project, title="Target", body="")
-        source = _issue(
-            client, project_id=project, title="Source", body="see WRK-1 here", seat=seat
-        )
-        mention = {"target_kind": "issue", "target_id": target}
-        bare = seat_http.post(f"/issues/{source}/link-mention", json=mention)
-        assert bare.status_code == 428, bare.text
-        assert bare.json()["code"] == "precondition_required"
-        tagged = seat_http.post(
-            f"/issues/{source}/link-mention",
-            json=mention,
-            headers={"If-Match": _etag(client, source)},
-        )
-        assert tagged.status_code == 200, tagged.text
-        prior = _prior(client, source, _edits(client, source)[0]["id"]).json()
-        assert prior["prior_body"] == "see WRK-1 here"
-
-
 def test_a_seat_whose_lease_lapsed_still_edits_with_a_fresh_tag(clock, tmp_path):
     """FLEET-10's third sentence is narrowed, not closed: the lapsed seat can no
     longer edit blind, but a fresh read gives it the tag. F10 adds no lease

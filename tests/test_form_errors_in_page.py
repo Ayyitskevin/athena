@@ -58,7 +58,7 @@ def world(tmp_path):
     """An admin and a member signed in to the browser, an anonymous browser, and
     one of everything a refused form is posted from: an issue with a visible
     project, a hidden issue the member cannot see, a space and a page (with a
-    child), a hidden page, and a saved filter's page."""
+    child), and a hidden page."""
     app, _db = make_app(tmp_path)
     with (
         TestClient(app) as admin,
@@ -273,24 +273,6 @@ TIER_ONE = [
         heading="Edit space",
         typed='value="Typed space name"',
     ),
-    Refused(
-        "filter, no name",
-        lambda w: "/aegis/filters",
-        {"name": " ", "search": "typed search words"},
-        400,
-        "Filter name is required.",
-        heading="Saved filters",
-        typed='value="typed search words"',
-    ),
-    Refused(
-        "filter, bad priority",
-        lambda w: "/aegis/filters",
-        {"name": "My typed filter", "priority": "urgentest"},
-        400,
-        "no such priority.",
-        heading="Saved filters",
-        typed='value="My typed filter"',
-    ),
 ]
 
 TIER_ONE += [
@@ -317,8 +299,8 @@ TIER_ONE += [
 
 TIER_TWO = [
     Refused(
-        "issue sprint, not a number",
-        lambda w: f"/aegis/issues/{w.issue}/sprint",
+        "issue placement, sprint not a number",
+        lambda w: f"/aegis/issues/{w.issue}/placement",
         {"sprint_id": "abc"},
         400,
         '<div class="error">No such sprint.</div>',
@@ -341,8 +323,8 @@ TIER_TWO = [
     ),
     Refused(
         "admin tool, member",
-        lambda w: "/admin/webhooks",
-        {"url": "https://example.com/hook"},
+        lambda w: "/admin/users",
+        {"email": "new@e.com", "name": "New"},
         403,
         '<div class="blocked">Admin role required.</div>',
         who="member",
@@ -353,20 +335,6 @@ TIER_TWO = [
         {"is_agent": "1"},
         404,
         '<div class="error">No such user.</div>',
-    ),
-    Refused(
-        "automation rule, no such rule",
-        lambda w: "/admin/automation/999999/delete",
-        {},
-        404,
-        '<div class="error">No such rule.</div>',
-    ),
-    Refused(
-        "filter delete, no such filter",
-        lambda w: "/aegis/filters/999999/delete",
-        {},
-        404,
-        '<div class="error">No such filter.</div>',
     ),
     Refused(
         "issue create, bad project",
@@ -577,7 +545,7 @@ def test_the_comment_boxes_and_the_shell_carry_the_draft_wiring(world):
 
 
 def test_the_back_link_trusts_only_a_same_origin_referer(world):
-    path = f"/aegis/issues/{world.issue}/sprint"
+    path = f"/aegis/issues/{world.issue}/placement"
     same = world.admin.post(
         path,
         data={"sprint_id": "abc"},

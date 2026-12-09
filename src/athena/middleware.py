@@ -508,11 +508,10 @@ class RunContextMiddleware:
             elif lname == b"tracestate":
                 tracestate_raw = value.decode("utf-8", "replace")
         # The run id comes straight from an untrusted client header, so a
-        # server-reserved namespace (e.g. the automation engine's firing ids) is
-        # dropped here — otherwise a client could pre-stamp a rule's predictable
-        # firing run id and silently suppress it. Parent/fork are pointers into
-        # existing runs (forking from an automation run is legitimate), so they
-        # are not reserved.
+        # server-reserved namespace (a dispatch's run, a past rule firing) is
+        # dropped here: otherwise a client could file its own event under a run
+        # the server made. Parent/fork are pointers into existing runs (forking
+        # from a server-made run is legitimate), so they are not reserved.
         run_token = run_context.set_client_run_id(run_raw)
         # The raw value too, so a command that keys state on the session's run
         # can tell a dropped or reshaped header from an absent one.
@@ -632,8 +631,6 @@ class RefusalTraceMiddleware:
 _IDEMPOTENT_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _IDEMPOTENCY_API_ROOTS = (
     "/attachments",
-    "/automation",
-    "/filters",
     "/fleet/seats",
     "/idempotency-keys",
     "/issues",
@@ -643,19 +640,15 @@ _IDEMPOTENCY_API_ROOTS = (
     "/projects",
     "/run-controls",
     "/spaces",
-    "/sprints",
     "/tokens",
     "/users",
     "/watches",
-    "/webhooks",
 )
 _SECRET_CREATE_PATHS = frozenset(
     {
         "/tokens",
         "/users/onboard_agent",
-        "/webhooks",
         "/settings/tokens",
-        "/admin/webhooks",
     }
 )
 # The same, for a route with a parameter: an admin mints a token for an agent

@@ -55,13 +55,12 @@ Run the report against the pilot's database and its log:
     python scripts/prune_evidence.py ~/athena-pilot/athena.db --log ~/athena-pilot/serve.log
 
 It lists, per subsystem, what was written and when, and from the log every tool
-called (how often, how often refused, by how many accounts), each profile's
-tools nobody called, and whether anything asked for a parked subsystem. Bring
+called (how often, how often refused, by how many accounts) and each profile's
+tools nobody called. Bring
 it and the `pilot` issues to the next session. The decisions it feeds:
 
 | Question | Decided by |
 |---|---|
-| Delete a parked subsystem's code? | Nothing asked for it (0 parked requests) and you never needed `ATHENA_UNPARK`: delete it (D70's one cycle is over). |
 | Is the operator profile right? | It was cut on 2026-12-09, ahead of the pilot, to the 17 tools operator sessions called in 29 measured runs, 19 levers for a bad day and four they point at: 40 tools. The pilot checks that cut: a tool you reached for and did not have (you set `ATHENA_MCP_PROFILE=full` to get it) goes back in, and a lever you never touched is a candidate to leave. |
 | Retire a seat tool? | Never called in the pilot and in none of the earlier studies. |
 | Reword something? | A tool refused in more than one call in twenty, or a `pilot` issue about it. |

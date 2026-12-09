@@ -2,10 +2,9 @@
 
 `VISION.md`'s third steering rule is "the human steers by exception" — surface
 *decisions*, not noise. Athena grew the decisions one at a time, and each landed on
-its own page: claims needing attention in Mission Control, failing automation rules
-beside them, failing webhooks elsewhere, pending approvals on the agents page,
-unanswered kill requests on the worker list, and refused logins nowhere at all. An
-operator expected to steer by exception had to already know six places to look.
+its own page: claims needing attention in Mission Control, pending approvals on the
+agents page, unanswered kill requests on the worker list, and refused logins nowhere
+at all. An operator expected to steer by exception had to already know where to look.
 
 Two surfaces close that: one rollup that counts everything asking for a human, and
 one page for the refusals that were recorded but never rendered.
@@ -23,8 +22,6 @@ On the dashboard, admin-only, above everything else:
 | Workers told to stop | Kill requests not yet confirmed | standing |
 | Run controls awaiting an agent | Live control requests — unsettled, unexpired | standing |
 | Run controls that expired unread | Control requests whose lifetime ended with no receipt from the agent, and that were not sent again (nothing newer of the same kind on the run) | last 24h |
-| Failing automation rules | Rules with a recorded failure | standing |
-| Failing webhooks | Endpoints with a delivery failure | standing |
 | Budget ceilings hit | `agent_budget_exhausted` and `agent_coordination_budget_exhausted` events: one of each per account and budget window. The first is the action ceiling, whose row says how much was spent, how many leases the account holds and the first request refused | last 24h |
 | Boundary refusals | Failed logins, revoked tokens, scope denials, paused refusals | last 24h |
 

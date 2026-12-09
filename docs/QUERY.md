@@ -118,8 +118,8 @@ result, so the gap is recorded here instead of faked.
 - **Archived issues are excluded** unless the query says `is:archived` — the
   same default every list applies, so a query and the list it replaces agree
   about what exists.
-- **`@me` is the caller.** In a saved filter it means whoever *runs* it, which
-  is the reason to save `assignee:@me` rather than a fixed user id. An anonymous
+- **`@me` is the caller.** In a bookmarked query it means whoever *opens* it,
+  which is the reason to keep `assignee:@me` rather than a fixed user id. An anonymous
   caller using `@me` gets a refusal, not an empty list: "you have no work" is a
   different claim from "I don't know who you are".
 - **You see only what you could always see.** Visibility is composed into the
@@ -141,7 +141,7 @@ be fixed rather than guessed at.
 
 Unknown **values** for open-vocabulary fields are different and legitimately
 match nothing: `label:deleted-label` and `status:whatever` have always behaved
-that way, and tightening them would break every saved filter naming a label
+that way, and tightening them would break every bookmarked query naming a label
 since removed. Only the closed vocabularies (`is:`, `has:`, `sort:`) and the
 closed duration shape (`idle:`, `age:`) refuse a bad value, and their errors list
 what would have worked.
@@ -222,11 +222,6 @@ Two honesty rules in the response shape:
 An unknown atom is still an error naming the atom, and every group is gated by
 the caller's own visibility, so this can never show more than the module
 surfaces would.
-
-Saved filters accept a `query` key in their criteria, mutually exclusive with the
-structured dimensions for the same reason. A query is validated **when saved**, so
-a filter that could never run cannot be stored — otherwise it would fail closed to
-an empty list every time, which is the invented answer this whole design avoids.
 
 `/issues/query/help` is emitted from the parser's own vocabulary rather than
 restated, so this document, the endpoint, and the MCP docstring cannot drift

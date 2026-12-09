@@ -142,8 +142,8 @@ action: a viewer, who may not create, is told who does ("They appear here when
 a member creates one") and given no link. When filters emptied the list, the
 next step is clearing them, which anyone may take. `tests/test_cockpit_polish.py`
 renders the empty issues list, board, projects, spaces, a space's pages,
-labels, tokens, filters, inbox and activity as a member and as a viewer, and
-the agents, webhooks, automation and sprints pages as an admin.
+labels, tokens, inbox and activity as a member and as a viewer, and the
+agents page as an admin.
 
 A new instance is the same case for the whole product: the dashboard carries a
 **Start here** panel for an administrator (onboard an agent, create an issue,
@@ -186,17 +186,11 @@ don't add routes without also placing them in one of these five groups.
 
 | Group | Means | Routes |
 |---|---|---|
-| Direct | what the fleet is pointed at | `/aegis/dashboard` `/aegis/boards` `/aegis` `/aegis/projects` `/mentor` `/aegis/labels` `/aegis/filters` |
-| Delegate | who may act, with what scope | `/admin/agents` `/settings/tokens` `/admin/automation` |
-| Observe | what happened, in order | `/aegis/activity` `/admin/agents/runs` `/aegis/fleet-metrics` `/admin/webhooks` |
+| Direct | what the fleet is pointed at | `/aegis/dashboard` `/aegis/boards` `/aegis` `/aegis/projects` `/mentor` `/aegis/labels` |
+| Delegate | who may act, with what scope | `/admin/agents` `/settings/tokens` |
+| Observe | what happened, in order | `/aegis/activity` `/admin/agents/runs` `/aegis/fleet-metrics` |
 | Intervene | asking for a human now | `/admin/run-controls` `/inbox` + the fleet-attention links |
 | Trust | evidence you can hand over | `/admin/security` `/admin/users` |
-
-A parked subsystem's links leave the navigation and every page while it is
-parked (operator specification O3.1): templates ask `parked("<name>")`, and
-`ATHENA_UNPARK` brings the links back with the routes. Today that is
-`/aegis/filters`, `/admin/automation`, `/admin/webhooks`, a project's sprints
-and timeline, and an issue's or page's graph.
 
 Account settings (`/settings/password`, `/settings/identities`) live in the user
 menu — they are not steps in the loop. `/`, where the logo links, is the
@@ -307,11 +301,11 @@ that shows an agent, show these — the data already exists:
 
 ## Chip tone mapping
 
-`priority`, agent `reporting_state`/`claim_state`, agent `health_state`,
-`sprint.state`, and token-warning `severity` are all closed `Literal` types, so
-they map to a tone by exact value — see the Jinja filters in
-`src/athena/web/chips.py` (`priority_tone`, `checkin_tone`, `health_tone`,
-`sprint_tone`, `token_tone`), registered in `main.py`.
+`priority`, agent `reporting_state`/`claim_state`, agent `health_state`, and
+token-warning `severity` are all closed `Literal` types, so they map to a tone
+by exact value — see the Jinja filters in `src/athena/web/chips.py`
+(`priority_tone`, `checkin_tone`, `health_tone`, `token_tone`), registered in
+`main.py`.
 
 Issue **status** is the one open-ended domain — a project can rename or add
 statuses — so status chips color by CATEGORY wherever the row carries

@@ -4,7 +4,7 @@ import json
 
 from athena import ops
 from athena.aegis import comments as issue_comments
-from athena.aegis import issues, projects, sprints
+from athena.aegis import issues, projects
 from athena.core import (
     access,
     activity,
@@ -15,6 +15,7 @@ from athena.core import (
     search,
 )
 from athena.mentor import page_comments, pages, spaces
+from support import legacy_sprint
 
 
 def _connect(path):
@@ -77,9 +78,7 @@ def _project_bundle(tmp_path):
     )
     projects.set_blocked_close_policy(source, project["id"], enabled=True, commit=True)
     access.add_project_member(source, project["id"], member, owner, commit=True)
-    sprint = sprints.create_sprint(
-        source, project_id=project["id"], name="Launch", commit=True
-    )
+    sprint = legacy_sprint(source, project["id"], "Launch")
     parent = issues.create_issue(
         source,
         title="Parent",

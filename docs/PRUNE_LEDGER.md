@@ -24,6 +24,13 @@ evidence that would park it. Setting a verdict otherwise stays the owner's act, 
 an agent's — a cut is a promise to users, and parking a subsystem is a judgement
 about what Athena is for.
 
+**Five subsystems were cut on 2026-12-09**, by the owner's decision to merge the
+third review's Z15 after one cycle parked: automation rules, outbound webhooks,
+the knowledge graph's view and mention finder, saved filters, and the sprint
+lifecycle with the timeline. Their code is gone; their tables stay, and an issue
+keeps its sprint. Their rows below are the record of the evidence and of the
+verdict at the time, and are left as written.
+
 ---
 
 ## Usage evidence now exists

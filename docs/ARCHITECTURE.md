@@ -15,7 +15,7 @@ Two modules over one shared core:
 | Module | Role | Holds |
 |--------|------|-------|
 | **Mentor** | Knowledge (Notion/Obsidian-adjacent) | spaces, pages (a tree), markdown bodies, versions, wikilinks |
-| **Aegis** | Work (task tracker) | issues, statuses, boards, sprints/cycles, comments, labels |
+| **Aegis** | Work (task tracker) | issues, statuses, boards, comments, labels |
 
 We are **not** building a Notion block editor or an Obsidian vault-on-disk. We
 **are** building a unified command center: write docs, track work, cross-link
@@ -65,10 +65,10 @@ one database. That is the whole value of running notes and tasks in one workspac
 src/athena/
   core/      auth, users, agent tokens, db + migrations, search (FTS5),
              attachments, activity log, cooperative run check-ins, notifications,
-             webhooks, backups, portability (export/import), OIDC, deployment
+             outbound POSTs, backups, portability (export/import), OIDC, deployment
              policy, the issue<->doc cross-link resolver
-  aegis/     issues, projects, statuses, boards, sprints, labels, comments,
-             saved filters, automation rules, and application commands that own
+  aegis/     issues, projects, statuses, boards, labels, comments,
+             and application commands that own
              audited write transactions shared by REST + web
   mentor/    spaces, pages (tree), versions, page comments
   web/       route handlers for the browser UI (Jinja + HTMX) — a thin client
@@ -193,8 +193,7 @@ this section as history.
   Still open: the markdown-vault (wikilinks) → Mentor and hosted-tracker →
   Aegis mappers, then dry-run, verify, cut over.
 - **Phase 4 — Fleet wiring & polish** *(largely done, landed alongside 2-3)*:
-  MCP server, outbound webhooks, event and bounded UTC schedule automation rules,
-  durable per-slot/per-target schedule receipts with synthetic activity lineage,
+  MCP server,
   command-owned optional project gates for blocked agent closes, cross-module
   search,
   backups/restore/doctor, run replay & lineage export, idempotent writes,

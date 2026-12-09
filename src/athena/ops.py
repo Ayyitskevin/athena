@@ -1173,7 +1173,7 @@ def _serve_bound(application, **options) -> None:
 
     uvicorn runs an app's startup before it binds. Loops started there also
     ran in a second ``athena-serve`` that was about to fail on the port, and
-    delivered webhooks the first process delivered too."""
+    did again what the first process's loops had done."""
     import uvicorn
     from uvicorn.main import STARTUP_FAILURE
 

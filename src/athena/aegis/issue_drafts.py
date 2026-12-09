@@ -2,7 +2,7 @@
 
 The Aegis twin of ``mentor/page_drafts.py``, and deliberately its mirror down
 to the docstrings: the owner-scoped single-writer shape the repo uses for
-personal state (saved filters, watches, notification reads, page drafts). REST
+personal state (watches, notification reads, page drafts). REST
 and browser adapters call these functions and translate the result, and **no
 audit event is written by design**. See migration 0074 for the ownership
 boundary this module enforces and why a draft is not content.

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from athena.core import db
 from athena.main import create_app
+from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}  # bootstrap admin
 H2 = {"X-Athena-Actor": "2"}  # a second member
@@ -51,9 +52,7 @@ def test_best_effort_multi_field_with_per_item_outcomes(tmp_path):
             _issue(client, pid, "b", headers=H2),
         )
         theirs = _issue(client, pid, "theirs")  # owned by the admin, not the member
-        sprint = client.post(
-            f"/projects/{pid}/sprints", json={"name": "S1"}, headers=H1
-        ).json()["id"]
+        sprint = legacy_sprint(client, pid, "S1")["id"]
 
         r = client.post(
             "/issues/bulk",
@@ -95,9 +94,7 @@ def test_set_null_clears_assignee_and_sprint(tmp_path):
         _bootstrap(client)
         pid = _project(client)
         iid = _issue(client, pid)
-        sprint = client.post(
-            f"/projects/{pid}/sprints", json={"name": "S1"}, headers=H1
-        ).json()["id"]
+        sprint = legacy_sprint(client, pid, "S1")["id"]
         client.post(
             "/issues/bulk",
             json={"ids": [iid], "assignee_id": 1, "sprint_id": sprint},
@@ -132,11 +129,7 @@ def test_cross_project_sprint_is_atomic_per_item_and_batch_continues(tmp_path):
         pid_b = _project(client, "B", "BBB")
         issue_a = _issue(client, pid_a, "invalid item")
         issue_b = _issue(client, pid_b, "valid item")
-        sprint_b = client.post(
-            f"/projects/{pid_b}/sprints",
-            json={"name": "S"},
-            headers=H1,
-        ).json()["id"]
+        sprint_b = legacy_sprint(client, pid_b, "S")["id"]
 
         response = client.post(
             "/issues/bulk",

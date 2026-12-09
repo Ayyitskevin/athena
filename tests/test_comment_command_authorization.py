@@ -180,20 +180,6 @@ def test_a_comment_from_another_issue_is_not_found(conn, world):
     assert caught.value.kind == "not_found"
 
 
-# --- the automation bypass stays narrow -------------------------------------
-
-
-def test_only_the_automation_actor_may_use_the_bypass(conn, world):
-    # WHY: automation acts on the target its rule selected rather than as an actor
-    # who can see it, so it needs a bypass — and the bypass must not become a
-    # general-purpose way around the gate.
-    with pytest.raises(comment_commands.CommentCommandError) as caught:
-        comment_commands.create_comment_as_automation(
-            conn, actor_id=1, issue_id=world["hidden"], body="not automation"
-        )
-    assert caught.value.kind == "forbidden"
-
-
 # --- the wire contract did not change ---------------------------------------
 
 

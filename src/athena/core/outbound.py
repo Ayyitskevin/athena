@@ -1,65 +1,35 @@
-"""Outbound webhooks — the PUSH twin of the pull event feed.
+"""Outbound POSTs: what Athena sends to a URL an operator set.
 
-`GET /events` (events_api.py) lets a consumer drain the audit trail when it wants.
-A webhook reverses that: Athena POSTs each new event to a registered URL as it
-happens, HMAC-signed so the receiver can trust the sender. Delivery is CURSOR-based
-over the existing `activity` log — each webhook stores the last activity id it
-received, and a background loop (started in main.lifespan) advances that cursor as
-it delivers. The audit log stays the single source of truth; this module only
-tracks where each subscriber is and how to reach it safely.
+A dispatch to the execution fleet and the operator's push both POST to an
+address from configuration, and a forge event arrives signed. Three things
+they share live here:
 
-Three concerns live here, deliberately separable for testing:
-  * data access (create/list/get/delete + cursor/health updates);
-  * `is_safe_url` — an SSRF guard run at registration AND before every delivery;
-  * `deliver_pending` — one synchronous delivery pass with the HTTP POST injected,
-    so the ordering/backoff/signing logic is unit-testable without real network or
-    background-loop timing. The live loop is a thin wrapper that injects a real
-    urllib poster via a worker thread.
+  * ``is_safe_url``: the SSRF guard. A URL that resolves to a private,
+    loopback or link-local address is refused, unless its host is named in
+    ``ATHENA_EGRESS_PRIVATE_HOSTS``;
+  * ``sign`` and ``verify``: the HMAC a receiver checks, and that Athena checks
+    on what it receives;
+  * ``urllib_poster``: the POST itself, with the connection pinned to the
+    address the guard resolved, a timeout, and a bound on the response read.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
-from datetime import datetime, timedelta
 import hashlib
 import hmac
 import http.client
 import ipaddress
-import json
-import logging
-from pathlib import Path
-import secrets
 import socket
-import sqlite3
 import ssl
 from urllib.parse import urlparse
 
 from athena import config
-from athena.core._util import utc_now
-from athena.core import activity, db
-
-logger = logging.getLogger(__name__)
-
-# Raw secrets carry a short prefix so humans recognize them, like API tokens.
-SECRET_PREFIX = "whsec_"
-
-# Backoff for a failing endpoint: the loop skips a webhook until next_attempt_at.
-# Grows geometrically with consecutive failures, capped, so a dead receiver is
-# retried ever more slowly instead of being hammered every tick.
-_BACKOFF_BASE_SECONDS = 10
-_BACKOFF_CAP_SECONDS = 3600
 
 # How much of a receiver's 2xx response body the poster keeps. Enough for any
 # contract payload (dispatch acceptance is a one-key JSON object); a bound so a
 # misbehaving receiver cannot make Athena buffer megabytes per delivery.
 _MAX_RESPONSE_BODY_BYTES = 64 * 1024
-
-# Columns safe to return to a caller — never the signing secret.
-_PUBLIC_COLS = (
-    "id, url, event_kind, active, cursor, failure_count, last_error, "
-    "last_attempt_at, next_attempt_at, last_success_at, created_by, created_at"
-)
 
 
 # --- SSRF guard -------------------------------------------------------------
@@ -75,8 +45,8 @@ def _host_exempt(host: str) -> bool:
     Read at call time so a test or reconfigured process sees the current list.
     Exact, case-insensitive hostname match — no wildcards, no ranges — against
     ``ATHENA_EGRESS_PRIVATE_HOSTS``, which is set in the process environment: the
-    same trust channel as the secrets themselves, not the attacker-reachable API
-    where webhook URLs are registered. An exemption skips only the address-class
+    same trust channel as the secrets themselves, never an API a caller could
+    reach. An exemption skips only the address-class
     check; resolution is still required and delivery still pins to the resolved
     address, so an exempt name cannot be combined with a redirect or a rebind to
     reach a host the operator did not name.
@@ -224,257 +194,10 @@ def verify(secret: str, body: bytes, provided: object) -> bool:
     return hmac.compare_digest(candidate, expected)
 
 
-# --- data access ------------------------------------------------------------
+# --- the POST ---------------------------------------------------------------
 
 
-def _public_row(row: sqlite3.Row) -> dict:
-    return dict(row)
-
-
-def current_tip(conn: sqlite3.Connection) -> int:
-    """The largest activity id right now, or 0 if the log is empty. A new webhook
-    starts here so it receives only events from registration onward."""
-    row = conn.execute("SELECT MAX(id) AS m FROM activity").fetchone()
-    return row["m"] or 0
-
-
-def create_webhook(
-    conn: sqlite3.Connection,
-    *,
-    url: str,
-    created_by: int,
-    event_kind: str | None = None,
-    start_cursor: int = 0,
-    commit: bool,
-) -> dict:
-    """Register a webhook. Generates and returns a one-time `secret` (stored so we
-    can sign, never shown again by the read paths). start_cursor is normally the
-    current activity tip so only future events are delivered. URL safety is the
-    boundary's job (is_safe_url); this layer only persists. ``commit=False`` lets an
-    audited command fold the registration and its activity event into one transaction."""
-    secret = SECRET_PREFIX + secrets.token_urlsafe(32)
-    cur = conn.execute(
-        "INSERT INTO webhooks (url, secret, event_kind, cursor, created_by) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (url, secret, event_kind, start_cursor, created_by),
-    )
-    if commit:
-        conn.commit()
-    row = conn.execute(
-        f"SELECT {_PUBLIC_COLS} FROM webhooks WHERE id = ?", (cur.lastrowid,)
-    ).fetchone()
-    return {**_public_row(row), "secret": secret}
-
-
-def list_webhooks(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(f"SELECT {_PUBLIC_COLS} FROM webhooks ORDER BY id").fetchall()
-    return [_public_row(r) for r in rows]
-
-
-def get_webhook(conn: sqlite3.Connection, webhook_id: int) -> dict | None:
-    row = conn.execute(
-        f"SELECT {_PUBLIC_COLS} FROM webhooks WHERE id = ?", (webhook_id,)
-    ).fetchone()
-    return _public_row(row) if row else None
-
-
-def set_webhook_active(
-    conn: sqlite3.Connection, webhook_id: int, active: bool, *, commit: bool
-) -> dict | None:
-    """Pause (active=False) or resume (active=True) a webhook WITHOUT losing its
-    cursor — so a paused endpoint resumes exactly where it left off rather than
-    replaying or skipping events. Resuming also clears the backoff gate
-    (failure_count / last_error / next_attempt_at) so a re-enabled endpoint is
-    retried promptly: an operator flips this back on after fixing the receiver, and
-    shouldn't have to wait out a stale backoff. Returns the updated row, or None if
-    there is no such webhook. ``commit=False`` lets an audited command fold the flip
-    and its activity event into one transaction."""
-    if active:
-        cur = conn.execute(
-            "UPDATE webhooks SET active = 1, failure_count = 0, last_error = NULL, "
-            "next_attempt_at = NULL WHERE id = ?",
-            (webhook_id,),
-        )
-    else:
-        cur = conn.execute("UPDATE webhooks SET active = 0 WHERE id = ?", (webhook_id,))
-    if commit:
-        conn.commit()
-    if cur.rowcount == 0:
-        return None
-    return get_webhook(conn, webhook_id)
-
-
-def reset_cursor(
-    conn: sqlite3.Connection, webhook_id: int, cursor: int, *, commit: bool
-) -> dict | None:
-    """Point a webhook's delivery cursor at `cursor` and return the updated row.
-
-    Used by the registration command to start a fresh endpoint at the tip AFTER its
-    own registration event, so it replays no history and is never notified of its own
-    creation. Internal bootstrap only — not wired to any transport (rewinding a cursor
-    would replay history at an endpoint). ``commit=False`` composes inside a command."""
-    conn.execute("UPDATE webhooks SET cursor = ? WHERE id = ?", (cursor, webhook_id))
-    if commit:
-        conn.commit()
-    return get_webhook(conn, webhook_id)
-
-
-def delete_webhook(conn: sqlite3.Connection, webhook_id: int, *, commit: bool) -> bool:
-    """Delete a webhook. Returns True if one was removed, False if there was no such
-    row. ``commit=False`` lets an audited command fold the delete and its activity
-    event into one transaction."""
-    cur = conn.execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
-    if commit:
-        conn.commit()
-    return cur.rowcount > 0
-
-
-# --- delivery ---------------------------------------------------------------
-
-
-def _stamp(moment: datetime) -> str:
-    """Format a moment as the 'YYYY-MM-DD HH:MM:SS' text the schema uses, so stored
-    timestamps compare lexicographically in chronological order."""
-    return moment.strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _backoff_seconds(failure_count: int) -> int:
-    return min(
-        _BACKOFF_BASE_SECONDS * (2 ** max(failure_count - 1, 0)), _BACKOFF_CAP_SECONDS
-    )
-
-
-def _event_payload(event: dict) -> dict:
-    """The JSON body delivered for one event — a stable SUBSET of the row GET /events
-    returns (identity, verb, target, detail, timestamp) plus its run/lineage
-    coordinates, so a push consumer can mirror Mission Control (group by run, walk
-    parent/child lineage, place a fork) without polling /activity/runs. The three
-    lineage keys are ALWAYS present for a stable schema and are null for an untagged
-    or top-level event — the same shape GET /events exposes."""
-    return {
-        "id": event["id"],
-        "actor_id": event["actor_id"],
-        "actor_name": event["actor_name"],
-        "verb": event["verb"],
-        "target_kind": event["target_kind"],
-        "target_id": event["target_id"],
-        "detail": event["detail"],
-        "created_at": event["created_at"],
-        "run_id": event["run_id"],
-        "parent_run_id": event["parent_run_id"],
-        "forked_from_event_id": event["forked_from_event_id"],
-    }
-
-
-def _record_success(
-    conn: sqlite3.Connection, webhook_id: int, cursor: int, now: datetime
-) -> None:
-    """Advance the cursor past a delivered event and clear any failure state."""
-    stamp = _stamp(now)
-    with db.transaction(conn):
-        conn.execute(
-            "UPDATE webhooks SET cursor = ?, failure_count = 0, last_error = NULL, "
-            "last_attempt_at = ?, last_success_at = ?, next_attempt_at = NULL "
-            "WHERE id = ?",
-            (cursor, stamp, stamp, webhook_id),
-        )
-
-
-def _record_failure(
-    conn: sqlite3.Connection,
-    webhook_id: int,
-    failure_count: int,
-    error: str,
-    now: datetime,
-) -> None:
-    """Record a failed attempt and arm the backoff gate; the cursor is left where
-    it was so the same event is retried (at-least-once, in order)."""
-    new_count = failure_count + 1
-    next_at = _stamp(now + timedelta(seconds=_backoff_seconds(new_count)))
-    with db.transaction(conn):
-        conn.execute(
-            "UPDATE webhooks SET failure_count = ?, last_error = ?, "
-            "last_attempt_at = ?, next_attempt_at = ? WHERE id = ?",
-            (new_count, error[:500], _stamp(now), next_at, webhook_id),
-        )
-
-
-# A poster sends one delivery and reports (ok, error). Injected so deliver_pending
-# is testable without real network; the live loop passes urllib_poster.
 Poster = Callable[[str, bytes, dict], "tuple[bool, str | None]"]
-
-
-def deliver_pending(
-    conn: sqlite3.Connection,
-    *,
-    poster: Poster,
-    now: datetime | None = None,
-    max_batch: int = 20,
-) -> int:
-    """Run ONE delivery pass and return how many events were delivered.
-
-    For each active webhook whose backoff gate has passed: re-check the URL is safe,
-    fetch the next batch of events after its cursor (filtered to its event_kind),
-    and POST them in id order. A delivered event advances the cursor and clears
-    failure state; the first failure records the error, arms backoff, and stops THIS
-    webhook's batch (so its events stay ordered and are retried), then moves on to
-    the next webhook. Other webhooks are unaffected by one bad endpoint."""
-    now = now or utc_now()
-    gate = _stamp(now)
-    due = conn.execute(
-        f"SELECT {_PUBLIC_COLS}, secret FROM webhooks "
-        "WHERE active = 1 AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
-        "ORDER BY id",
-        (gate,),
-    ).fetchall()
-
-    delivered = 0
-    for wh in due:
-        ok_url, reason = is_safe_url(wh["url"])
-        if not ok_url:
-            _record_failure(
-                conn, wh["id"], wh["failure_count"], f"unsafe url: {reason}", now
-            )
-            continue
-        events = activity.list_events(
-            conn,
-            after_id=wh["cursor"],
-            target_kind=wh["event_kind"],
-            limit=max_batch,
-        )
-        failure_count = wh["failure_count"]
-        for event in events:
-            body = json.dumps(_event_payload(event), separators=(",", ":")).encode()
-            headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "Athena-Webhook",
-                "X-Athena-Event-Id": str(event["id"]),
-                "X-Athena-Delivery": f"{wh['id']}-{event['id']}",
-                "X-Athena-Signature": sign(wh["secret"], body),
-            }
-            try:
-                ok, error = poster(wh["url"], body, headers)
-            except Exception as exc:  # noqa: BLE001 — a poster that raises is one bad
-                # delivery, not a reason to abort the pass for every other webhook.
-                ok, error = False, str(exc)[:200]
-            if ok:
-                _record_success(conn, wh["id"], event["id"], now)
-                failure_count = 0
-                delivered += 1
-            else:
-                error = error or "delivery failed"
-                _record_failure(conn, wh["id"], failure_count, error, now)
-                # Once per failed attempt (H15). Not the URL: it may carry a
-                # secret. The webhook's row holds the same error.
-                logger.warning(
-                    "webhook delivery failed: webhook=%s event=%s failures=%s error=%s",
-                    wh["id"],
-                    event["id"],
-                    failure_count + 1,
-                    " ".join(error.split())[:200],
-                )
-                break  # keep this webhook's events ordered; retry from the cursor
-    return delivered
 
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
@@ -593,35 +316,3 @@ def urllib_poster(timeout: float) -> Poster:
                 conn.close()
 
     return _post
-
-
-# --- background loop (wired into main.lifespan) -----------------------------
-
-
-def run_delivery_pass(db_path: str | Path) -> int:
-    """Open a short-lived connection and run one delivery pass with the real
-    urllib poster. Synchronous (the live loop calls it in a worker thread) and
-    self-contained, so the event loop is never blocked on network I/O."""
-    conn = db.connect(db_path)
-    try:
-        return deliver_pending(
-            conn, poster=urllib_poster(config.WEBHOOK_TIMEOUT_SECONDS)
-        )
-    finally:
-        conn.close()
-
-
-async def delivery_loop(db_path: str | Path) -> None:
-    """Forever: run a delivery pass in a worker thread, then sleep the interval.
-    Started/cancelled by main.lifespan. A pass that raises is swallowed so one bad
-    tick never kills the loop; cancellation (shutdown) propagates out cleanly."""
-    while True:
-        try:
-            await asyncio.to_thread(run_delivery_pass, db_path)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # a failed pass must not stop the loop
-            logger.warning(
-                "webhook delivery pass failed; loop continues", exc_info=True
-            )
-        await asyncio.sleep(config.WEBHOOK_DELIVERY_INTERVAL_SECONDS)

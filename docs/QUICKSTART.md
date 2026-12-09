@@ -27,7 +27,7 @@ python3.12 -m venv .venv
 It creates a **new** database (never touching an existing one), seeds a real
 project, docs, cross-links, and agent run history through Athena's own command
 layer, prints a disposable login plus an MCP config for the seeded agent, and
-serves on `127.0.0.1` with webhook delivery and automation off.
+serves on `127.0.0.1`.
 
 Sign in with the printed credentials, then follow the trail this tool is built
 around:

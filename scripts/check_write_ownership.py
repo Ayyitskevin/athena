@@ -101,9 +101,6 @@ ALLOWED_TRANSPORT_WRITES: dict[tuple[str, str, str], str] = {
     # --- Personal state (COMMAND_MIGRATION.md, "Personal state"): owner-scoped
     # single-writer modules; REST and browser adapters both call them and
     # translate the result. No audit events by design.
-    ("*", "athena.aegis.saved_filters", "create_filter"): "personal state",
-    ("*", "athena.aegis.saved_filters", "update_filter"): "personal state",
-    ("*", "athena.aegis.saved_filters", "delete_filter"): "personal state",
     ("*", "athena.core.notifications", "mark_read"): "personal state",
     ("*", "athena.core.notifications", "mark_all_read"): "personal state",
     ("*", "athena.core.notifications", "watch"): "personal state",

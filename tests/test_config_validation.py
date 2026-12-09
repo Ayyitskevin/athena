@@ -50,8 +50,8 @@ def test_default_configuration_imports_cleanly():
     [
         ("ATHENA_COOKIE_SECURE", "false"),
         ("ATHENA_TRUST_ACTOR_HEADER", "0"),
-        ("ATHENA_WEBHOOK_DELIVERY", "off"),
-        ("ATHENA_AUTOMATION", "no"),
+        ("ATHENA_ANONYMOUS_READS", "off"),
+        ("ATHENA_TRUST_ACTOR_HEADER", "no"),
     ],
 )
 def test_explicit_false_boolean_values_are_accepted(name, value):
@@ -64,8 +64,7 @@ def test_explicit_false_boolean_values_are_accepted(name, value):
     [
         "ATHENA_COOKIE_SECURE",
         "ATHENA_TRUST_ACTOR_HEADER",
-        "ATHENA_WEBHOOK_DELIVERY",
-        "ATHENA_AUTOMATION",
+        "ATHENA_ANONYMOUS_READS",
     ],
 )
 def test_boolean_typos_are_rejected(name):
@@ -82,9 +81,7 @@ def test_boolean_typos_are_rejected(name):
         ("ATHENA_TOKEN_RATE_LIMIT_PER_MINUTE", "-1"),
         ("ATHENA_AGENT_RUN_STALE_SECONDS", "0"),
         ("ATHENA_SESSION_TTL_DAYS", "0"),
-        ("ATHENA_WEBHOOK_INTERVAL", "0"),
         ("ATHENA_WEBHOOK_TIMEOUT", "nan"),
-        ("ATHENA_AUTOMATION_INTERVAL", "inf"),
         ("ATHENA_ATTACH_MAX_BYTES", "0"),
     ],
 )

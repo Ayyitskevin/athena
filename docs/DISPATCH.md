@@ -137,7 +137,7 @@ lineage.
 
 ## Egress safety
 
-The outbound call reuses `core/webhooks`' SSRF hardening **in full**: URL scheme
+The outbound call uses `core/outbound`'s SSRF hardening **in full**: URL scheme
 validation, rejection of private/loopback/link-local/reserved addresses,
 DNS-pinned connections so a rebind cannot redirect the request, no redirect
 following, and HMAC signing. A control plane that can be made to POST anywhere is a
@@ -176,7 +176,7 @@ the full tables in [OPERATIONS.md](OPERATIONS.md#runtime-configuration) are:
 | `ATHENA_ICARUS_URL` | *(empty)* | no | Dispatch executor base URL (`POST {URL}/dispatch`). Dispatch is refused unless this and `ATHENA_ICARUS_SECRET` are both set. See DISPATCH.md. |
 | `ATHENA_ICARUS_SECRET` | *(empty)* | yes | Shared HMAC secret for dispatch and its callbacks, both directions. |
 | `ATHENA_ICARUS_TIMEOUT_SECONDS` | `10` | no | Per-request timeout in seconds for outbound dispatch. |
-| `ATHENA_EGRESS_PRIVATE_HOSTS` | *(empty)* | no | Exact hostnames (comma-separated, case-insensitive, no wildcards) outbound webhook/dispatch POSTs may reach even though they resolve to private, loopback, or link-local addresses. Empty keeps the SSRF policy absolute. Set it when your webhook receiver or execution fleet legitimately lives on your own machine, LAN, or tailnet — e.g. `127.0.0.1` — and name only hosts you operate. Delivery still pins the connection to the resolved address. |
+| `ATHENA_EGRESS_PRIVATE_HOSTS` | *(empty)* | no | Exact hostnames (comma-separated, case-insensitive, no wildcards) outbound POSTs (a dispatch, the operator push) may reach even though they resolve to private, loopback, or link-local addresses. Empty keeps the SSRF policy absolute. Set it when your push receiver or execution fleet legitimately lives on your own machine, LAN, or tailnet — e.g. `127.0.0.1` — and name only hosts you operate. Delivery still pins the connection to the resolved address. |
 | `ATHENA_ANON_RATE_LIMIT_PER_MINUTE` | `0` (off) | no | Per-client-IP ceiling used by optional-identity REST reads and each signed-inbound attempt (forge and Icarus callbacks). It is not a global browser-request ceiling. Keyed by the accepted direct peer, never forwarding headers. Tailnet mode requires a positive value. |
 <!-- END GENERATED settings:dispatch -->
 
@@ -184,7 +184,7 @@ Both the URL and the secret must be set. A URL without a secret would mean sendi
 unsigned work to an unauthenticated endpoint.
 
 **An executor on your own machine, LAN, or tailnet needs one more line.** The
-SSRF guard that protects webhook delivery also guards dispatch, and it refuses
+SSRF guard on every outbound POST also guards dispatch, and it refuses
 any host that resolves to a private, loopback, or link-local address — so
 without help, `ATHENA_ICARUS_URL=http://127.0.0.1:8443` makes every dispatch
 land `undeliverable: url resolves to a disallowed (internal) address`. That is

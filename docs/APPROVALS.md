@@ -78,10 +78,6 @@ it. That coupling is gone; an operator who wants both gated sets both rows.
 
 Deliberately **not** gated:
 
-- **Automation rule firings.** Rules are the operator's own automation, not
-  delegated agent work; the operator's automation must never wait on the
-  operator. Rule firings go through the ungated command path
-  (`enforce_actor_policy=False`), the same discriminator budgets use.
 - Every other write. This is a bounded first slice, not a claim of total
   coverage.
 

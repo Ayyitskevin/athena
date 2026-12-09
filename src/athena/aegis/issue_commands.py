@@ -89,8 +89,8 @@ class _UnsetType:
 
 UNSET = _UnsetType()
 
-# The only internal actor allowed to bypass per-issue creator/assignee policy.
-# It has no password or token and is created by the in-process automation engine.
+# The account the automation engine acted as, before that engine was cut. Its
+# past acts are in the trail, and the ready queue does not count one as an answer.
 AUTOMATION_ACTOR_EMAIL = "automation@athena.system"
 BLOCKED_CLOSE_POLICY_ERROR_CODE = "blocked_issue_close_policy"
 BLOCKED_CLOSE_POLICY_ERROR_DETAIL = "blocked issue close policy denied this update"
@@ -461,7 +461,6 @@ def create_issue(
                 conn,
                 actor=actor,
                 issue_id=issue_id,
-                enforce_actor_policy=True,
                 title=UNSET,
                 body=UNSET,
                 status=UNSET,
@@ -516,7 +515,6 @@ def update_issue(
         conn,
         actor=actor,
         issue_id=issue_id,
-        enforce_actor_policy=True,
         title=title,
         body=body,
         status=status,
@@ -526,53 +524,6 @@ def update_issue(
         sprint_id=sprint_id,
         if_match=if_match,
         override_blocked_close=override_blocked_close,
-    )
-
-
-def update_issue_as_automation(
-    conn: sqlite3.Connection,
-    *,
-    actor_id: int,
-    issue_id: int,
-    title: str | None | _UnsetType = UNSET,
-    body: str | None | _UnsetType = UNSET,
-    status: str | None | _UnsetType = UNSET,
-    priority: str | None | _UnsetType = UNSET,
-    assignee_id: int | None | _UnsetType = UNSET,
-) -> dict:
-    """Apply a rule action through the same command under explicit system policy.
-
-    Automation historically acts on the target selected by an enabled rule rather
-    than as its creator/assignee. Keep that deliberate bypass narrow: only the
-    passwordless in-process Automation agent may use it; browser/API actors always
-    go through :func:`update_issue` and normal role/scope/visibility checks.
-    """
-    actor = users.get_user(conn, actor_id)
-    if (
-        actor is None
-        or actor.get("email") != AUTOMATION_ACTOR_EMAIL
-        or not actor.get("is_agent")
-    ):
-        raise IssueCommandError("forbidden", "automation actor required")
-    return _update_issue(
-        conn,
-        actor=actor,
-        issue_id=issue_id,
-        enforce_actor_policy=False,
-        title=title,
-        body=body,
-        status=status,
-        priority=priority,
-        assignee_id=assignee_id,
-        project_id=UNSET,
-        sprint_id=UNSET,
-        if_match=None,
-        override_blocked_close=False,
-        # Rule firings are the OPERATOR's own automation, not delegated agent work,
-        # so they are deliberately unmetered: a budget must never silently stop a
-        # rule the operator configured. Budgeting the fleet is about bounding what
-        # agents initiate.
-        meter=False,
     )
 
 
@@ -612,7 +563,6 @@ def restore_issue_text(
         conn,
         actor=actor,
         issue_id=issue_id,
-        enforce_actor_policy=True,
         title=title,
         body=body,
         status=UNSET,
@@ -764,7 +714,6 @@ def _update_issue(
     *,
     actor: dict,
     issue_id: int,
-    enforce_actor_policy: bool,
     title: str | None | _UnsetType,
     body: str | None | _UnsetType,
     status: str | None | _UnsetType,
@@ -793,15 +742,8 @@ def _update_issue(
             raise IssueCommandError("forbidden", "account is removed")
         if actor.get("paused_at"):
             raise IssueCommandError("forbidden", "account is paused")
-        if enforce_actor_policy:
-            actor = _require_issue_writer(actor)
-            before = _writable_issue(conn, actor, issue_id)
-        else:
-            if actor.get("email") != AUTOMATION_ACTOR_EMAIL or not actor.get(
-                "is_agent"
-            ):
-                raise IssueCommandError("forbidden", "automation actor required")
-            before = issues.get_issue(conn, issue_id)
+        actor = _require_issue_writer(actor)
+        before = _writable_issue(conn, actor, issue_id)
         actor_is_agent = snapshot_is_agent or bool(actor.get("is_agent"))
         if before is None:
             raise IssueCommandError("not_found", "no such issue")
@@ -892,9 +834,9 @@ def _update_issue(
         else:
             # D20: a bearer-token caller that sends a title or body must say
             # which revision it read: exactly one strong tag, as a claim takes,
-            # so `*` or a list cannot stand in for a read. A browser form, the
-            # trusted actor header and automation carry no token; every other
-            # field keeps If-Match optional, with its list and wildcard forms.
+            # so `*` or a list cannot stand in for a read. A browser form and
+            # the trusted actor header carry no token; every other field
+            # keeps If-Match optional, with its list and wildcard forms.
             text_sent = any(
                 value is not UNSET and value is not None for value in (title, body)
             )
@@ -941,10 +883,8 @@ def _update_issue(
         # policy is a hard refusal the operator already configured, so there is no
         # point asking approval for something policy forbids outright. Gating is
         # opt-in per actor; an approved request is spent here, inside the same
-        # transaction as the close it authorizes. Automation
-        # (enforce_actor_policy=False) is never gated — a rule the operator
-        # configured must not wait on the operator.
-        if enforce_actor_policy and closing:
+        # transaction as the close it authorizes.
+        if closing:
             approvals.require(
                 conn,
                 actor,
@@ -1090,21 +1030,13 @@ def _resolve_write_actor(
     conn: sqlite3.Connection,
     actor: dict | None,
     issue_id: int,
-    *,
-    enforce_actor_policy: bool,
 ) -> tuple[dict, dict]:
     """Resolve the acting identity and the target issue from LIVE rows, returning
     ``(actor, issue)``.
 
-    Factored out of the write commands so the automation bypass has exactly one
-    shape, matching :func:`_update_issue`'s. The credential is re-read inside the
-    caller's transaction rather than trusted from the transport: an account paused,
-    demoted, or deleted between request and write must not still write.
-
-    With ``enforce_actor_policy=False`` the per-issue creator/assignee policy is
-    skipped — a rule acts on whatever issue its trigger selected — but the identity
-    assertion is re-made here, under the lock, so a caller cannot reach the bypass
-    by passing some other user's id.
+    The credential is re-read inside the caller's transaction rather than
+    trusted from the transport: an account paused, demoted, or deleted between
+    request and write must not still write.
     """
     if actor is None:
         raise IssueCommandError("unauthorized", "authentication required")
@@ -1116,15 +1048,8 @@ def _resolve_write_actor(
         raise IssueCommandError("forbidden", "account is removed")
     if resolved.get("paused_at"):
         raise IssueCommandError("forbidden", "account is paused")
-    if enforce_actor_policy:
-        resolved = _require_issue_writer(resolved)
-        return resolved, _writable_issue(conn, resolved, issue_id)
-    if resolved.get("email") != AUTOMATION_ACTOR_EMAIL or not resolved.get("is_agent"):
-        raise IssueCommandError("forbidden", "automation actor required")
-    issue = issues.get_issue(conn, issue_id)
-    if issue is None:
-        raise IssueCommandError("not_found", "no such issue")
-    return resolved, issue
+    resolved = _require_issue_writer(resolved)
+    return resolved, _writable_issue(conn, resolved, issue_id)
 
 
 def _attach_label(
@@ -1134,7 +1059,6 @@ def _attach_label(
     issue_id: int,
     label_id: int | None = None,
     label_name: str | None = None,
-    enforce_actor_policy: bool,
 ) -> tuple[dict, bool]:
     """The shared attach write. Returns ``(issue, changed)``.
 
@@ -1142,9 +1066,7 @@ def _attach_label(
     the vocabulary entry INSIDE this transaction, after the write gate — the
     shared vocabulary must never grow on a refused request."""
     with db.transaction(conn, immediate=True):
-        resolved, issue = _resolve_write_actor(
-            conn, actor, issue_id, enforce_actor_policy=enforce_actor_policy
-        )
+        resolved, issue = _resolve_write_actor(conn, actor, issue_id)
         if label_name is not None:
             label_id = labels.get_or_create_label(conn, name=label_name, commit=False)[
                 "id"
@@ -1175,7 +1097,6 @@ def attach_label(
         actor=actor,
         issue_id=issue_id,
         label_id=label_id,
-        enforce_actor_policy=True,
     )
     return issue
 
@@ -1200,35 +1121,8 @@ def attach_label_by_name(
         actor=actor,
         issue_id=issue_id,
         label_name=name,
-        enforce_actor_policy=True,
     )
     return issue
-
-
-def attach_label_as_automation(
-    conn: sqlite3.Connection, *, actor_id: int, issue_id: int, label_id: int
-) -> bool:
-    """Attach a label through the same command under explicit system policy.
-
-    The twin of :func:`update_issue_as_automation`, and narrow for the same reason:
-    a rule acts on the issue its trigger selected rather than as that issue's
-    creator or assignee, and only the passwordless in-process Automation agent may
-    take that path. Returns whether the label was actually added, which is the
-    contract the rule engine reports as "this firing did something" — a re-attach
-    records nothing and returns False, so a replayed firing stays idempotent.
-
-    Deliberately unmetered and ungated, like ``update_issue_as_automation``: a
-    budget or an approval gate must never silently stop a rule the operator
-    configured. Budgets bound what *agents* initiate.
-    """
-    _, changed = _attach_label(
-        conn,
-        actor={"id": actor_id},
-        issue_id=issue_id,
-        label_id=label_id,
-        enforce_actor_policy=False,
-    )
-    return changed
 
 
 def detach_label(
@@ -1259,13 +1153,10 @@ def _add_contributor(
     issue_id: int,
     user_id: int,
     require_agent: bool,
-    enforce_actor_policy: bool,
 ) -> tuple[list[dict], bool]:
     """The shared contributor write. Returns ``(contributors, changed)``."""
     with db.transaction(conn, immediate=True):
-        resolved, issue = _resolve_write_actor(
-            conn, actor, issue_id, enforce_actor_policy=enforce_actor_policy
-        )
+        resolved, issue = _resolve_write_actor(conn, actor, issue_id)
         # Delegation (require_agent) and a plain contributor add apply the
         # commands' one target rule; delegation answers a missing, a non-agent
         # and a blind account alike.
@@ -1319,32 +1210,8 @@ def add_contributor(
         issue_id=issue_id,
         user_id=user_id,
         require_agent=require_agent,
-        enforce_actor_policy=True,
     )
     return people
-
-
-def add_contributor_as_automation(
-    conn: sqlite3.Connection, *, actor_id: int, issue_id: int, user_id: int
-) -> bool:
-    """Add a contributor through the same command under explicit system policy.
-
-    The twin of :func:`update_issue_as_automation` — same narrow bypass, same
-    reasons, same identity assertion re-made inside the write transaction. Returns
-    whether a contributor row was actually added, so a replayed firing that finds
-    the person already there reports "nothing done" rather than a second event.
-    An unknown ``user_id`` raises ``IssueCommandError('invalid')``, which the rule
-    engine turns into a failed occurrence when the rule is fail-closed.
-    """
-    _, changed = _add_contributor(
-        conn,
-        actor={"id": actor_id},
-        issue_id=issue_id,
-        user_id=user_id,
-        require_agent=False,
-        enforce_actor_policy=False,
-    )
-    return changed
 
 
 def remove_contributor(

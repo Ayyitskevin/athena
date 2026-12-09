@@ -11,14 +11,13 @@ holds SQLite's single writer while a transaction is open; making a network call
 inside one would block every other writer for as long as a stranger's server feels
 like taking. It is also wrong on its own terms: the durable fact is "Athena decided
 to dispatch this", and that fact must survive whether or not the far side answers.
-This is exactly how webhook delivery already works.
 
 So delivery happens after the commit, and its outcome is recorded as a *follow-up*
 event. A dispatch nobody could deliver stays visible as `undeliverable` with the
 reason — an operator needs to see that Athena tried and failed, not to find nothing
 at all.
 
-Egress reuses `core/webhooks`' SSRF hardening in full: URL validation, DNS-pinned
+Egress uses `core/outbound`'s SSRF hardening in full: URL validation, DNS-pinned
 connections, no redirects, and HMAC signing. A control plane that can be made to
 POST anywhere is a control plane that can be turned into a probe.
 """
@@ -40,9 +39,9 @@ from athena.core import (
     db,
     dispatch,
     identity,
+    outbound,
     run_context,
     tokens,
-    webhooks,
 )
 
 #: What an executor may be asked to do. A closed vocabulary, like every other
@@ -425,7 +424,7 @@ def deliver_dispatch(
     conn: sqlite3.Connection,
     *,
     dispatch_id: int,
-    poster: webhooks.Poster | None = None,
+    poster: outbound.Poster | None = None,
 ) -> dict:
     """Hand the envelope over, after the record committed.
 
@@ -440,7 +439,7 @@ def deliver_dispatch(
         return record
 
     url = f"{config.ICARUS_URL.rstrip('/')}/dispatch"
-    safe, reason = webhooks.is_safe_url(url)
+    safe, reason = outbound.is_safe_url(url)
     if not safe:
         _record_delivery_failure(conn, record, reason)
         return dispatch.get_dispatch(conn, dispatch_id) or record
@@ -453,10 +452,10 @@ def deliver_dispatch(
     ).encode()
     headers = {
         "Content-Type": "application/json",
-        "X-Athena-Signature": webhooks.sign(config.ICARUS_SECRET, body),
+        "X-Athena-Signature": outbound.sign(config.ICARUS_SECRET, body),
         "Idempotency-Key": record["idempotency_key"],
     }
-    send = poster or webhooks.urllib_poster(float(config.ICARUS_TIMEOUT_SECONDS))
+    send = poster or outbound.urllib_poster(float(config.ICARUS_TIMEOUT_SECONDS))
     ok, detail = send(url, body, headers)
     if not ok:
         _record_delivery_failure(conn, record, detail or "delivery failed")

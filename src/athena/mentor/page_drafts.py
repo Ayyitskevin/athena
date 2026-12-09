@@ -1,7 +1,7 @@
 """Page drafts — one author's unsaved work in progress.
 
 The owner-scoped single-writer shape the repo already uses for personal state
-(saved filters, watches, notification reads): REST and browser adapters both
+(watches, notification reads): REST and browser adapters both
 call these functions and translate the result, and **no audit event is written
 by design**. See migration 0071 for the ownership boundary this module enforces
 and why a draft is deliberately not content.

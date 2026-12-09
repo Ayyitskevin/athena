@@ -8,8 +8,7 @@ into the document's generated blocks:
    resolved actor rather than trusting a bare actor id"). The rule: every public
    top-level function (name not starting with ``_``) of a ``*_commands.py``
    module under ``src/athena/`` that has a parameter named ``actor_id`` and none
-   named ``actor``. A name ending in ``_as_automation`` is the automation
-   engine's documented entry point and is marked as such, not dropped.
+   named ``actor``.
 2. **Writes outside a command** (the transport side of "one command owns each
    write"): every exception in ``ALLOWED_TRANSPORT_WRITES`` of
    ``scripts/check_write_ownership.py``, the allowlist that check fails the
@@ -66,7 +65,6 @@ OWNERSHIP_CHECK = REPO / "scripts" / "check_write_ownership.py"
 CONFIG = REPO / "pyproject.toml"
 SOURCE = "scripts/generate_command_debtors.py"
 PREFIX = "debtors:"
-AUTOMATION_SUFFIX = "_as_automation"
 BARE_ACTOR = f"{PREFIX}bare-actor-id"
 OUTSIDE_COMMAND = f"{PREFIX}outside-command"
 CEILINGS_TABLE = "tool.athena.command_debts"
@@ -135,20 +133,14 @@ def render_bare_actor(package: Path | None = None) -> str:
     if not commands:
         raise SystemExit("no *_commands.py module found; the scan is broken")
     rows = [
-        "| Command module | Takes `actor_id`, not the actor | Automation entry points |",
-        "|---|---|---|",
+        "| Command module | Takes `actor_id`, not the actor |",
+        "|---|---|",
     ]
     total = 0
     for module, names in commands.items():
-        ordinary = [name for name in names if not name.endswith(AUTOMATION_SUFFIX)]
-        automation = [name for name in names if name.endswith(AUTOMATION_SUFFIX)]
         total += len(names)
         rows.append(
-            f"| `{module}` | "
-            + (", ".join(f"`{name}`" for name in ordinary) or "—")
-            + " | "
-            + (", ".join(f"`{name}`" for name in automation) or "—")
-            + " |"
+            f"| `{module}` | " + ", ".join(f"`{name}`" for name in names) + " |"
         )
     rows += [
         "",
@@ -225,7 +217,7 @@ def listed(text: str) -> dict[str, set[str]]:
             continue
         for row in text.split(begin, 1)[1].split(end, 1)[0].splitlines():
             cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
-            if not row.startswith("| ") or len(cells) < 3:
+            if not row.startswith("| ") or len(cells) < 2:
                 continue
             if block == BARE_ACTOR:
                 spans = _CODE_SPAN.findall(row)

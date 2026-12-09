@@ -9,7 +9,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from athena import config
 from athena.core import (
-    activity,
     identity,
     oidc,
     oidc_commands,
@@ -18,8 +17,6 @@ from athena.core import (
     tokens,
     user_commands,
     users,
-    webhook_commands,
-    webhooks,
 )
 from athena.core.deps import get_conn
 from athena.web import redirects
@@ -649,136 +646,8 @@ def update_user_agent(
     return RedirectResponse("/admin/users", status_code=303)
 
 
-def _webhooks_context(
-    conn: sqlite3.Connection,
-    *,
-    created: dict | None = None,
-    error: str | None = None,
-) -> dict:
-    return {
-        "webhooks": webhooks.list_webhooks(conn),
-        # The signing secret is shown exactly once, right after creation.
-        "created": created,
-        "error": error,
-        # Offer the kinds that actually occur in the trail as filter options (plus
-        # "all"), so the list never drifts from what the recorders emit.
-        "event_kinds": activity.distinct_target_kinds(conn),
-    }
-
-
 CONTROL_STATE_FILTERS = (
     run_controls.STATE_FILTER_OPEN,
     *run_controls.CONTROL_STATES,
     "all",
 )
-
-
-@router.get("/admin/webhooks", response_class=HTMLResponse)
-def webhooks_admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
-    templates = get_templates()
-    user = getattr(request.state, "user", None)
-    err = admin_required(user)
-    if err is not None:
-        return err
-    return templates.TemplateResponse(
-        request=request, name="admin/webhooks.html", context=_webhooks_context(conn)
-    )
-
-
-@router.post(
-    "/admin/webhooks", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)]
-)
-def create_webhook(
-    request: Request,
-    url: str = Form(""),
-    event_kind: str = Form(""),
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    templates = get_templates()
-    actor = getattr(request.state, "user", None)
-    err = admin_required(actor)
-    if err is not None:
-        return err
-    assert actor is not None, "admin_required accepted a missing user"
-    url = url.strip()
-    # Same SSRF guard the REST API applies — refuse a private/loopback/malformed URL
-    # at the boundary rather than at delivery time.
-    ok, reason = webhooks.is_safe_url(url)
-    if not ok:
-        return templates.TemplateResponse(
-            request=request,
-            name="admin/webhooks.html",
-            context=_webhooks_context(conn, error=reason),
-            status_code=400,
-        )
-    # The command owns the registration, its atomic audit event, and the "start at
-    # tip" cursor (only future events reach the endpoint, never the backlog).
-    created = webhook_commands.register_webhook(
-        conn,
-        actor_id=actor["id"],
-        url=url,
-        event_kind=event_kind.strip() or None,
-    )
-    return templates.TemplateResponse(
-        request=request,
-        name="admin/webhooks.html",
-        context=_webhooks_context(conn, created=created),
-        status_code=201,
-    )
-
-
-@router.post(
-    "/admin/webhooks/{webhook_id}/active",
-    response_class=HTMLResponse,
-    dependencies=[Depends(verify_csrf)],
-)
-def toggle_webhook(
-    request: Request,
-    webhook_id: int,
-    active: str = Form("0"),
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    actor = getattr(request.state, "user", None)
-    err = admin_required(actor)
-    if err is not None:
-        return err
-    assert actor is not None, "admin_required accepted a missing user"
-    # The form posts the DESIRED next state ("1" resume, anything else pause) — a
-    # deterministic toggle. Resuming clears the backoff so it retries promptly. The
-    # command records the flip atomically.
-    try:
-        webhook_commands.set_webhook_active(
-            conn, actor_id=actor["id"], webhook_id=webhook_id, active=active == "1"
-        )
-    except webhook_commands.WebhookCommandError:
-        return BrowserRefusal(
-            '<div class="error">No such webhook.</div>', status_code=404
-        )
-    return RedirectResponse("/admin/webhooks", status_code=303)
-
-
-@router.post(
-    "/admin/webhooks/{webhook_id}/delete",
-    response_class=HTMLResponse,
-    dependencies=[Depends(verify_csrf)],
-)
-def delete_webhook(
-    request: Request,
-    webhook_id: int,
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    actor = getattr(request.state, "user", None)
-    err = admin_required(actor)
-    if err is not None:
-        return err
-    assert actor is not None, "admin_required accepted a missing user"
-    if not webhook_commands.delete_webhook(
-        conn, actor_id=actor["id"], webhook_id=webhook_id
-    ):
-        return BrowserRefusal(
-            '<div class="error">No such webhook.</div>', status_code=404
-        )
-    return RedirectResponse("/admin/webhooks", status_code=303)
-
-
-# --- automation rules -------------------------------------------------------

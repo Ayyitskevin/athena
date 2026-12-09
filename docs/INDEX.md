@@ -38,7 +38,7 @@ directory listed below with its rule — and every link resolves;
 | [DOCUMENTARY_READER.md](DOCUMENTARY_READER.md) | The local prototype reader for evidence manifests (`scripts/documentary_review/`): what it checks, and that it is outside the server, MCP and any adoption. |
 | [CONTINUATION.md](CONTINUATION.md) | When resuming or encountering clipped evidence: select the smallest new delta and recover exact bytes or report PARTIAL. |
 | [CAPABILITY_BASELINE.md](CAPABILITY_BASELINE.md) | Before adopting a source feature: distinguish source presence, dated observations and unknown live capability. |
-| [QUERY.md](QUERY.md) | The work query language (GitHub-shaped, not Jira) — same syntax in the search box, REST, and saved filters. |
+| [QUERY.md](QUERY.md) | The work query language (GitHub-shaped, not Jira) — same syntax in the search box, REST, and MCP. |
 | [RUNS.md](RUNS.md) | Runs are a projection of the append-only activity log: begin, tag writes, heartbeat, replay, lineage. |
 | [RUN_CONTROLS.md](RUN_CONTROLS.md) | Steering a live run by recorded request — between "let it run" and the blunt levers. |
 | [RUN_LEARNINGS.md](RUN_LEARNINGS.md) | Closing the Trust/Learn loop: corrections feed back into Mentor as durable context agents read next time. |
@@ -62,13 +62,13 @@ directory listed below with its rule — and every link resolves;
 |---|---|
 | [EDITING.md](EDITING.md) | Editing and leaving: drafts, versions, and never losing a keystroke. |
 | [EMBEDS.md](EMBEDS.md) | Live embeds — a fenced block on a page renders real issues at view time. |
-| [GRAPH.md](GRAPH.md) | The link graph behind `[[wikilinks]]` and `[[ATH-12]]` refs, and what reads it. |
+| [PAGE_TEMPLATES.md](PAGE_TEMPLATES.md) | Page templates (a page labelled `template`) and a space's daily note. |
 | [OUTGOING_LINKS_SPEC.md](OUTGOING_LINKS_SPEC.md) | How a reader's outgoing links are resolved, ordered and measured. |
 | [BACKLINKS_SPEC.md](BACKLINKS_SPEC.md) | Which sources appear under “Referenced by” on an issue or page, and how its read cost is measured. |
 | [RUNBOOK_LINK_IDENTITY_SPEC.md](RUNBOOK_LINK_IDENTITY_SPEC.md) | Saved `[[Title]]` links bind to the page they resolved to, so a rename or a reused title never retargets them. |
 | [PLAYBOOKS.md](PLAYBOOKS.md) | Docs that *start* work: a page that files the issues it describes. |
 | [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) | Watches and notifications: subscribing your inbox to a target. |
-| [PLANNING.md](PLANNING.md) | The timeline and live rollups drawing sprints and typed dependencies together. |
+| [PLANNING.md](PLANNING.md) | Live rollups: how far along a parent issue's sub-issues are, on the issue and inside a page. |
 
 ## Trust, audit, and safety
 
@@ -78,7 +78,6 @@ directory listed below with its rule — and every link resolves;
 | [UNDO.md](UNDO.md) | Undo by compensation: reversing agent writes without mutating an append-only history. |
 | [EXCEPTION_SURFACES.md](EXCEPTION_SURFACES.md) | The attention rollup and security signals — surfacing decisions, not noise. |
 | [WORKFLOW_GATES.md](WORKFLOW_GATES.md) | The opt-in blocked-issue close policy (off by default). |
-| [AUTOMATION_SCHEDULES.md](AUTOMATION_SCHEDULES.md) | Scheduled automation rules: trigger types, occurrence state, firing history. |
 
 ## Building and releasing Athena itself
 

@@ -186,8 +186,7 @@ def _validated_lineage(
     This checks SELF-CONSISTENCY only — that each coordinate refers to something
     real — which is what can be verified without changing WHO may reference whom.
     Cross-actor lineage stays legitimate on purpose: the fork contract exists so one
-    agent can continue another agent's visible run, and automation deliberately
-    parents its firing onto the triggering actor's run. Whether lineage should also
+    agent can continue another agent's visible run. Whether lineage should also
     distinguish a *verified* fork from a merely *claimed* parent is a separate
     product decision, recorded in the vision guide rather than decided here.
 
@@ -788,7 +787,6 @@ def list_events(
     run_id: str | None = None,
     parent_run_id: str | None = None,
     verb: str | None = None,
-    native_only: bool = False,
     project_id: int | None = None,
     mine_of: int | None = None,
     trace_id: str | None = None,
@@ -809,14 +807,12 @@ def list_events(
     only, False for humans only — so an integration can subscribe to just the agents'
     stream, or just the humans'), one run_id (the exact events of a known run, for
     deterministic replay), or one parent_run_id (the events of the child runs a run
-    spawned, for walking lineage). native_only drops imported rows (foreign history
-    Athena was told, not work it did) — the automation engine's scan uses it so a
-    forge delivery or import bundle can never fire a rule.
+    spawned, for walking lineage).
 
     `actor` gates the stream by visibility, exactly like list_activity: an event on a
     target the consumer can't see is dropped (in SQL, before the limit). The default
-    (_UNGATED) is no gate, for the system webhook-delivery worker (an admin-configured
-    firehose with no per-actor scope); the authenticated GET /events consumer passes
+    (_UNGATED) is no gate, for internal callers; the authenticated GET /events
+    consumer passes
     its token's actor so an agent only drains the trail it may see.
 
     Two filters narrow the stream to what a waiting agent asked about (F8).
@@ -888,11 +884,6 @@ def list_events(
             "a.id IN (SELECT event_id FROM activity_event_traces WHERE trace_id = ?)"
         )
         params.append(trace_id)
-    if native_only:
-        # Foreign history (a forge delivery, an import bundle) is something
-        # Athena was TOLD, not something it did — consumers that ACT on the
-        # stream (the automation engine) must not treat it as a trigger.
-        clauses.append("a.imported_at IS NULL")
     built = _paged_feed_sql(
         conn,
         actor,

@@ -350,8 +350,21 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   longer pointed at a tool it does not carry: run against a live server, the
   operator's desk had named `claim_next_ready`. `PILOT.md` now has the pilot
   check the cut.
-- **Z15 and Z20 wait for the owner.** The pilot has not run, so there is no
-  evidence of what it needed. Of 320 remote branches, 293 are merged with
+- **Z15, built on 2026-12-09 at the owner's word, ahead of the pilot.** The
+  code of the five parked subsystems is deleted, with the parking that held
+  it: automation rules, outbound webhooks, the graph view with the related
+  routes and the mention finder, saved filters, and the sprint lifecycle with
+  the timeline. Routes went from 425 to 368, tools from 126 to 108, and lines
+  of code from 74,843 to 69,709; the budget came down from 74,844 to 74,500.
+  What answered 410 now answers 404, and a removed tool answers `retired`. No
+  migration was written: the 8 tables stay, with their rows. An issue keeps
+  its sprint (placement, the board, the `sprint:` term, exports), since those
+  were never parked, and deleting a project now takes its leftover sprints
+  with it, because nothing else can remove one. The SSRF guard, the pinned
+  POST and the signature that webhooks shared with dispatch, the operator push
+  and forge sources are in `core/outbound.py`. Left for the owner: whether to
+  drop the tables, and whether an issue's sprint goes too.
+- **Z20 waits for the owner.** Of 320 remote branches, 293 are merged with
   their tip still the merged head.
 
 ### Structure, as the code is touched

@@ -187,12 +187,10 @@ def main() -> int:
         env.update(
             {
                 "ATHENA_ATTACH_DIR": str(attach_dir),
-                "ATHENA_AUTOMATION": "0",
                 "ATHENA_DB": str(db_path),
                 "ATHENA_LOG_LEVEL": "WARNING",
                 "ATHENA_NETWORK_MODE": "local",
                 "ATHENA_TRUST_ACTOR_HEADER": "0",
-                "ATHENA_WEBHOOK_DELIVERY": "0",
             }
         )
         log = (root / "athena-serve.log").open("w")

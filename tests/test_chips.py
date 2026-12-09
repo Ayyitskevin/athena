@@ -67,14 +67,6 @@ def test_health_tone(value, tone):
 
 @pytest.mark.parametrize(
     ("value", "tone"),
-    [("planned", "neutral"), ("active", "info"), ("completed", "success")],
-)
-def test_sprint_tone_follows_lifecycle(value, tone):
-    assert chips.sprint_tone(value) == tone
-
-
-@pytest.mark.parametrize(
-    ("value", "tone"),
     [("critical", "danger"), ("danger", "danger"), ("warning", "warning")],
 )
 def test_token_tone(value, tone):
@@ -102,7 +94,6 @@ def test_unknown_values_degrade_to_neutral_never_raise():
         chips.priority_tone,
         chips.checkin_tone,
         chips.health_tone,
-        chips.sprint_tone,
         chips.ci_tone,
     ):
         assert fn("no-such-value") == "neutral"

@@ -25,11 +25,8 @@ from athena.aegis import (
     room_commands,
     project_etags,
     projects,
-    sprint_commands,
-    sprints,
     status_commands,
     statuses,
-    timeline,
 )
 from athena.core import access, fleet_roster, identity, users
 from athena.core.deps import get_conn
@@ -492,8 +489,8 @@ def project_delete(
     request: Request, project_id: int, conn: sqlite3.Connection = Depends(get_conn)
 ):
     """Delete a project from the edit page. Creator-only (401/403/404). Refused
-    with 409 if the project still owns issues OR sprints — we don't cascade or
-    detach, so those must be emptied first. The refusal is
+    with 409 if the project still owns issues — we don't cascade or detach, so
+    those must be moved or deleted first. The refusal is
     ``project_commands.delete_project``'s, the same one the REST twin maps."""
     user = getattr(request.state, "user", None)
     if user is None:
@@ -504,8 +501,8 @@ def project_delete(
     _, err = _authorize_project_write(conn, project_id, user)
     if err is not None:
         return err
-    # The command refuses (inside its transaction) while the project owns issues or
-    # sprints; this adapter only maps that kind to a status, like its REST twin.
+    # The command refuses (inside its transaction) while the project owns issues;
+    # this adapter only maps that kind to a status, like its REST twin.
     try:
         project_commands.delete_project(
             conn, actor_id=user["id"], project_id=project_id
@@ -747,274 +744,6 @@ def project_remove_member(
         member_name=member["name"] if member else str(member_id),
     )
     return RedirectResponse(f"/aegis/projects/{project_id}/access", status_code=303)
-
-
-# --- Sprints: a project's iterations --------------------------------------
-
-
-def _sprints_signin(verb: str = "manage sprints") -> HTMLResponse:
-    return BrowserRefusal(
-        f'<div class="blocked">Please <a href="/login">sign in</a> to {verb}.</div>',
-        status_code=401,
-    )
-
-
-_SPRINT_WEB_STATUS = {"not_found": 404, "forbidden": 403}
-
-
-def _sprint_refusal(exc: sprint_commands.SprintCommandError) -> HTMLResponse:
-    """A sprint command's own refusal. The gates in this module answer first, so
-    this is reached only when the command's in-transaction re-check disagrees with
-    them (the project changed hands or visibility between the two)."""
-    detail = str(exc)
-    return BrowserRefusal(
-        f'<div class="error">{html.escape(detail[:1].upper() + detail[1:])}.</div>',
-        status_code=_SPRINT_WEB_STATUS[exc.kind],
-    )
-
-
-def _authorize_sprint_write(conn, sprint_id: int, user: dict):
-    """Resolve a sprint the user may manage, or an error response. Returns
-    (sprint, None) on success, or (None, HTMLResponse). Managing a sprint is the
-    project creator's call — it reuses the project gate."""
-    sprint = sprints.get_sprint(conn, sprint_id)
-    if sprint is None:
-        return None, BrowserRefusal(
-            '<div class="error">No such sprint.</div>', status_code=404
-        )
-    _, err = _authorize_project_write(conn, sprint["project_id"], user)
-    if err is not None:
-        return None, err
-    return sprint, None
-
-
-@router.get("/aegis/projects/{project_id}/timeline", response_class=HTMLResponse)
-def project_timeline(
-    request: Request, project_id: int, conn: sqlite3.Connection = Depends(get_conn)
-):
-    """A project's roadmap — sprints as lanes, issues placed in them, dependencies
-    drawn between them. Open read like the sprint list, and read-only: moving an
-    issue happens through the sprint-assignment form on the issue itself, which
-    already owns that write and its audit event.
-
-    A separate route rather than a panel on the project page, for the same reason
-    the graph has one: a layout pass over every issue in the project is per-view
-    work that ordinary reading should not pay for."""
-    user = getattr(request.state, "user", None)
-    project = projects.get_project(conn, project_id)
-    # A private project the viewer can't see is a 404, like a missing one.
-    if project is None or not access.can_see_project(conn, user, project_id):
-        return BrowserRefusal(
-            '<div class="error">No such project.</div>', status_code=404
-        )
-    return get_templates().TemplateResponse(
-        request=request,
-        name="aegis/timeline.html",
-        context={
-            "project": project,
-            "timeline": timeline.project_timeline(
-                conn,
-                project_id=project_id,
-                visible_project_ids=access.visible_project_filter(conn, user),
-            ),
-        },
-    )
-
-
-@router.get("/aegis/projects/{project_id}/sprints", response_class=HTMLResponse)
-def project_sprints(
-    request: Request, project_id: int, conn: sqlite3.Connection = Depends(get_conn)
-):
-    """A project's sprints — open read, like the issue list. The create form and the
-    edit/start/complete/delete controls render only for the project creator."""
-    user = getattr(request.state, "user", None)
-    project = projects.get_project(conn, project_id)
-    # A private project the viewer can't see is a 404, like a missing one.
-    if project is None or not access.can_see_project(conn, user, project_id):
-        return BrowserRefusal(
-            '<div class="error">No such project.</div>', status_code=404
-        )
-    sprint_list = sprints.list_sprints(conn, project_id=project_id)
-    counts = {
-        s["id"]: sprints.count_issues_in_sprint(conn, s["id"]) for s in sprint_list
-    }
-    can_manage = (
-        user is not None
-        and identity.can_write(user)
-        and project["created_by"] == user["id"]
-    )
-    return get_templates().TemplateResponse(
-        request=request,
-        name="aegis/sprints.html",
-        context={
-            "project": project,
-            "sprints": sprint_list,
-            "counts": counts,
-            "can_manage": can_manage,
-        },
-    )
-
-
-@router.post(
-    "/aegis/projects/{project_id}/sprints", dependencies=[Depends(verify_csrf)]
-)
-def create_sprint_web(
-    request: Request,
-    project_id: int,
-    name: str = Form(""),
-    goal: str = Form(""),
-    start_date: str = Form(""),
-    end_date: str = Form(""),
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return _sprints_signin()
-    _, err = _authorize_project_write(conn, project_id, user)
-    if err is not None:
-        return err
-    name = name.strip()
-    if not name:
-        return BrowserRefusal(
-            '<div class="error">Sprint name is required.</div>', status_code=400
-        )
-    # The command owns the row and its atomic 'sprint_created' event — the same one
-    # REST calls — and re-checks the gate above inside its transaction.
-    try:
-        sprint_commands.create_sprint(
-            conn,
-            actor=user,
-            project_id=project_id,
-            name=name,
-            goal=goal.strip(),
-            start_date=start_date.strip() or None,
-            end_date=end_date.strip() or None,
-        )
-    except sprint_commands.SprintCommandError as exc:
-        return _sprint_refusal(exc)
-    return RedirectResponse(f"/aegis/projects/{project_id}/sprints", status_code=303)
-
-
-@router.post("/aegis/sprints/{sprint_id}/start", dependencies=[Depends(verify_csrf)])
-def start_sprint_web(
-    request: Request, sprint_id: int, conn: sqlite3.Connection = Depends(get_conn)
-):
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return _sprints_signin()
-    sprint, err = _authorize_sprint_write(conn, sprint_id, user)
-    if err is not None:
-        return err
-    try:
-        sprint_commands.start_sprint(conn, actor=user, sprint_id=sprint_id)
-    except sprints.SprintStateError as exc:
-        return BrowserRefusal(
-            f'<div class="error">{html.escape(str(exc))}</div>', status_code=409
-        )
-    except sprint_commands.SprintCommandError as exc:
-        if exc.kind != "not_found":
-            return _sprint_refusal(exc)
-        # Vanished past the authorization gate — land back on the list, which 404s.
-    return RedirectResponse(
-        f"/aegis/projects/{sprint['project_id']}/sprints", status_code=303
-    )
-
-
-@router.post("/aegis/sprints/{sprint_id}/complete", dependencies=[Depends(verify_csrf)])
-def complete_sprint_web(
-    request: Request, sprint_id: int, conn: sqlite3.Connection = Depends(get_conn)
-):
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return _sprints_signin()
-    sprint, err = _authorize_sprint_write(conn, sprint_id, user)
-    if err is not None:
-        return err
-    try:
-        sprint_commands.complete_sprint(conn, actor=user, sprint_id=sprint_id)
-    except sprints.SprintStateError as exc:
-        return BrowserRefusal(
-            f'<div class="error">{html.escape(str(exc))}</div>', status_code=409
-        )
-    except sprint_commands.SprintCommandError as exc:
-        if exc.kind != "not_found":
-            return _sprint_refusal(exc)
-        # Vanished past the authorization gate — land back on the list, which 404s.
-    return RedirectResponse(
-        f"/aegis/projects/{sprint['project_id']}/sprints", status_code=303
-    )
-
-
-@router.post("/aegis/sprints/{sprint_id}/edit", dependencies=[Depends(verify_csrf)])
-def edit_sprint_web(
-    request: Request,
-    sprint_id: int,
-    name: str = Form(""),
-    goal: str = Form(""),
-    start_date: str = Form(""),
-    end_date: str = Form(""),
-    conn: sqlite3.Connection = Depends(get_conn),
-):
-    """Edit a sprint's name, goal and dates. The form sends all four, as the
-    list shows them; an empty date clears it. The command owns the write and
-    its 'sprint_edited' event, records nothing for an edit that changes
-    nothing, and re-checks the gate above inside its transaction."""
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return _sprints_signin()
-    sprint, err = _authorize_sprint_write(conn, sprint_id, user)
-    if err is not None:
-        return err
-    name = name.strip()
-    if not name:
-        return BrowserRefusal(
-            '<div class="error">Sprint name is required.</div>', status_code=400
-        )
-    try:
-        sprint_commands.update_sprint(
-            conn,
-            actor=user,
-            sprint_id=sprint_id,
-            fields={
-                "name": name,
-                "goal": goal.strip(),
-                "start_date": start_date.strip() or None,
-                "end_date": end_date.strip() or None,
-            },
-        )
-    except sprint_commands.SprintCommandError as exc:
-        if exc.kind != "not_found":
-            return _sprint_refusal(exc)
-        # Vanished past the authorization gate — land back on the list, which 404s.
-    return RedirectResponse(
-        f"/aegis/projects/{sprint['project_id']}/sprints", status_code=303
-    )
-
-
-@router.post("/aegis/sprints/{sprint_id}/delete", dependencies=[Depends(verify_csrf)])
-def delete_sprint_web(
-    request: Request, sprint_id: int, conn: sqlite3.Connection = Depends(get_conn)
-):
-    user = getattr(request.state, "user", None)
-    if user is None:
-        return _sprints_signin()
-    sprint, err = _authorize_sprint_write(conn, sprint_id, user)
-    if err is not None:
-        return err
-    if sprints.count_issues_in_sprint(conn, sprint_id) > 0:
-        return BrowserRefusal(
-            '<div class="error">Move its issues out of the sprint first.</div>',
-            status_code=409,
-        )
-    # The command owns the delete and its atomic 'sprint_deleted' event, and
-    # re-checks the gate above inside its transaction.
-    try:
-        sprint_commands.delete_sprint(conn, actor=user, sprint_id=sprint_id)
-    except sprint_commands.SprintCommandError as exc:
-        return _sprint_refusal(exc)
-    return RedirectResponse(
-        f"/aegis/projects/{sprint['project_id']}/sprints", status_code=303
-    )
 
 
 def _status_refusal(exc: status_commands.StatusCommandError) -> HTMLResponse:

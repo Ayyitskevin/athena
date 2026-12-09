@@ -49,7 +49,7 @@ about how it behaves:
 | lives in its own table, never in `pages` | every write to page content cuts a version, and autosave must not |
 | records **no** activity event | autosave every few seconds would drown the trail it exists to inform |
 | is visible only to its author — not admins, not space members | unfinished thinking is not a document |
-| is not in portability exports | the same reason saved filters and watches are not |
+| is not in portability exports | the same reason watches are not |
 | never becomes the page by itself | only an explicit Save, through the ordinary audited command, turns text into content |
 
 The editor **offers** a draft, it never applies one. The form still shows the

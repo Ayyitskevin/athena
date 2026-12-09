@@ -21,7 +21,6 @@ from athena.mcp.tools_read import BRIEF_WORK, SessionMemory, as_answered, read_o
 from athena.mcp.server import (
     ADDS,
     CONDUCTOR,
-    ERASES,
     FULL_ONLY,
     KNOWLEDGE,
     OPERATOR,
@@ -45,9 +44,7 @@ from athena.mcp.server import (
     IdempotencyKey,
     LeaseGeneration,
     ListOffset,
-    PermanentDeleteConfirmation,
     ProjectId,
-    SprintId,
 )
 
 # The scope most tools here need, by a name a declaration fits on one line with.
@@ -660,98 +657,6 @@ def register_work_tools(
         )
 
     # --- sprints ------------------------------------------------------------
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def list_sprints(project_id: ProjectId, state: str | None = None) -> ListResult:
-        """List a project's sprints, optionally filtered by state
-        (planned/active/completed)."""
-        return listing(client.list_sprints(project_id, state=state))
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def get_sprint(sprint_id: SprintId) -> dict:
-        """Get one sprint's descriptive fields and lifecycle state. Hidden and
-        missing sprints are both reported as not found."""
-        return client.get_sprint(sprint_id)
-
-    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ADDS)
-    def create_sprint(
-        project_id: ProjectId,
-        name: str,
-        goal: str = "",
-        start_date: str | None = None,
-        end_date: str | None = None,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Create a planned sprint in a project you created. Optional dates are
-        descriptive until the sprint moves through start_sprint and complete_sprint.
-        Returns the created sprint."""
-        return client.create_sprint(
-            project_id,
-            name=name,
-            goal=goal,
-            start_date=start_date,
-            end_date=end_date,
-            idempotency_key=idempotency_key,
-        )
-
-    # Destructive: goal and dates are overwritten, not quoted.
-    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ERASES)
-    def update_sprint(
-        sprint_id: SprintId,
-        name: str | None = None,
-        goal: str | None = None,
-        start_date: str | None = None,
-        end_date: str | None = None,
-        clear_start_date: bool = False,
-        clear_end_date: bool = False,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Update a sprint's name, goal, or dates without changing its state.
-        Omitted fields stay unchanged; use a clear-date flag to remove that date.
-        Supplying a date and its clear flag together is rejected. Sprint edits are
-        last-write-wins because the REST sprint surface has no ETag."""
-        return client.update_sprint(
-            sprint_id,
-            name=name,
-            goal=goal,
-            start_date=start_date,
-            end_date=end_date,
-            clear_start_date=clear_start_date,
-            clear_end_date=clear_end_date,
-            idempotency_key=idempotency_key,
-        )
-
-    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
-    def start_sprint(
-        sprint_id: SprintId,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Move a planned sprint to active. A project may have only one active
-        sprint; an illegal transition is a conflict. Athena supplies today's date
-        when start_date is unset."""
-        return client.start_sprint(sprint_id, idempotency_key=idempotency_key)
-
-    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
-    def complete_sprint(
-        sprint_id: SprintId,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Move an active sprint to completed. Athena supplies today's date when
-        end_date is unset. Issues stay associated with the completed sprint."""
-        return client.complete_sprint(sprint_id, idempotency_key=idempotency_key)
-
-    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ERASES)
-    def delete_sprint(
-        sprint_id: SprintId,
-        confirm_permanent: PermanentDeleteConfirmation,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> None:
-        """Permanently delete an empty sprint. Set confirm_permanent=true after
-        verifying the target; this has no undo and fails with a conflict until every
-        issue has been moved to the backlog or another sprint."""
-        if not confirm_permanent:
-            raise ValueError("confirm_permanent must be true")
-        return client.delete_sprint(sprint_id, idempotency_key=idempotency_key)
 
     # --- labels -------------------------------------------------------------
 

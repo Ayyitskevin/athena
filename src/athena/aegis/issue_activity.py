@@ -1,7 +1,7 @@
 """Recording issue lifecycle events onto the activity trail.
 
 One owner for the "what counts as an event, and how is it phrased" rules. Shared
-application commands call these helpers so REST, web, bulk, and automation writes
+application commands call these helpers so REST, web and bulk writes
 record the SAME facts the same way. Legacy mutation paths are migrating behind
 those commands incrementally.
 

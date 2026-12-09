@@ -24,8 +24,8 @@ with zero new dependencies and one SHA-256 per write.
 
 ## What is chained, and when
 
-- Every row `activity.record()` writes — native events, security refusals,
-  automation firings — and every row the portability import replays. Imported
+- Every row `activity.record()` writes — native events and security
+  refusals — and every row the portability import replays. Imported
   rows are chained *as imported rows*: `imported_at` is part of the hashed
   facts, so the chain also attests that foreign history was labeled foreign.
 - The chain entry lands in the same transaction as its activity row. There is

@@ -13,18 +13,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from athena.aegis import (
-    automation,
     dependencies,
     issue_activity,
     issue_commands,
     issue_history,
     issues,
     projects,
-    sprints,
     statuses,
 )
 from athena.core import activity, db, notifications, search, users
 from athena.main import create_app
+from support import legacy_sprint
 
 
 def _command_conn(db_file):
@@ -433,11 +432,11 @@ def test_rest_and_web_preserve_the_same_markdown_body_on_create_and_edit(tmp_pat
         conn.close()
 
 
-@pytest.mark.parametrize("surface", ["rest", "web", "bulk", "automation"])
+@pytest.mark.parametrize("surface", ["rest", "web", "bulk"])
 def test_assignment_surfaces_share_audit_watch_notification_and_noop_semantics(
     tmp_path, surface
 ):
-    # WHY: four adapters used to hand-roll assignment. They must now produce the
+    # WHY: three adapters used to hand-roll assignment. They must now produce the
     # same durable facts, and resubmitting the same owner must stay a true no-op.
     db_file = tmp_path / f"assignee-{surface}.db"
     headers = {"X-Athena-Actor": "1"}
@@ -458,8 +457,7 @@ def test_assignment_surfaces_share_audit_watch_notification_and_noop_semantics(
         )
         issue = client.post("/issues", json={"title": surface}, headers=headers).json()
 
-        expected_actor = 1
-        for attempt in range(2):
+        for _attempt in range(2):
             if surface == "rest":
                 response = client.put(
                     f"/issues/{issue['id']}/assignee",
@@ -474,7 +472,7 @@ def test_assignment_surfaces_share_audit_watch_notification_and_noop_semantics(
                     follow_redirects=False,
                 )
                 assert response.status_code == 303
-            elif surface == "bulk":
+            else:
                 response = client.post(
                     "/issues/bulk",
                     json={"ids": [issue["id"]], "assignee_id": 2},
@@ -482,17 +480,6 @@ def test_assignment_surfaces_share_audit_watch_notification_and_noop_semantics(
                 )
                 assert response.status_code == 200
                 assert response.json()["updated"] == 1
-            else:
-                conn = db.connect(db_file)
-                expected_actor = automation.system_actor_id(conn)
-                changed = automation.execute_action(
-                    conn,
-                    {"id": 1, "action_type": "assign", "action_params": {"user_id": 2}},
-                    {"id": 9001, "target_id": issue["id"]},
-                    actor_id=expected_actor,
-                )
-                conn.close()
-                assert changed is (attempt == 0)
 
     conn = db.connect(db_file)
     assigned = issues.get_issue(conn, issue["id"])
@@ -504,7 +491,7 @@ def test_assignment_surfaces_share_audit_watch_notification_and_noop_semantics(
         (issue["id"],),
     ).fetchall()
     assert len(events) == 1
-    assert events[0]["actor_id"] == expected_actor
+    assert events[0]["actor_id"] == 1
     assert events[0]["detail"] == "Assignee"
     assert (
         conn.execute(
@@ -804,102 +791,6 @@ def test_custom_done_status_survives_web_blocker_confirmation(tmp_path):
         assert client.get(f"/issues/{target['id']}").json()["status"] == "shipped"
 
 
-def test_automation_status_rolls_back_when_audit_fails(tmp_path, monkeypatch):
-    # WHY: automation used to commit status, fail its audit, swallow the error,
-    # and advance the cursor. It now uses the same atomic status command under an
-    # explicit system-actor policy.
-    db_file = tmp_path / "automation-atomic.db"
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap_and_login(client)
-        issue = client.post(
-            "/issues",
-            json={"title": "Automate me"},
-            headers={"X-Athena-Actor": "1"},
-        ).json()
-
-        conn = db.connect(db_file)
-        actor_id = automation.system_actor_id(conn)
-        baseline_events = conn.execute("SELECT COUNT(*) FROM activity").fetchone()[0]
-
-        def fail_audit(*args, **kwargs):
-            raise RuntimeError("automation audit failed")
-
-        monkeypatch.setattr(issue_activity, "record_status_change", fail_audit)
-        with pytest.raises(RuntimeError, match="automation audit failed"):
-            automation.execute_action(
-                conn,
-                {
-                    "id": 1,
-                    "action_type": "set_status",
-                    "action_params": {"status": "done"},
-                },
-                {"id": 9002, "target_id": issue["id"]},
-                actor_id=actor_id,
-            )
-
-        assert issues.get_issue(conn, issue["id"])["status"] == "open"
-        assert (
-            conn.execute("SELECT COUNT(*) FROM activity").fetchone()[0]
-            == baseline_events
-        )
-        assert not conn.in_transaction
-        conn.close()
-
-
-def test_automation_assignee_rolls_back_when_audit_fails(tmp_path, monkeypatch):
-    # WHY: the system policy must use the same assignment transaction as human
-    # adapters. A late audit failure cannot leave an automated owner, watch, or
-    # notification behind even though the executor itself is best-effort.
-    db_file = tmp_path / "automation-assignee-atomic.db"
-    headers = {"X-Athena-Actor": "1"}
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap_and_login(client)
-        assert (
-            client.post(
-                "/users",
-                json={
-                    "email": "assignee@example.com",
-                    "name": "Assignee",
-                    "role": "member",
-                },
-                headers=headers,
-            ).status_code
-            == 201
-        )
-        issue = client.post(
-            "/issues", json={"title": "Automate ownership"}, headers=headers
-        ).json()
-
-        conn = db.connect(db_file)
-        actor_id = automation.system_actor_id(conn)
-        baseline = {
-            table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in ("activity", "watches", "notifications")
-        }
-        real_recorder = issue_activity.record_assignee_change
-
-        def fail_after_assignment(*args, **kwargs):
-            real_recorder(*args, **kwargs)
-            raise RuntimeError("automation assignment audit failed")
-
-        monkeypatch.setattr(
-            issue_activity, "record_assignee_change", fail_after_assignment
-        )
-        with pytest.raises(RuntimeError, match="automation assignment audit failed"):
-            automation.execute_action(
-                conn,
-                {"id": 1, "action_type": "assign", "action_params": {"user_id": 2}},
-                {"id": 9003, "target_id": issue["id"]},
-                actor_id=actor_id,
-            )
-
-        assert issues.get_issue(conn, issue["id"])["assignee_id"] is None
-        for table, count in baseline.items():
-            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == count
-        assert not conn.in_transaction
-        conn.close()
-
-
 def test_project_move_clears_sprint_remaps_status_and_replays_history(tmp_path):
     # WHY: project, status, key, and sprint are one relationship transition. A
     # project-only move must never leave a foreign sprint behind, and its empty
@@ -914,9 +805,7 @@ def test_project_move_clears_sprint_remaps_status_and_replays_history(tmp_path):
     assert (
         statuses.add_status(conn, source["id"], "review", "doing", commit=True) is None
     )
-    source_sprint = sprints.create_sprint(
-        conn, project_id=source["id"], name="Source Sprint", commit=True
-    )
+    source_sprint = legacy_sprint(conn, source["id"], "Source Sprint")
     issue = issue_commands.create_issue(
         conn,
         actor=actor,
@@ -1034,12 +923,8 @@ def test_combined_relationship_update_orders_events_and_same_project_is_noop(tmp
     assert (
         statuses.add_status(conn, destination["id"], "qa", "doing", commit=True) is None
     )
-    source_sprint = sprints.create_sprint(
-        conn, project_id=source["id"], name="Source Sprint", commit=True
-    )
-    destination_sprint = sprints.create_sprint(
-        conn, project_id=destination["id"], name="Destination Sprint", commit=True
-    )
+    source_sprint = legacy_sprint(conn, source["id"], "Source Sprint")
+    destination_sprint = legacy_sprint(conn, destination["id"], "Destination Sprint")
     issue = issue_commands.create_issue(
         conn, actor=actor, title="Before", body="old", project_id=source["id"]
     )
@@ -1138,9 +1023,7 @@ def test_relationship_audit_failure_rolls_back_key_counter_and_sprint_clear(
     assert (
         statuses.add_status(conn, source["id"], "review", "doing", commit=True) is None
     )
-    source_sprint = sprints.create_sprint(
-        conn, project_id=source["id"], name="Source Sprint", commit=True
-    )
+    source_sprint = legacy_sprint(conn, source["id"], "Source Sprint")
     issue = issue_commands.create_issue(
         conn,
         actor=actor,
@@ -1210,9 +1093,7 @@ def test_relationship_setters_roll_back_when_commit_finalization_fails(
     destination = projects.create_project(
         conn, name="Destination", key="DST", created_by=actor["id"], commit=True
     )
-    source_sprint = sprints.create_sprint(
-        conn, project_id=source["id"], name="Source Sprint", commit=True
-    )
+    source_sprint = legacy_sprint(conn, source["id"], "Source Sprint")
     issue = issue_commands.create_issue(
         conn, actor=actor, title="Deferred setter", project_id=source["id"]
     )
@@ -1270,9 +1151,7 @@ def test_relationship_recorders_roll_back_when_commit_finalization_fails(
     destination = projects.create_project(
         conn, name="Destination", key="DST", created_by=actor["id"], commit=True
     )
-    source_sprint = sprints.create_sprint(
-        conn, project_id=source["id"], name="Source Sprint", commit=True
-    )
+    source_sprint = legacy_sprint(conn, source["id"], "Source Sprint")
     issue = issue_commands.create_issue(
         conn, actor=actor, title="Deferred audit", project_id=source["id"]
     )
@@ -1332,11 +1211,7 @@ def test_bulk_core_and_sprint_roll_back_as_one_item(tmp_path, monkeypatch):
             json={"name": "Ops", "key": "OPS"},
             headers=headers,
         ).json()
-        sprint = client.post(
-            f"/projects/{project['id']}/sprints",
-            json={"name": "Sprint 1"},
-            headers=headers,
-        ).json()
+        sprint = legacy_sprint(client, project["id"], "Sprint 1")
         issue = client.post(
             "/issues",
             json={"title": "Bulk relationship", "project_id": project["id"]},
@@ -1439,11 +1314,7 @@ def test_hidden_and_missing_sprints_collapse_across_rest_web_and_bulk(tmp_path):
             json={"name": "Secret", "key": "SEC"},
             headers=secret_headers,
         ).json()
-        hidden_sprint = client.post(
-            f"/projects/{secret_project['id']}/sprints",
-            json={"name": "Hidden Sprint"},
-            headers=secret_headers,
-        ).json()
+        hidden_sprint = legacy_sprint(client, secret_project["id"], "Hidden Sprint")
         assert (
             client.put(
                 f"/projects/{secret_project['id']}/visibility",
@@ -1458,15 +1329,13 @@ def test_hidden_and_missing_sprints_collapse_across_rest_web_and_bulk(tmp_path):
             json={"name": "Visible Other", "key": "OTH"},
             headers=source_headers,
         ).json()
-        visible_foreign_sprint = client.post(
-            f"/projects/{visible_other['id']}/sprints",
-            json={"name": "Visible Foreign"},
-            headers=source_headers,
-        ).json()
+        visible_foreign_sprint = legacy_sprint(
+            client, visible_other["id"], "Visible Foreign"
+        )
 
         for sprint_id in (hidden_sprint["id"], 999999):
-            response = client.put(
-                f"/issues/{source_issue['id']}/sprint",
+            response = client.patch(
+                f"/issues/{source_issue['id']}",
                 json={"sprint_id": sprint_id},
                 headers=source_headers,
             )
@@ -1494,8 +1363,8 @@ def test_hidden_and_missing_sprints_collapse_across_rest_web_and_bulk(tmp_path):
                 }
             ]
 
-        visible_wrong = client.put(
-            f"/issues/{source_issue['id']}/sprint",
+        visible_wrong = client.patch(
+            f"/issues/{source_issue['id']}",
             json={"sprint_id": visible_foreign_sprint["id"]},
             headers=source_headers,
         )
@@ -1512,10 +1381,15 @@ def test_hidden_and_missing_sprints_collapse_across_rest_web_and_bulk(tmp_path):
         )
         assert login.status_code == 303
         client.headers["X-CSRF-Token"] = client.cookies.get("athena_csrf", "")
+        # The placement form posts the project with the sprint; the project
+        # stays the issue's own.
         for sprint_id in (hidden_sprint["id"], 999999):
             response = client.post(
-                f"/aegis/issues/{source_issue['id']}/sprint",
-                data={"sprint_id": str(sprint_id)},
+                f"/aegis/issues/{source_issue['id']}/placement",
+                data={
+                    "project_id": str(source_project["id"]),
+                    "sprint_id": str(sprint_id),
+                },
                 follow_redirects=False,
             )
             assert response.status_code == 400
@@ -1524,8 +1398,11 @@ def test_hidden_and_missing_sprints_collapse_across_rest_web_and_bulk(tmp_path):
             assert '<div class="error">No such sprint.</div>' in response.text
 
         visible_wrong_web = client.post(
-            f"/aegis/issues/{source_issue['id']}/sprint",
-            data={"sprint_id": str(visible_foreign_sprint["id"])},
+            f"/aegis/issues/{source_issue['id']}/placement",
+            data={
+                "project_id": str(source_project["id"]),
+                "sprint_id": str(visible_foreign_sprint["id"]),
+            },
             follow_redirects=False,
         )
         assert visible_wrong_web.status_code == 400
@@ -1559,11 +1436,7 @@ def test_rest_and_web_project_moves_clear_sprint_through_shared_command(tmp_path
             json={"name": "Destination", "key": "DST"},
             headers=headers,
         ).json()
-        sprint = client.post(
-            f"/projects/{source['id']}/sprints",
-            json={"name": "Source Sprint"},
-            headers=headers,
-        ).json()
+        sprint = legacy_sprint(client, source["id"], "Source Sprint")
         rest_issue = client.post(
             "/issues",
             json={"title": "REST move", "project_id": source["id"]},
@@ -1576,8 +1449,8 @@ def test_rest_and_web_project_moves_clear_sprint_through_shared_command(tmp_path
         ).json()
         for issue in (rest_issue, web_issue):
             assert (
-                client.put(
-                    f"/issues/{issue['id']}/sprint",
+                client.patch(
+                    f"/issues/{issue['id']}",
                     json={"sprint_id": sprint["id"]},
                     headers=headers,
                 ).status_code

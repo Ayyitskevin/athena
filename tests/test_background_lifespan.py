@@ -1,4 +1,10 @@
-"""Real lifespan coverage for background-loop startup and shutdown."""
+"""Real lifespan coverage for background-loop startup and shutdown.
+
+The app has one background loop, the operator push, on while a topic is
+configured. The lifespan tests put a probe in its place; that every loop is
+stopped before one's failure is raised takes two, so that test hands the two
+to ``background.Loops`` as the app does.
+"""
 
 from __future__ import annotations
 
@@ -11,9 +17,9 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-from athena import config
-from athena.aegis import automation
-from athena.core import db, webhooks
+from athena import background, config
+from athena.aegis import operator_push
+from athena.core import db
 from athena.main import create_app
 
 
@@ -51,45 +57,57 @@ class _LoopProbe:
             self.connection.execute("SELECT 1")
 
 
-def _enable_probed_loops(
-    monkeypatch: pytest.MonkeyPatch,
-    webhook_probe: _LoopProbe,
-    automation_probe: _LoopProbe,
-) -> None:
-    monkeypatch.setattr(config, "WEBHOOK_DELIVERY_ENABLED", True)
-    monkeypatch.setattr(config, "AUTOMATION_ENABLED", True)
-    monkeypatch.setattr(webhooks, "delivery_loop", webhook_probe.run)
-    monkeypatch.setattr(automation, "process_loop", automation_probe.run)
+def _enable_probed_loop(monkeypatch: pytest.MonkeyPatch, probe: _LoopProbe) -> None:
+    monkeypatch.setattr(config, "NOTIFY_URL", "https://ntfy.example/ops")
+    monkeypatch.setattr(operator_push, "push_loop", probe.run)
 
 
 def test_lifespan_starts_and_fully_awaits_enabled_background_loops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    webhook_probe = _LoopProbe()
-    automation_probe = _LoopProbe()
-    _enable_probed_loops(monkeypatch, webhook_probe, automation_probe)
+    probe = _LoopProbe()
+    _enable_probed_loop(monkeypatch, probe)
 
     with TestClient(create_app(tmp_path / "athena.db")):
-        assert webhook_probe.started.wait(timeout=2)
-        assert automation_probe.started.wait(timeout=2)
-        assert not webhook_probe.cleaned.is_set()
-        assert not automation_probe.cleaned.is_set()
+        assert probe.started.wait(timeout=2)
+        assert not probe.cleaned.is_set()
 
-    webhook_probe.assert_fully_stopped()
-    automation_probe.assert_fully_stopped()
+    probe.assert_fully_stopped()
 
 
-def test_lifespan_finishes_every_cleanup_before_propagating_one_failure(
+def test_lifespan_propagates_a_cleanup_failure_once_the_loop_has_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    webhook_probe = _LoopProbe(cleanup_error="webhook cleanup failed")
-    automation_probe = _LoopProbe()
-    _enable_probed_loops(monkeypatch, webhook_probe, automation_probe)
+    probe = _LoopProbe(cleanup_error="push cleanup failed")
+    _enable_probed_loop(monkeypatch, probe)
 
-    with pytest.raises(RuntimeError, match="webhook cleanup failed"):
+    with pytest.raises(RuntimeError, match="push cleanup failed"):
         with TestClient(create_app(tmp_path / "athena.db")):
-            assert webhook_probe.started.wait(timeout=2)
-            assert automation_probe.started.wait(timeout=2)
+            assert probe.started.wait(timeout=2)
 
-    webhook_probe.assert_fully_stopped()
-    automation_probe.assert_fully_stopped()
+    probe.assert_fully_stopped()
+
+
+def test_stop_finishes_every_cleanup_before_propagating_one_failure(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "athena.db"
+    failing = _LoopProbe(cleanup_error="first cleanup failed")
+    other = _LoopProbe()
+
+    async def run() -> None:
+        loops = background.Loops(database, {"first": failing.run, "second": other.run})
+        await loops.start()
+        assert loops.state == background.RUNNING
+        # One turn of the event loop takes each loop to where it waits.
+        await asyncio.sleep(0)
+        assert failing.started.is_set() and other.started.is_set()
+        assert not failing.cleaned.is_set()
+        assert not other.cleaned.is_set()
+        with pytest.raises(RuntimeError, match="first cleanup failed"):
+            await loops.stop()
+
+    asyncio.run(run())
+
+    failing.assert_fully_stopped()
+    other.assert_fully_stopped()

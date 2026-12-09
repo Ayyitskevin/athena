@@ -85,9 +85,7 @@ def request_candidate_review(
 
     with db.transaction(conn, immediate=True):
         try:
-            actor, issue = _resolve_write_actor(
-                conn, actor, review_issue_id, enforce_actor_policy=True
-            )
+            actor, issue = _resolve_write_actor(conn, actor, review_issue_id)
         except IssueCommandError as exc:
             if exc.kind == "not_found":
                 raise IssueCommandError("not_found", _NOT_FOUND) from exc

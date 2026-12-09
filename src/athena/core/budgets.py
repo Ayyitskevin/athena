@@ -17,8 +17,7 @@ one. If an external meter ever reports spend, it can be added additively.
 
 **Opt-in.** No row means unlimited, mirroring the blocked-close policy: a fresh
 deploy behaves exactly as before until a human admin sets a ceiling. That also
-means in-process actors (the automation engine's system user) stay unbudgeted
-unless an operator deliberately budgets them.
+means an account nobody budgeted stays unbudgeted.
 
 **Two counters, one window (D6).** The action counter meters the writes that
 change the work. The coordination counter meters the writes about the work: a

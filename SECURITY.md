@@ -1,7 +1,8 @@
 # Security policy
 
 Athena handles authentication credentials, private operator notes, agent
-tokens, outbound webhooks, and an append-only activity trail. Security reports
+tokens, outbound requests to hosts its operator names, and an append-only
+activity trail. Security reports
 are treated as product issues, not ordinary feature requests.
 
 ## Supported versions
@@ -32,7 +33,7 @@ verify those external controls independently.
 
 Before a long-running deployment, follow
 [`docs/OPERATIONS.md`](docs/OPERATIONS.md), including cookie transport posture,
-request limits, attachment ownership and integrity, a single webhook/automation runner,
+request limits, attachment ownership and integrity, a single process running the operator push,
 matched database-plus-attachment backups, and `athena-doctor`. The current
 supported launcher is direct HTTP and refuses HTTPS-only cookies.
 
@@ -152,7 +153,7 @@ Reports are especially useful around:
 - authorization or visibility bypasses;
 - bearer-token scope, revocation, or idempotency failures;
 - CSRF, session, OIDC, or password-reset behavior;
-- webhook SSRF, redirect, DNS-rebinding, or signing weaknesses;
+- SSRF, redirect, DNS-rebinding, or signing weaknesses in outbound requests and signed inbound events;
 - attachment path traversal or unauthorized disclosure;
 - audit events that can diverge from the mutation they describe;
 - import/export integrity or cross-scope data leakage; and

@@ -16,8 +16,6 @@ behaviour that replaces that silence:
   is the observer, and both see an attention row for the claim;
 * an account that cannot see the issue gets no event, notification or attention
   row, and neither a count nor a cursor tells it the lapse happened;
-* automation never fires on the verb, and the verb does not reset a schedule's
-  inactivity clock;
 * the observing read never holds SQLite's writer lock while it reads: the
   lapse is written after the read, in its own immediate transaction.
 
@@ -627,82 +625,6 @@ def test_racing_observers_on_threads_write_one_event(board):
     assert failures == []
     assert sum(len(batch) for batch in recorded) == 1
     assert len(board.lapses(issue_id)) == 1
-
-
-# --- automation does not fire on the verb ---------------------------------------------
-
-
-def test_automation_never_fires_on_a_lapse(board):
-    from athena.aegis import automation
-
-    issue_id = board.delegated_issue()
-    conn = db.connect(board.db_file)
-    try:
-        automation.create_rule(
-            conn,
-            name="anything",
-            trigger_verb="*",
-            action_type="comment",
-            action_params={"body": "fired"},
-            created_by=1,
-            commit=True,
-        )
-        automation.process_pending(conn, executor=lambda *_args: None, max_batch=500)
-        board.lapse(issue_id)
-        board.feed(board.as_conductor())
-        assert len(board.lapses(issue_id)) == 1
-        fired: list[str] = []
-        automation.process_pending(
-            conn,
-            executor=lambda _c, _r, event: fired.append(event["verb"]),
-            max_batch=500,
-        )
-        assert fired == []
-        assert automation.get_cursor(conn) >= board.lapses(issue_id)[0]["id"]
-        # A rule cannot name the verb either.
-        assert "trigger_verb" in (
-            automation.validate_rule(
-                trigger_verb=VERB,
-                action_type="comment",
-                conditions={},
-                action_params={"body": "x"},
-            )
-            or ""
-        )
-    finally:
-        conn.close()
-
-
-def test_a_lapse_does_not_reset_a_schedules_inactivity_clock(board):
-    from datetime import UTC, datetime
-
-    from athena.aegis import automation
-
-    issue_id = board.delegated_issue()
-    board.lapse(issue_id)
-    board.feed(board.as_conductor())
-    conn = db.connect(board.db_file)
-    try:
-        conn.execute(
-            "UPDATE activity SET created_at = '2029-12-31 22:00:00' "
-            "WHERE target_kind = 'issue' AND target_id = ? AND verb != ?",
-            (issue_id, VERB),
-        )
-        conn.execute(
-            "UPDATE activity SET created_at = '2030-01-01 00:00:00' "
-            "WHERE target_kind = 'issue' AND target_id = ? AND verb = ?",
-            (issue_id, VERB),
-        )
-        conn.commit()
-        targets, _total = automation._schedule_targets(
-            conn,
-            {"conditions": {"inactive_for_seconds": 3600}},
-            datetime(2030, 1, 1, tzinfo=UTC),
-            max_targets=50,
-        )
-    finally:
-        conn.close()
-    assert issue_id in targets
 
 
 # --- the reader never holds the writer lock while it reads -------------------------------

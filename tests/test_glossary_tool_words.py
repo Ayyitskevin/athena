@@ -39,7 +39,6 @@ VERBS_AND_CONNECTIVES = frozenset(
         "count",
         "create",
         "decide",
-        "delete",
         "detach",
         "find",
         "get",

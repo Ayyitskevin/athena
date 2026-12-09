@@ -51,20 +51,6 @@ list of up to 50 rows is for choosing what to claim, and carries the one \
 fact that takes: `issue_etag`."""
 
 [[known]]
-endpoint = "aegis/filters_api.py:run"
-drops = [
-    "[].project_key",
-    "[].project_seq",
-    "[].room_id",
-    "[].status_category",
-]
-why = """\
-`key` is the project key and number together, and the row carries it. The \
-room is read from the project's floor. A saved filter's run answers the \
-shape a write answers, which carries neither `authored_by` nor \
-`status_category`; saved filters are parked, so the run is left as it was."""
-
-[[known]]
 endpoint = "aegis/notification_priority_api.py:priority_inbox"
 drops = [
     "items[].observed_at",
@@ -255,16 +241,6 @@ endpoint = "mentor/api.py:find_pages_by_title"
 drops = [
     "[].imported_at",
     "[].run_id",
-]
-why = """\
-`authored_by` answers for `imported_at`: it is null for imported text. The \
-run that wrote a page's text is on its versions (`run_id` there)."""
-
-[[known]]
-endpoint = "mentor/api.py:link_page_mention"
-drops = [
-    "imported_at",
-    "run_id",
 ]
 why = """\
 `authored_by` answers for `imported_at`: it is null for imported text. The \

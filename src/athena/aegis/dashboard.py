@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from athena.aegis import issues, projects, sprints, statuses
+from athena.aegis import issues, sprints, statuses
 
 
 def _issue_scope(visible_project_ids: set[int] | None) -> tuple[str, list]:
@@ -102,39 +102,6 @@ def backlog_count(conn: sqlite3.Connection) -> int:
         "SELECT COUNT(*) AS n FROM issues "
         "WHERE project_id IS NULL AND archived_at IS NULL"
     ).fetchone()["n"]
-
-
-def active_sprints(
-    conn: sqlite3.Connection, visible_project_ids: set[int] | None = None
-) -> list[dict]:
-    """Every visible project's currently-active sprint, with its project name and how
-    many ACTIVE issues it holds — the 'what's in flight right now' view. The count is
-    active-only (archived_at IS NULL) so it agrees with every other number on the
-    page; sprints.count_issues_in_sprint counts ALL rows on purpose (its job is the
-    delete guard), so the dashboard does its own count here. A sprint in a project the
-    viewer can't see is dropped; its issues are all in that project, so once the sprint
-    is shown its whole count is visible too."""
-    out: list[dict] = []
-    for sprint in sprints.list_sprints(conn, state=sprints.ACTIVE):
-        if (
-            visible_project_ids is not None
-            and sprint["project_id"] not in visible_project_ids
-        ):
-            continue
-        project = projects.get_project(conn, sprint["project_id"])
-        issue_count = conn.execute(
-            "SELECT COUNT(*) AS n FROM issues "
-            "WHERE sprint_id = ? AND archived_at IS NULL",
-            (sprint["id"],),
-        ).fetchone()["n"]
-        out.append(
-            {
-                **sprint,
-                "project_name": project["name"] if project else None,
-                "issue_count": issue_count,
-            }
-        )
-    return out
 
 
 def my_open_issues(

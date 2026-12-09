@@ -279,7 +279,7 @@ _LOG = """\
 2026-12-01 02:53:02,002 INFO athena.request: request id=a2 actor=2 tool=claim_issue method=POST route=/issues/{issue_id}/claim status=409 code=lease_held ms=3.1
 2026-12-01 02:53:03,003 INFO athena.request: request id=a3 actor=1 tool=my_desk method=GET route=/desk status=200 code=- ms=9.0
 2026-12-01 02:53:04,004 INFO athena.request: request id=a4 actor=2 tool=- method=PUT route=/agent-runs/heartbeat status=200 code=- ms=2.0
-2026-12-01 02:53:05,005 INFO athena.request: request id=a5 actor=- tool=list_sprints method=GET route=- status=410 code=parked ms=0.4
+2026-12-01 02:53:05,005 INFO athena.request: request id=a5 actor=- tool=get_issue method=GET route=/issues/{issue_id} status=401 code=unauthenticated ms=0.4
 2026-12-01 02:53:06,006 INFO athena.request: request id=a6 actor=- tool=- method=POST route=/forge/{source_name} status=401 code=unauthenticated ms=1.0
 """
 
@@ -294,13 +294,7 @@ def test_the_request_log_counts_each_tools_calls_refusals_and_accounts(tmp_path)
     assert (desk.calls, desk.refused, desk.accounts) == (2, 0, {"1", "2"})
     claim = evidence.tools["claim_issue"]
     assert (claim.calls, claim.refused) == (1, 1)
-    # A parked subsystem asked for is counted by the tool that asked.
-    assert evidence.parked == {"list_sprints": 1}
-    assert evidence.refusals == {
-        "lease_held": 1,
-        "parked": 1,
-        "unauthenticated": 1,
-    }
+    assert evidence.refusals == {"lease_held": 1, "unauthenticated": 2}
     assert evidence.accounts == {"2": 3, "1": 1}
 
 
@@ -312,7 +306,7 @@ def test_the_report_names_each_profiles_uncalled_tools(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "6 requests, 4 sent by a named tool" in out
     assert "seat: 2 of 3 tools called; never called: yield_claim" in out
-    assert "Parked subsystems asked for: 1 (list_sprints: 1)" in out
+    assert "Refusals by code: unauthenticated 2, lease_held 1" in out
     assert "a candidate, not a verdict" in out
 
 

@@ -207,9 +207,7 @@ def main() -> int:  # a transcript reads top to bottom on purpose
                     "ATHENA_ALLOWED_AUTHORITIES": f"127.0.0.1:{athena_port}",
                     "ATHENA_DB": str(root / "athena.db"),
                     "ATHENA_ATTACH_DIR": str(root / "attachments"),
-                    "ATHENA_AUTOMATION": "0",
                     "ATHENA_BOOTSTRAP_TOKEN": BOOTSTRAP_TOKEN,
-                    "ATHENA_WEBHOOK_DELIVERY": "0",
                     "ATHENA_LOG_LEVEL": "WARNING",
                     "ATHENA_TRUST_ACTOR_HEADER": "1",
                     "ATHENA_ICARUS_URL": f"http://127.0.0.1:{executor_port}",
@@ -452,26 +450,6 @@ def main() -> int:  # a transcript reads top to bottom on purpose
             assert learning is not None
             step("agent promoted a learning into the issue's runbook")
 
-            # --- what is parked says so -------------------------------------
-            # O3.1 parked the sprint lifecycle and its timeline: on a default
-            # install the route answers 410 with what to use instead, before
-            # any other work. The operator reads progress from the parent's
-            # rollup below. Exercised over real HTTP because a refusal that
-            # only holds in a unit test is not a refusal.
-            _, gone, _ = _request(
-                "GET",
-                f"{athena}/projects/{project['id']}/timeline",
-                headers=admin_h,
-                expect=(410,),
-            )
-            if not isinstance(gone, dict) or gone.get("code") != "parked":
-                raise Failure(f"the parked timeline did not say it is parked: {gone}")
-            if not gone.get("instead"):
-                raise Failure(
-                    f"the parked timeline named nothing to use instead: {gone}"
-                )
-            step("a parked route said what to use instead", gone["parked"])
-
             _, child, _ = _request(
                 "POST",
                 f"{athena}/issues",
@@ -592,9 +570,8 @@ def main() -> int:  # a transcript reads top to bottom on purpose
 
             # --- a link in prose is an edge both sides read -----------------
             # A page links the issue by key. The link index makes it a
-            # backlink of the issue, which a work context serves. (The mention
-            # finder that proposed such links is parked, O3.1: a link is
-            # written, not suggested.)
+            # backlink of the issue, which a work context serves. A link is
+            # written, not suggested.
             _, note_space, _ = _request(
                 "POST",
                 f"{athena}/spaces",

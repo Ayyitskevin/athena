@@ -24,17 +24,15 @@ the named parent run, when one survives. A coordinate that fails is stored as
 than authorization. This prevents fabricating ancestry out of thin air; it
 deliberately does **not** restrict *which* real run you may name, because
 cross-actor lineage is a feature: the fork contract exists so one agent can
-continue another's visible run, and automation parents its firing onto the
-triggering actor's run. A rule firing on an untagged trigger therefore keeps its
-real fork point while having no parent run.
+continue another's visible run.
 
-The server reserves the `automation:` run-id namespace for the automation engine,
-which mints deterministic per-firing ids (`automation:rule-N:event-M`) in-process.
-A client-supplied `X-Athena-Run` value in that namespace is dropped to untagged at
-the request edge, so a client cannot pre-stamp a rule's predictable firing id and
-suppress it via the engine's activity-derived idempotency guard. Naming a reserved
-run as a `X-Athena-Parent-Run` or fork point is unaffected — forking a child run
-from an automation run stays legitimate.
+The server reserves the `automation:` run-id namespace. The automation rules
+that minted ids in it (`automation:rule-N:event-M`) were cut, and their runs
+stay in the trail; a client-supplied `X-Athena-Run` value in that namespace is
+dropped to untagged at the request edge, so no client can add to one of those
+runs or pass its own writes off as a rule's. Naming a reserved run as a
+`X-Athena-Parent-Run` or fork point is unaffected — forking a child run from
+one stays legitimate.
 
 ## Trace context
 

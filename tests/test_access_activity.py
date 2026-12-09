@@ -17,7 +17,7 @@ from athena.aegis import issue_activity, issues
 from athena.core import access, activity, db, notifications, users
 from athena.main import create_app
 
-from support import index_search_without_entry_keys
+from support import index_search_without_entry_keys, legacy_sprint
 
 H_ADMIN = {"X-Athena-Actor": "1"}
 H_CREATOR = {"X-Athena-Actor": "2"}
@@ -1057,11 +1057,7 @@ def test_cross_project_parent_and_sprint_details_use_related_scopes(tmp_path):
             json={"title": "Public child", "project_id": public_project},
             headers=H_CREATOR,
         ).json()
-        sprint = client.post(
-            f"/projects/{private_project}/sprints",
-            json={"name": "Private Sprint"},
-            headers=H_CREATOR,
-        ).json()
+        sprint = legacy_sprint(client, private_project, "Private Sprint")
         assert (
             client.put(
                 f"/projects/{private_project}/visibility",

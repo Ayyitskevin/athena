@@ -299,8 +299,8 @@ account whose request it was, naming the outcome, the request and the key. A
 key resolved as applied is kept; `athena-maintain` does not remove it.
 
 One-time-secret creation explicitly rejects keys instead of copying secrets into
-the replay table: `POST /tokens`, `POST /webhooks`, and their browser admin
-forms. Browser/session routes are otherwise outside the idempotency contract;
+the replay table: `POST /tokens` and the browser token
+form. Browser/session routes are otherwise outside the idempotency contract;
 never rely on a key to replay cookies, CSRF state, or HTML redirects. Invalid or
 revoked bearer credentials cannot read an existing receipt, and a paused
 account's keyed request receives the same audited 403 refusal as any of its
@@ -343,7 +343,7 @@ MCP caller can branch on the code without parsing human prose.
 
 Issue creation and singleton reads emit a strong, opaque `ETag`. Guard core issue
 edits and placement changes by copying that value exactly into `If-Match` on
-`PATCH /issues/{id}` or `PUT /issues/{id}/assignee`, `/project`, or `/sprint`.
+`PATCH /issues/{id}` or `PUT /issues/{id}/assignee` or `/project`.
 The header is optional for backward compatibility, but agent read-modify-write
 loops should send it.
 

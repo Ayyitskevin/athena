@@ -21,7 +21,7 @@ business knowing what a status *is*. It validates the grammar and the closed
 vocabularies it owns (``is:``, ``has:``, ``sort:``); it hands every free value
 (a status name, a label, a project key) through untouched for the domain layer
 to resolve. So this module is unit-testable with no fixtures, and the same parse
-result drives REST, the browser, MCP, and saved filters.
+result drives REST, the browser and MCP.
 
 **An unknown atom is an error, never an empty result.** ``asignee:@me`` returns
 422 naming the atom rather than silently matching nothing: a query that quietly

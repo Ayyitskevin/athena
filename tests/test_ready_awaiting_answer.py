@@ -28,8 +28,8 @@ import json
 from fastapi.testclient import TestClient
 import pytest
 
-from athena.aegis import automation, comment_commands, issue_commands
-from athena.core import activity, db
+from athena.aegis import issue_commands
+from athena.core import activity, db, users
 from athena.main import create_app
 from athena.mcp import server as mcp_server
 from athena.mcp.client import AthenaClient
@@ -300,13 +300,24 @@ def test_own_automation_and_imported_events_do_not_answer(setup):
 
     conn = db.connect(path)
     try:
-        robot = automation.system_actor_id(conn)
-        comment_commands.create_comment_as_automation(
-            conn, actor_id=robot, issue_id=work["id"], body="Rule fired."
-        )
-        issue_commands.update_issue_as_automation(
-            conn, actor_id=robot, issue_id=work["id"], status="in_progress"
-        )
+        # The Automation account and two acts of its own in the trail.
+        robot = users.create_user(
+            conn,
+            email=issue_commands.AUTOMATION_ACTOR_EMAIL,
+            name="Automation",
+            is_agent=True,
+            role=users.VIEWER_ROLE,
+            commit=True,
+        )["id"]
+        for verb in ("commented", "changed_status"):
+            activity.record(
+                conn,
+                actor_id=robot,
+                verb=verb,
+                target_kind="issue",
+                target_id=work["id"],
+                commit=True,
+            )
         # Foreign history: the operator's comment as an import, not an act here.
         activity.record(
             conn,

@@ -17,7 +17,6 @@ import secrets
 from pathlib import Path
 import sqlite3
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.openapi.docs import (
@@ -28,7 +27,6 @@ from fastapi.openapi.docs import (
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from markupsafe import escape
 from starlette._utils import get_route_path
 
 from athena import __version__ as athena_version
@@ -37,13 +35,11 @@ from athena.request_log import RequestLogMiddleware
 from athena import config
 from athena.aegis import api as aegis_api
 from athena.aegis import budget_exhaustion_commands
-from athena.aegis import automation as aegis_automation
 from athena.aegis import fleet_attention_api as aegis_fleet_attention_api
 from athena.aegis import metrics_api as aegis_metrics_api
 from athena.aegis import operator_push as aegis_operator_push
 from athena.aegis import notification_priority_api as aegis_notification_priority_api
 from athena.aegis import notification_state_api as aegis_notification_state_api
-from athena.aegis import automation_api as aegis_automation_api
 from athena.aegis import delegations_api as aegis_delegations_api
 from athena.aegis import desk_api as aegis_desk_api
 from athena.workflows import fleet_assign_api as workflows_fleet_assign_api
@@ -51,13 +47,11 @@ from athena.workflows import playbook_api as workflows_playbook_api
 from athena.workflows import workspace_search_api as workflows_workspace_search_api
 from athena.aegis import dispatch_api as aegis_dispatch_api
 from athena.aegis import forge_api as aegis_forge_api
-from athena.web import chips, form_errors as web_form_errors, render
+from athena.web import chips, render
 from athena.web.nav import NavCounts
 from athena.aegis import embeds_api as aegis_embeds_api
-from athena.aegis import filters_api as aegis_filters_api
 from athena.aegis import fleet_metrics_api as aegis_fleet_metrics_api
 from athena.aegis import fleet_work_api as aegis_fleet_work_api
-from athena.aegis import sprints_api as aegis_sprints_api
 from athena.aegis import work_context_api as aegis_work_context_api
 from athena.core import (
     account_leases,
@@ -81,7 +75,6 @@ from athena.core import (
     feed_observers,
     fleet_seats_api,
     notifications_api,
-    parked,
     trace_context,
     provenance,
     rate_limits,
@@ -97,8 +90,6 @@ from athena.core import (
     undo,
     users,
     users_api,
-    webhooks,
-    webhooks_api,
     workers_api,
 )
 from athena.aegis import issue_undo as aegis_issue_undo
@@ -110,7 +101,6 @@ from athena.mentor import page_undo as mentor_page_undo
 from athena.web import activity as web_activity
 from athena.web import admin as web_admin
 from athena.web import admin_agents as web_admin_agents
-from athena.web import admin_automation as web_admin_automation
 from athena.web import admin_security as web_admin_security
 from athena.web import issue_actions as web_issue_actions
 from athena.web import issue_discussion as web_issue_discussion
@@ -118,11 +108,9 @@ from athena.web import issues as web_issues
 from athena.web import live as web_live
 from athena.web import auth as web_auth
 from athena.web import boards as web_boards
-from athena.web import filters as web_filters
 from athena.web import fleet_metrics as web_fleet_metrics
 from athena.web import labels as web_labels
 from athena.web import mentor as web_mentor
-from athena.web import mentor_graph as web_mentor_graph
 from athena.web import mentor_pages as web_mentor_pages
 from athena.web import mentor_spaces as web_mentor_spaces
 from athena.web import projects as web_projects
@@ -221,29 +209,6 @@ _SESSION_SENSITIVE_PATH_ROOTS = ("/auth", "/login", "/logout", "/settings")
 
 def _path_matches_root(path: str, root: str) -> bool:
     return path == root or path.startswith(root + "/")
-
-
-#: The roots of the pages a person's browser asks for. A parked route under
-#: one answers the refused page inside the shell; any other answers JSON.
-_PAGE_ROOTS = ("/aegis", "/admin", "/mentor")
-
-
-def _parked_response(request: Request, name: str) -> Response:
-    """What a parked subsystem's route answers (operator specification O3.1):
-    410, code ``parked``, saying why and what to use instead."""
-    body = parked.refusal(name)
-    path = get_route_path(request.scope)
-    if not any(_path_matches_root(path, root) for root in _PAGE_ROOTS):
-        return JSONResponse(status_code=410, content=body)
-    back = web_form_errors.back_link(request)
-    if parked.route_subsystem(urlsplit(back).path) is not None:
-        # The section's own index is parked too (/admin/automation): home.
-        back = "/"
-    return web_form_errors.BrowserRefusal(
-        f'<div class="error">{escape(body["detail"])}</div>',
-        status_code=410,
-        back=back,
-    )
 
 
 def _append_vary(response: Response, *dimensions: str) -> None:
@@ -424,7 +389,6 @@ def _site_templates() -> Jinja2Templates:
     templates.env.filters["checkin_tone"] = chips.checkin_tone
     templates.env.filters["health_tone"] = chips.health_tone
     templates.env.filters["token_tone"] = chips.token_tone
-    templates.env.filters["sprint_tone"] = chips.sprint_tone
     templates.env.filters["ci_tone"] = chips.ci_tone
     # The static fingerprint, computed once per process rather than per render.
     # Templates append it to every /static URL so a released asset change reaches
@@ -433,9 +397,6 @@ def _site_templates() -> Jinja2Templates:
     # The navigation badge's refresh contract (U12), built per request by the
     # shell; see web/live.py.
     templates.env.globals["nav_live"] = web_live.nav
-    # Whether a subsystem is parked (O3.1), read at render time: the cockpit
-    # stops linking to a parked subsystem and links again once it is unparked.
-    templates.env.globals["parked"] = parked.is_parked
     # Where a recorded trace opens (O5): None without ATHENA_TRACE_URL_TEMPLATE.
     templates.env.globals["trace_url"] = trace_context.trace_url
     return templates
@@ -466,17 +427,14 @@ def _site_router() -> APIRouter:
     site.include_router(web_projects.router, dependencies=browser_dependencies)
     site.include_router(web_activity.router, dependencies=browser_dependencies)
     site.include_router(web_boards.router, dependencies=browser_dependencies)
-    site.include_router(web_filters.router, dependencies=browser_dependencies)
     site.include_router(web_auth.router, dependencies=browser_dependencies)
     site.include_router(web_mentor.router, dependencies=browser_dependencies)
-    site.include_router(web_mentor_graph.router, dependencies=browser_dependencies)
     site.include_router(web_mentor_spaces.router, dependencies=browser_dependencies)
     site.include_router(web_mentor_pages.router, dependencies=browser_dependencies)
     site.include_router(web_labels.router, dependencies=browser_dependencies)
     site.include_router(web_admin.router, dependencies=browser_dependencies)
     site.include_router(web_admin_agents.router, dependencies=browser_dependencies)
     site.include_router(web_admin_security.router, dependencies=browser_dependencies)
-    site.include_router(web_admin_automation.router, dependencies=browser_dependencies)
     site.include_router(web_work_context.router, dependencies=browser_dependencies)
     site.include_router(web_palette.router, dependencies=browser_dependencies)
     site.include_router(web_fleet_metrics.router, dependencies=browser_dependencies)
@@ -508,23 +466,19 @@ def _site_router() -> APIRouter:
     site.include_router(search_api.router)
     site.include_router(activity_api.router)
     site.include_router(events_api.router)
-    site.include_router(webhooks_api.router)
     site.include_router(attachments_api.router)
     site.include_router(notifications_api.router)
 
-    # Aegis REST API (issues + labels + projects + saved filters).
+    # Aegis REST API (issues + labels + projects).
     site.include_router(aegis_api.router)
     site.include_router(aegis_api.labels_router)
     site.include_router(aegis_api.projects_router)
     site.include_router(aegis_delegations_api.router)
-    site.include_router(aegis_filters_api.router)
     site.include_router(aegis_fleet_work_api.router)
     site.include_router(aegis_fleet_attention_api.router)
     site.include_router(aegis_metrics_api.router)
     site.include_router(aegis_notification_priority_api.router)
     site.include_router(aegis_notification_state_api.router)
-    site.include_router(aegis_sprints_api.router)
-    site.include_router(aegis_automation_api.router)
     site.include_router(aegis_work_context_api.router)
     site.include_router(aegis_fleet_metrics_api.router)
 
@@ -649,25 +603,11 @@ def create_app(
         _log_cookie_notice(
             launched=config.SERVED_BY_ATHENA_SERVE and expected_server is not None
         )
-        # The two background loops: webhook delivery, and the automation rules
-        # engine that drains new activity events and fires matching rules. Each
-        # setting can turn its loop off (tests do), and a parked subsystem's
-        # loop does not run (O3.1). They run in one process per deployment, the
-        # one holding the lock beside the database (H13).
+        # The background loops. They run in one process per deployment, the
+        # one holding the lock beside the database.
         loops = background.Loops(
             resolved_db,
             {
-                "webhook delivery": (
-                    webhooks.delivery_loop
-                    if config.WEBHOOK_DELIVERY_ENABLED
-                    and not parked.is_parked("webhooks")
-                    else None
-                ),
-                "automation": (
-                    aegis_automation.process_loop
-                    if config.AUTOMATION_ENABLED and not parked.is_parked("automation")
-                    else None
-                ),
                 # What blocks agents, pushed to the operator (O4.1), while a
                 # topic is configured.
                 "operator push": (
@@ -1011,17 +951,6 @@ def create_app(
         max_response_bytes=idempotency_response_limit,
     )
     app.add_middleware(RunContextMiddleware)
-
-    # A parked subsystem (operator specification O3.1, core/parked.py) keeps its
-    # routes registered and answers each with 410 and what to use instead,
-    # before any run, idempotency or route work. Inside the session middleware,
-    # so a refused page renders inside the shell for whoever is signed in.
-    @app.middleware("http")
-    async def answer_parked(request: Request, call_next):
-        name = parked.route_subsystem(get_route_path(request.scope))
-        if name is None:
-            return await call_next(request)
-        return _parked_response(request, name)
 
     @app.middleware("http")
     async def attach_session_user(request: Request, call_next):

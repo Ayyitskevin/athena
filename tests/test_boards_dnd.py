@@ -27,6 +27,8 @@ from athena.core import db
 from athena.main import create_app
 from fastapi.testclient import TestClient
 
+from support import legacy_sprint
+
 H1 = {"X-Athena-Actor": "1"}
 HX = {"HX-Request": "true"}
 
@@ -238,16 +240,8 @@ def test_board_project_backlog_and_sprint_filters_compose(tmp_path):
         second = client.post(
             "/projects", json={"name": "Second", "key": "TWO"}, headers=H1
         ).json()
-        first_sprint = client.post(
-            f"/projects/{first['id']}/sprints",
-            json={"name": "Sprint A"},
-            headers=H1,
-        ).json()
-        second_sprint = client.post(
-            f"/projects/{second['id']}/sprints",
-            json={"name": "Sprint B"},
-            headers=H1,
-        ).json()
+        first_sprint = legacy_sprint(client, first["id"], "Sprint A")
+        second_sprint = legacy_sprint(client, second["id"], "Sprint B")
         in_first_sprint = _issue(client, "first-sprint-card", project_id=first["id"])
         _issue(client, "first-unsprinted-card", project_id=first["id"])
         in_second_sprint = _issue(client, "second-sprint-card", project_id=second["id"])
@@ -256,8 +250,8 @@ def test_board_project_backlog_and_sprint_filters_compose(tmp_path):
             (in_first_sprint, first_sprint),
             (in_second_sprint, second_sprint),
         ):
-            client.put(
-                f"/issues/{issue['id']}/sprint",
+            client.patch(
+                f"/issues/{issue['id']}",
                 json={"sprint_id": sprint["id"]},
                 headers=H1,
             )
@@ -309,24 +303,16 @@ def test_board_filter_options_and_crafted_queries_respect_visibility(tmp_path):
             json={"name": "Secret Project Marker", "key": "SEC"},
             headers=H1,
         ).json()
-        public_sprint = client.post(
-            f"/projects/{public['id']}/sprints",
-            json={"name": "Public Sprint"},
-            headers=H1,
-        ).json()
-        private_sprint = client.post(
-            f"/projects/{private['id']}/sprints",
-            json={"name": "Secret Sprint Marker"},
-            headers=H1,
-        ).json()
+        public_sprint = legacy_sprint(client, public["id"], "Public Sprint")
+        private_sprint = legacy_sprint(client, private["id"], "Secret Sprint Marker")
         public_issue = _issue(client, "public-card", project_id=public["id"])
         private_issue = _issue(client, "secret-card-marker", project_id=private["id"])
         for issue, sprint in (
             (public_issue, public_sprint),
             (private_issue, private_sprint),
         ):
-            client.put(
-                f"/issues/{issue['id']}/sprint",
+            client.patch(
+                f"/issues/{issue['id']}",
                 json={"sprint_id": sprint["id"]},
                 headers=H1,
             )
@@ -663,14 +649,10 @@ def test_move_preserves_active_filter(tmp_path):
         other_project = client.post(
             "/projects", json={"name": "Other", "key": "OTH"}, headers=H1
         ).json()
-        sprint = client.post(
-            f"/projects/{project['id']}/sprints",
-            json={"name": "Now"},
-            headers=H1,
-        ).json()
+        sprint = legacy_sprint(client, project["id"], "Now")
         keep = _issue(client, "keepme in sprint", project_id=project["id"])
-        client.put(
-            f"/issues/{keep['id']}/sprint",
+        client.patch(
+            f"/issues/{keep['id']}",
             json={"sprint_id": sprint["id"]},
             headers=H1,
         )
@@ -819,14 +801,10 @@ def test_keyboard_move_redirect_preserves_filter(tmp_path):
         project = client.post(
             "/projects", json={"name": "Project", "key": "PRO"}, headers=H1
         ).json()
-        sprint = client.post(
-            f"/projects/{project['id']}/sprints",
-            json={"name": "Sprint"},
-            headers=H1,
-        ).json()
+        sprint = legacy_sprint(client, project["id"], "Sprint")
         iss = _issue(client, "card", project_id=project["id"])
-        client.put(
-            f"/issues/{iss['id']}/sprint",
+        client.patch(
+            f"/issues/{iss['id']}",
             json={"sprint_id": sprint["id"]},
             headers=H1,
         )

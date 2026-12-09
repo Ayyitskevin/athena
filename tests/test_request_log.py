@@ -2,18 +2,15 @@
 
 WHY (OPS-7): the log could not answer what an agent did and what failed. The
 access line had no time, request id, account or duration; a 500 carried no
-id to find it by and printed its traceback twice; a failed webhook delivery
-was not logged at all.
+id to find it by and printed its traceback twice.
 
 Now every request leaves one line on ``athena.request`` (id, actor, method,
 route template, status, refusal code, duration), every response carries
-``X-Request-Id``, an unhandled error is logged once with that id, and a
-failed delivery is logged once.
+``X-Request-Id``, and an unhandled error is logged once with that id.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import logging
 import re
 
@@ -24,7 +21,6 @@ import uvicorn
 from support import ADMIN, bearer, bootstrap, login, make_app, onboard_agent
 
 from athena import ops, request_log
-from athena.core import activity, db, webhooks
 from athena.main import create_app
 
 LINE = re.compile(
@@ -368,76 +364,3 @@ def test_the_server_drops_its_own_copy_of_an_error_athena_logged(tmp_path, monke
 
     assert not passes("Exception in ASGI application\n")
     assert passes("[Errno 98] error while attempting to bind on address")
-
-
-# --- a failed delivery ------------------------------------------------------------
-
-
-def test_a_failed_delivery_is_logged_once_without_its_url(tmp_path, caplog):
-    conn = db.connect(tmp_path / "athena.db")
-    db.migrate(conn)
-    conn.execute("INSERT INTO users (email, name, role) VALUES ('a@e.com','A','admin')")
-    conn.commit()
-    hook = webhooks.create_webhook(
-        conn,
-        url="https://93.184.216.34/hook?secret=in-the-url",
-        created_by=1,
-        start_cursor=0,
-        commit=True,
-    )
-    events = [
-        activity.record(
-            conn,
-            actor_id=1,
-            verb="created",
-            target_kind="issue",
-            target_id=number,
-            commit=True,
-        )
-        for number in (1, 2)
-    ]
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    caplog.set_level(logging.INFO, logger="athena")
-
-    def refuses(url, body, headers):
-        return False, "http 503\nfrom the receiver"
-
-    assert webhooks.deliver_pending(conn, poster=refuses, now=now) == 0
-    conn.close()
-
-    # One line for the one attempt: the second event waits behind the first.
-    (record,) = [r for r in caplog.records if r.name == "athena.core.webhooks"]
-    assert record.levelno == logging.WARNING
-    assert record.getMessage() == (
-        f"webhook delivery failed: webhook={hook['id']} event={events[0]['id']} "
-        "failures=1 error=http 503 from the receiver"
-    )
-    assert "in-the-url" not in caplog.text
-
-
-def test_a_delivery_that_succeeds_logs_nothing(tmp_path, caplog):
-    conn = db.connect(tmp_path / "athena.db")
-    db.migrate(conn)
-    conn.execute("INSERT INTO users (email, name, role) VALUES ('a@e.com','A','admin')")
-    conn.commit()
-    webhooks.create_webhook(
-        conn,
-        url="https://93.184.216.34/hook",
-        created_by=1,
-        start_cursor=0,
-        commit=True,
-    )
-    activity.record(
-        conn, actor_id=1, verb="created", target_kind="issue", target_id=1, commit=True
-    )
-    caplog.set_level(logging.INFO, logger="athena")
-
-    delivered = webhooks.deliver_pending(
-        conn,
-        poster=lambda url, body, headers: (True, None),
-        now=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    )
-    conn.close()
-
-    assert delivered == 1
-    assert [r for r in caplog.records if r.name == "athena.core.webhooks"] == []

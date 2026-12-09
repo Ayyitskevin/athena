@@ -18,8 +18,9 @@ caused them, and so is what your CI said of its newest commit.
 Athena accepts signed events **from** a forge. It has no outbound integration: no
 polling, no API calls, no stored GitHub token. Two consequences, both deliberate:
 
-- **No new egress surface.** The SSRF-hardened webhook sender is still the only
-  thing in Athena that makes outbound requests.
+- **No new egress surface.** The SSRF-hardened sender in `core/outbound` (the
+  operator push and dispatch) is still the only thing in Athena that makes
+  outbound requests.
 - **No third-party credential in the database to leak.** The secret stored
   against a source is *Athena's* — the value an inbound request must prove
   knowledge of. Compromising it lets someone write foreign history into your
@@ -31,7 +32,7 @@ ask. That is the trade for holding no key to your code host.
 
 ## Registering a source
 
-Admin only, and audited like a webhook registration.
+Admin only, and audited.
 
 ```
 POST /event-sources   {"name": "gh", "kind": "github", "host": "github.com"}
@@ -172,7 +173,6 @@ every native-only mechanism *already* excludes imported rows:
 | Assignee facts (0068) | `imported_at IS NULL` |
 | Fleet metrics | `imported_at IS NULL` |
 | Attention rollup, security refusal counters | `imported_at IS NULL` — **added after the adversarial review** (Wave H-0); this table claimed the guard before it existed. A back-dated import could otherwise plant fake refusals on `/admin/security` and inflate the attention card |
-| Automation scan | `native_only=True` → `imported_at IS NULL` — **added after the adversarial review** (Wave H-0); a wildcard rule firing on an imported event is how the review moved an issue's status |
 
 This table is not maintained by hand: `tests/test_imported_at_guards.py` pins
 its rows to `scripts/check_imported_at_guards.py`, which fails the build when a

@@ -1,8 +1,8 @@
 """The background loops of a deployment run in one process (H13).
 
-Webhook delivery and the automation engine each drain a queue the whole
-deployment shares, so two processes running them deliver twice and fire a
-rule twice. The process that runs them is the one holding an exclusive lock
+A loop drains a queue the whole deployment shares (the operator push sends
+what blocks agents), so two processes running one would send twice. The
+process that runs them is the one holding an exclusive lock
 on a file beside the database. Any other process serves requests, says so
 once in its log, and reports it on ``/readyz``.
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 # What ``/readyz`` reports as ``background_loops``.
-DISABLED = "disabled"  # no loop is on: parked (the default), unset or turned off
+DISABLED = "disabled"  # no loop is on: unset or turned off
 STANDBY = "standby"  # this process is not running them
 RUNNING = "running"  # this process holds the lock and runs each enabled loop
 

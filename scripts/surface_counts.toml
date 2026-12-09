@@ -30,12 +30,15 @@
 #
 # The check fails when the measure is over the budget. A change that would pass
 # it removes as much as it adds, in the same pull request. A cut lowers the
-# measure and leaves the room it made. The number is the measure of
-# 2026-12-08. Lowering it is welcome at any time; raising it is the owner's
-# decision, made by editing it here with the reason in the pull request.
+# measure and leaves the room it made, up to 5,000 lines: a budget further
+# above the measure than that limits nothing, and a test says so. The number
+# was the measure of 2026-12-08, 74,844. The cut of the five parked subsystems
+# took the measure to 69,709 on 2026-12-09, and the budget came down to keep
+# the room under 5,000. Lowering it is welcome at any time; raising it is the
+# owner's decision, made by editing it here with the reason in the pull request.
 
 [budget]
-code_lines = 74844
+code_lines = 74500
 
 [baseline]
 date = "2026-11-25"
@@ -103,3 +106,8 @@ earns = "An event recorded under a W3C trace names it beside the event, never in
 change = "Operator specification O6: forge_check_results"
 tables = 1
 earns = "What a forge's CI said of an issue's newest commit is on its work context and on the desk row of whoever checks it, so done is no longer only what the agent reports; kept as each check's newest result, not as a trail row per report."
+
+[[change]]
+change = "Third review, Z15: the five parked subsystems are cut (automation, webhooks, the graph picture and mention finder, saved filters, sprints and the timeline), with the parking that held them"
+routes = -57
+tools = -18

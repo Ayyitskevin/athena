@@ -39,15 +39,13 @@ one transaction. Repeating the current value is an idempotent no-op: no new even
 
 The shared issue command evaluates the policy inside the same immediate transaction
 as the issue ETag, status/project mutation, lifecycle events, notifications, and
-run lineage. REST, browser, bulk, board, MCP, delegated-agent, and automation writes
+run lineage. REST, browser, bulk, board, MCP, and delegated-agent writes
 therefore cannot develop separate enforcement rules.
 
 When the policy is enabled and canonical blockers remain:
 
 - an agent cannot move the issue from a non-done category into any done category;
 - forged override flags and an agent admin role do not bypass the refusal;
-- event automation records a rule failure, and scheduled automation retains its
-  bounded retry/failure receipt instead of treating the refusal as a no-op;
 - an agent cannot move the issue from a protected project to an unprotected project
   or backlog as a two-step escape; harmless entry into protection and moves between
   protected projects remain allowed;
@@ -60,7 +58,7 @@ A human REST override uses `PATCH /issues/{id}` with the reviewed issue `If-Matc
 ```
 
 The focused browser issue page exposes the equivalent confirmation. Bulk, board,
-MCP, and automation surfaces deliberately do not offer an override control. A
+and MCP surfaces deliberately do not offer an override control. A
 successful exception appends `overrode_blocked_issue_close` beside the normal
 status transition under the same actor and run lineage. Supplying the flag when no
 protected blocked close occurs has no effect and creates no override event.
@@ -100,8 +98,7 @@ import with the safe historical default of disabled.
 
 
 This is a per-project close gate, not a transition graph, approval engine, or
-multi-worker coordinator. It adds no external service and does not change Athena's
-single-process automation boundary.
+multi-worker coordinator. It adds no external service and no background work.
 
 ## Relationship to approval gates
 

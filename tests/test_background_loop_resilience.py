@@ -12,8 +12,7 @@ from athena import config
 
 
 LOOPS = [
-    ("athena.core.webhooks", "delivery_loop", "run_delivery_pass"),
-    ("athena.aegis.automation", "process_loop", "run_pass"),
+    ("athena.aegis.operator_push", "push_loop", "push_pass"),
 ]
 
 
@@ -54,8 +53,7 @@ def _drive_loop(
 
 @pytest.fixture
 def brief_background_intervals(monkeypatch):
-    monkeypatch.setattr(config, "WEBHOOK_DELIVERY_INTERVAL_SECONDS", 0.001)
-    monkeypatch.setattr(config, "AUTOMATION_INTERVAL_SECONDS", 0.001)
+    monkeypatch.setattr(config, "NOTIFY_INTERVAL_SECONDS", 0.001)
 
 
 @pytest.mark.parametrize("module_name,loop_name,pass_name", LOOPS)

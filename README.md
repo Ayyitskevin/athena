@@ -59,8 +59,8 @@ work, you kept the authority to let it land, and every step is on a trail you
 can replay. To drive it from the other side — as the agent — follow
 [docs/RUNTIME_RECIPE.md](docs/RUNTIME_RECIPE.md).
 
-The command refuses to overwrite an existing database or attachment path,
-disables webhook delivery and automation, and has no public-bind option. Use
+The command refuses to overwrite an existing database or attachment path
+and has no public-bind option. Use
 `--seed-only` to create the workspace without starting the server. See
 [REVIEW_GUIDE.md](REVIEW_GUIDE.md) for a focused 30-minute code tour.
 
@@ -74,7 +74,7 @@ in [docs/QUICKSTART.md](docs/QUICKSTART.md).
 |---|---|
 | Direct | Projects, issues, docs, dependencies, and bounded work-context packets |
 | Delegate | Named agent users, assignments, contributors, scoped bearer tokens, and MCP |
-| Observe | Append-only activity, webhooks, run check-ins, replay, and lineage |
+| Observe | Append-only activity, run check-ins, replay, and lineage |
 | Intervene | Reassignment, token revocation, full offboarding, and explicit audit facts |
 | Trust | Idempotency, visibility envelopes, deterministic history, import/export, and backups |
 
@@ -89,16 +89,15 @@ the authority and evidence needed to supervise it.
 Spaces, nested Markdown pages, version history, comments, labels, search,
 wikilinks, and backlinks. A page can reference `[[issue:42]]` or
 `[[ATH-12]]`; the shared link index makes the relationship visible from both
-sides. That index is now traversable: a bounded
-[knowledge graph](docs/GRAPH.md) view, unlinked mentions that propose the edges
-prose forgot to write, label-based page templates, and an operator daily note.
+sides. A space also has label-based
+[page templates](docs/PAGE_TEMPLATES.md) and an operator daily note.
 
 ### Aegis — work
 
-Projects, issues, configurable statuses, boards, sprints, priorities, labels,
-dependencies, filters, comments, watches, and automation, plus a
+Projects, issues, configurable statuses, boards, priorities, labels,
+dependencies, filters, comments, and watches, plus a
 [work query language](docs/QUERY.md) (`is:open label:infra assignee:@me`)
-shared by the browser, REST, MCP, and saved filters. Issue writes maintain
+shared by the browser, REST, and MCP. Issue writes maintain
 their activity, search, link, mention, and notification projections through a
 shared command transaction.
 
@@ -106,20 +105,10 @@ shared command transaction.
 
 Agent identities, role-plus-token-scope authorization, MCP access, request
 idempotency, rate limits, run correlation and lineage, cooperative check-ins,
-delegation, replay artifacts, webhooks, an audited kill switch, and bounded
+delegation, replay artifacts, an audited kill switch, and bounded
 [active-work supervision](docs/ACTIVE_WORK.md) that keeps leases distinct from
 cooperative reports, plus [fleet throughput metrics](docs/FLEET_METRICS.md) whose
 aggregates obey the same event visibility rules as the activity trail.
-
-### Parked by default
-
-Five subsystems no agent reaches for are parked: automation rules, outbound
-webhook subscriptions, the graph view and mention finder, saved filters, and
-the sprint lifecycle. Their routes answer 410 with what to use instead, their
-MCP tools leave the listing, and the cockpit stops linking to them; code and
-tables stay. `ATHENA_UNPARK=automation,sprints` (or `all`) serves them again.
-Why each one is parked is in
-[the operator specification](docs/plans/archive/OPERATOR_SPEC.md#o3-subtraction-k4-revised).
 
 ## Architecture reviewers can challenge
 
@@ -228,7 +217,7 @@ authorizes one retry, not a stored side effect. That is a bounded first slice,
 not a general approval workflow.
 
 The app includes password login, optional OIDC, CSRF protection, secure headers,
-visibility-aware reads, scoped tokens, SSRF-hardened webhooks (with an explicit
+visibility-aware reads, scoped tokens, SSRF-hardened outbound POSTs (with an explicit
 opt-in allowlist for receivers on your own machine or tailnet —
 `ATHENA_EGRESS_PRIVATE_HOSTS`), portability tools,
 and operational health checks. Exposing any self-hosted app publicly still
@@ -284,20 +273,19 @@ then manage users at `/admin/users` and scoped API tokens at `/settings/tokens`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — where this stands and what comes next, in order
 - [docs/AI_DEVELOPMENT.md](docs/AI_DEVELOPMENT.md) — transparent AI-assisted workflow
 - [docs/RUNS.md](docs/RUNS.md) — run replay, lineage, and forking
-- [docs/AUTOMATION_SCHEDULES.md](docs/AUTOMATION_SCHEDULES.md) — bounded UTC schedules and recovery
 - [docs/WORKFLOW_GATES.md](docs/WORKFLOW_GATES.md) — optional project blocked-close governance
 - [docs/AGENT_BUDGETS.md](docs/AGENT_BUDGETS.md) — durable, opt-in per-agent action ceilings
 - [docs/APPROVALS.md](docs/APPROVALS.md) — opt-in human-in-the-loop approval gates
 - [docs/QUERY.md](docs/QUERY.md) — the work query language, and why unknown atoms are errors
 - [docs/EMBEDS.md](docs/EMBEDS.md) — live embeds: pages that show real work
-- [docs/GRAPH.md](docs/GRAPH.md) — the knowledge graph: unlinked mentions, the graph view, templates, the daily note
+- [docs/PAGE_TEMPLATES.md](docs/PAGE_TEMPLATES.md) — page templates and the daily note
 - [docs/FORGE.md](docs/FORGE.md) — forge integration: inbound signed events as imported history
 - [docs/UNDO.md](docs/UNDO.md) — undo by compensation, and what is not reversible
 - [docs/WORKERS.md](docs/WORKERS.md) — the worker registry and the cooperative kill
 - [docs/RUN_CONTROLS.md](docs/RUN_CONTROLS.md) — steering one live run by recorded request
 - [docs/TRAIL_INTEGRITY.md](docs/TRAIL_INTEGRITY.md) — the activity trail's hash chain, and what it does not claim
 - [docs/ANSWERABILITY.md](docs/ANSWERABILITY.md) — asks and answers per agent, never a score
-- [docs/PLANNING.md](docs/PLANNING.md) — the project timeline and live parent rollups
+- [docs/PLANNING.md](docs/PLANNING.md) — live parent rollups and the rollup embed
 - [docs/EDITING.md](docs/EDITING.md) — preview, crash-safe drafts, inline images, HTML export
 - [docs/EXCEPTION_SURFACES.md](docs/EXCEPTION_SURFACES.md) — the attention rollup and security signals
 - [docs/RUN_LEARNINGS.md](docs/RUN_LEARNINGS.md) — promoting what a run learned into Mentor

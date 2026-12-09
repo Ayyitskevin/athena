@@ -3,7 +3,7 @@
 This is the synthesis of the two search-adjacent capabilities: the FTS ranking from
 core.search (best-first, prefix-matched, snippeted) and the structured issue filters
 from issues.list_issues (status, priority, assignee, label, project — the SAME
-dimensions the issue list and saved filters use). A result here both MATCHES the text
+dimensions the issue list uses). A result here both MATCHES the text
 AND satisfies every filter.
 
 It composes rather than reimplements: the filter set comes from list_issues (the one
@@ -45,7 +45,7 @@ def search_issues(
     """Issues matching `query` (full-text, ranked) AND every supplied filter.
 
     A blank query returns [] — this is search, not browse (the unfiltered "list all
-    issues" need is served by the issue list / saved filters). When no filter is set
+    issues" need is served by the issue list). When no filter is set
     it is a plain issue search; when filters are set, the FTS hits are intersected
     with the issues that satisfy them, preserving FTS rank order. Returns core.search
     hits ({kind, source_id, title, snippet, key, status}).

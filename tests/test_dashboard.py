@@ -3,7 +3,7 @@
 The dashboard owns no data: every number comes from aegis.dashboard, the one home
 for the counting SQL, and the web route just lays them out. These tests pin the
 aggregations that matter (active-only counts, zero-filled priorities, the backlog
-row, what's in flight, the signed-in user's open plate) and that the page renders.
+row, the signed-in user's open plate) and that the page renders.
 """
 
 from fastapi.testclient import TestClient
@@ -185,56 +185,6 @@ def test_my_open_issues_caps_to_the_oldest(tmp_path):
     assert [r["title"] for r in rows] == ["task 0", "task 1", "task 2"]
 
 
-def test_active_sprints_list_in_flight_with_counts(tmp_path):
-    db_file = tmp_path / "flight.db"
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap(client)
-        pid = _project(client)
-        # A planned sprint that we never start — must NOT show as in flight.
-        client.post(f"/projects/{pid}/sprints", json={"name": "Later"}, headers=H1)
-        active = client.post(
-            f"/projects/{pid}/sprints", json={"name": "Now"}, headers=H1
-        ).json()["id"]
-        client.post(f"/sprints/{active}/start", headers=H1)
-        iid = _issue(client, "in sprint", project_id=pid)
-        r = client.put(f"/issues/{iid}/sprint", json={"sprint_id": active}, headers=H1)
-        assert r.status_code == 200, r.text
-
-    conn = db.connect(db_file)
-    flight = dashboard.active_sprints(conn)
-    assert len(flight) == 1
-    assert flight[0]["name"] == "Now"
-    assert flight[0]["project_name"] == "Ops"
-    assert flight[0]["issue_count"] == 1
-
-
-def test_active_sprint_count_excludes_archived_issues(tmp_path):
-    db_file = tmp_path / "flight_arch.db"
-    with TestClient(create_app(db_file)) as client:
-        _bootstrap(client)
-        pid = _project(client)
-        sid = client.post(
-            f"/projects/{pid}/sprints", json={"name": "Now"}, headers=H1
-        ).json()["id"]
-        client.post(f"/sprints/{sid}/start", headers=H1)
-        live = _issue(client, "live", project_id=pid)
-        gone = _issue(client, "gone", project_id=pid)
-        for iid in (live, gone):
-            assert (
-                client.put(
-                    f"/issues/{iid}/sprint", json={"sprint_id": sid}, headers=H1
-                ).status_code
-                == 200
-            )
-        # Archiving an issue keeps its sprint_id, so a naive COUNT(*) would still
-        # see it — the dashboard's active-only count must not.
-        client.post(f"/issues/{gone}/archive", headers=H1)
-
-    conn = db.connect(db_file)
-    flight = dashboard.active_sprints(conn)
-    assert flight[0]["issue_count"] == 1
-
-
 # ---------------------------------------------------------------------------
 # Web route — the page renders the numbers and respects who's looking.
 # ---------------------------------------------------------------------------
@@ -252,7 +202,7 @@ def test_dashboard_renders_for_anonymous(tmp_path):
         # The standard sections are all present...
         assert "Dashboard" in text
         assert "By status" in text and "By priority" in text and "By project" in text
-        assert "In flight" in text and "Recent activity" in text
+        assert "Recent activity" in text
         # ...but the personal plate is hidden when nobody is signed in.
         assert "My open issues" not in text
 

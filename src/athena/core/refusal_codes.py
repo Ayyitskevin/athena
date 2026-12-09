@@ -158,14 +158,6 @@ _ENTRIES: tuple[RefusalCode, ...] = (
         ),
     ),
     RefusalCode(
-        code="parked",
-        statuses=(410,),
-        meaning=(
-            "This subsystem is parked on this Athena (operator specification O3): "
-            "the answer says what to use instead. ATHENA_UNPARK serves it again."
-        ),
-    ),
-    RefusalCode(
         code="payload_too_large",
         statuses=(413,),
         meaning=(

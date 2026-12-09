@@ -55,9 +55,9 @@ def today(now: dt.datetime | None = None) -> str:
     """Today's date as ``YYYY-MM-DD``, in UTC.
 
     UTC, not local time, because everything else durable in Athena is UTC
-    (``datetime('now')`` in SQL, the automation schedules, the activity trail).
+    (``datetime('now')`` in SQL, the activity trail).
     An operator west of Greenwich will roll over to a new daily note before their
-    own midnight; that is a real limitation, written down in docs/GRAPH.md rather
+    own midnight; that is a real limitation, written down in docs/PAGE_TEMPLATES.md rather
     than papered over with a guess at a timezone Athena does not store.
     """
     stamp = now or dt.datetime.now(dt.UTC)

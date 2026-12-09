@@ -53,8 +53,6 @@ def test_fleet_attention_card_has_non_zero_counts_naming_their_surfaces(tmp_path
         ):
             assert signals[key]["href"].startswith("/")
         # Nothing is inflated: the signals we did NOT seed stay honestly at zero.
-        assert signals["failing_automation_rules"]["count"] == 0
-        assert signals["failing_webhooks"]["count"] == 0
         assert signals["unanswered_kills"]["count"] == 0
     finally:
         conn.close()

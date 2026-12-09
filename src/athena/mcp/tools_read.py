@@ -30,9 +30,6 @@ from athena.mcp.server import (
     SETS,
     AttentionLimit,
     AttentionWindowHours,
-    AutomationScheduleAt,
-    AutomationScheduleInterval,
-    AutomationTriggerType,
     BodyOffset,
     CommentChars,
     CommentListLimit,
@@ -54,7 +51,6 @@ from athena.mcp.server import (
     WaitSeconds,
     WatchKind,
     WatchTargetId,
-    WriteHint,
 )
 
 # The page size the search tool asks /search for, and the inbox's REST cap.
@@ -365,119 +361,6 @@ def register_read_tools(
         render. Nothing here is stored on the page: the page holds the directive,
         the data is resolved per reader."""
         return listing(client.page_embeds(page_id))
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def link_graph(
-        kind: str, id: int, depth: int | None = None, max_nodes: int | None = None
-    ) -> dict:
-        """The link neighbourhood around an issue or page, as you can see it.
-
-        `kind` is "issue" or "page". Returns positioned nodes and edges — the same
-        graph the browser draws, as data rather than a picture. Adjacency is
-        undirected: what points here and what this points at are both neighbours.
-
-        Bounded on purpose: depth 2 and 40 nodes by default. When the ceiling
-        bites, `truncated` is true and `total` says how many visible nodes were
-        within range — so a partial neighbourhood is never mistaken for the whole
-        one. Nodes you cannot see are absent, and do not conduct a path.
-
-        Use it to orient before editing: what already references this runbook, and
-        what does it reach."""
-        return client.link_graph(kind, id, depth, max_nodes)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def related_items(kind: str, id: int, limit: int | None = None) -> dict:
-        """What cites what this cites, but is NOT linked to it yet.
-
-        `kind` is "issue" or "page". Co-citation over the same links the graph
-        walks, derived at read time: each item shares at least one
-        link-neighbour with the focus, ranked by how many (`shared`), and
-        everything already linked directly is deliberately absent — backlinks
-        and outgoing links answer that. This answers the question they cannot:
-        what belongs to the same cluster with no edge saying so yet.
-
-        Bounded (10 by default); `truncated`/`total` disclose what the bound
-        cut. Nodes you cannot see are absent AND do not raise anyone's score.
-
-        Use it before starting work an issue describes: the runbook nobody
-        linked, the sibling issue solving the same subsystem."""
-        return client.related_items(kind, id, limit)
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def project_timeline(
-        project_id: ProjectId,
-        max_per_lane: int | None = None,
-        max_items: int | None = None,
-    ) -> dict:
-        """A project's roadmap: sprint lanes, the issues in them, and the declared
-        dependencies between those issues — as positioned data, the same picture
-        the browser draws.
-
-        Lanes run in date order (sprints with dates first, then undated ones, then
-        the backlog), but lane WIDTH is not a duration — sprint dates are optional,
-        so the order is the only time claim made. Each card carries its issue's
-        status and category, so you can see what is done without another lookup.
-
-        Bounded on purpose: each lane draws its first few issues and the whole
-        picture has a ceiling. `truncated` and the per-lane `shown`/`total` say
-        what was left out, and `edges_outside` counts dependencies whose other end
-        is not on this picture — nothing is silently dropped. Issues you cannot
-        see, and archived ones, are absent.
-
-        This is a read. To move an issue between sprints use the issue's own
-        sprint assignment; nothing here schedules or reorders work."""
-        return client.project_timeline(
-            project_id, max_per_lane=max_per_lane, max_items=max_items
-        )
-
-    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
-    def unlinked_mentions(kind: str, id: int, limit: int | None = None) -> dict:
-        """Documents whose text NAMES this issue/page without linking to it.
-
-        `kind` is "issue" or "page". A page is named by its title; an issue by its
-        key (ATH-12), never its title. Each result carries the source and an
-        excerpt showing the mention in context.
-
-        This is a READ. It proposes edges and creates none — use `link_mention` to
-        take one. Occurrences inside code fences, inline code, existing [[refs]],
-        and link targets are deliberately not mentions.
-
-        Use it after writing a page: find the docs that already talk about it and
-        connect them, instead of hoping someone links it later."""
-        return client.unlinked_mentions(kind, id, limit)
-
-    # Writes EITHER module depending on source_kind; the route still enforces
-    # the precise scope, this only decides presentation. Not idempotent: it
-    # rewrites the next unlinked mention. Not destructive: a page keeps the
-    # version it replaced and an issue the body it replaced (F10).
-    @mutation_tool(
-        scope=ANY_WRITE_SCOPE,
-        profiles=FULL_ONLY,
-        hints=WriteHint(destructive=False, idempotent=False),
-    )
-    def link_mention(
-        source_kind: str,
-        source_id: int,
-        target_kind: str,
-        target_id: int,
-        if_match: str | None = None,
-    ) -> dict:
-        """Rewrite the SOURCE document so its first unlinked mention of the target
-        becomes a real reference.
-
-        This edits `source_id` — not the target — through the ordinary page/issue
-        command, so it keeps the text it replaced, records an edit event, and is
-        attributed to you like any other write. It rewrites ONE occurrence; call
-        again for the next. For an issue source, if_match (the issue's `_etag`)
-        is required, as for any issue body edit: without it the call is refused
-        428.
-
-        Refused with 409 if the mention is no longer there (the body changed under
-        you). That is deliberate: editing anyway would rewrite text you never
-        read."""
-        return client.link_mention(
-            source_kind, source_id, target_kind, target_id, if_match=if_match
-        )
 
     @tool(scope=READ_ONLY, profiles=SEAT)
     def list_my_delegated_work(
@@ -911,86 +794,6 @@ def register_read_tools(
         status_code, request, at) and last_nothing_ready_at (when a pickup last
         answered nothing_ready); both null when none is kept. Diagnosis only."""
         return client.get_agent_run_health(agent_id=agent_id)
-
-    # An admin read: the route carries the admin dependency
-    # (aegis/automation_api.py).
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
-    def list_automation_rules() -> ListResult:
-        """List every admin-only automation rule with its event or schedule
-        configuration, progress, failure health, and enabled state."""
-        return listing(client.list_automation_rules())
-
-    # An admin read: the route carries the admin dependency
-    # (aegis/automation_api.py).
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
-    def get_automation_rule(rule_id: int) -> dict:
-        """Get one admin-only automation rule by id, including schedule progress,
-        configuration errors, failure health, and enabled state."""
-        return client.get_automation_rule(rule_id)
-
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ADDS)
-    def create_automation_rule(
-        name: str,
-        trigger_verb: str,
-        action_type: str,
-        conditions: dict | None = None,
-        action_params: dict | None = None,
-        target_kind: str = "issue",
-        trigger_type: AutomationTriggerType = "event",
-        schedule_at: AutomationScheduleAt | None = None,
-        schedule_every_seconds: AutomationScheduleInterval | None = None,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Create an admin-only automation rule. Event rules use trigger_type='event'
-        and an activity trigger_verb. Schedule rules use trigger_type='schedule',
-        trigger_verb='scheduled', canonical UTC schedule_at (YYYY-MM-DDTHH:MM:SSZ),
-        and optional schedule_every_seconds; omit the interval for a one-shot rule.
-        conditions select issues and action_params configure the requested action."""
-        return client.create_automation_rule(
-            name=name,
-            trigger_verb=trigger_verb,
-            action_type=action_type,
-            conditions=conditions,
-            action_params=action_params,
-            target_kind=target_kind,
-            trigger_type=trigger_type,
-            schedule_at=schedule_at,
-            schedule_every_seconds=schedule_every_seconds,
-            idempotency_key=idempotency_key,
-        )
-
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
-    def set_automation_rule_enabled(
-        rule_id: int,
-        enabled: bool,
-        idempotency_key: IdempotencyKey | None = None,
-    ) -> dict:
-        """Arm or disarm an admin-only automation rule without deleting its
-        configuration or history."""
-        return client.set_automation_rule_enabled(
-            rule_id,
-            enabled,
-            idempotency_key=idempotency_key,
-        )
-
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
-    def delete_automation_rule(
-        rule_id: int, idempotency_key: IdempotencyKey | None = None
-    ) -> dict | None:
-        """Permanently delete an admin-only automation rule. Disable it instead when
-        the operator may need to resume the same rule later."""
-        return client.delete_automation_rule(
-            rule_id,
-            idempotency_key=idempotency_key,
-        )
-
-    # An admin read: the route carries the admin dependency
-    # (aegis/automation_api.py).
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
-    def list_automation_failures() -> ListResult:
-        """Read the admin-only exception list of automation rules whose actions have
-        failed. Failure counts are cumulative; inspect the rule before intervening."""
-        return listing(client.list_automation_failures())
 
     @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def list_run_events(
