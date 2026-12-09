@@ -187,12 +187,13 @@ def test_the_surface_sizes_are_unchanged():
     # decision 8 assign_issue_to_seat to conductor; AD10 begin_run to seat;
     # AD11 list_fleet_seats (new) to conductor; habit E11 unlink_issues to
     # seat+knowledge and conductor, wherever link_issues is; operator O1 the
-    # operator profile (conductor plus 31), and detach_label to seat+knowledge
+    # operator profile (conductor plus 31), and detach_label to seat+knowledge;
+    # the operator profile was then cut to the 40 tools it stands on
     assert len(mcp_server.declared()) == 126
     assert len(mcp_server.PROFILES["seat"]) == 29
     assert len(mcp_server.PROFILES["seat+knowledge"]) == 44
     assert len(mcp_server.PROFILES["conductor"]) == 46
-    assert len(mcp_server.PROFILES["operator"]) == 77
+    assert len(mcp_server.PROFILES["operator"]) == 40
     assert mcp_server.RESPONSE_BUDGET_EXCEPTIONS == {"get_issue_work_context": 32_000}
 
 
@@ -292,14 +293,20 @@ def _declaration(profiles, **overrides) -> mcp_server.ToolDeclaration:
 @pytest.mark.parametrize(
     ("profiles", "carried_by"),
     [
-        (mcp_server.SEAT, {"seat", "seat+knowledge", "conductor", "operator"}),
+        (mcp_server.SEAT, {"seat", "seat+knowledge", "conductor"}),
         (mcp_server.KNOWLEDGE, {"seat+knowledge"}),
-        (mcp_server.CONDUCTOR, {"conductor", "operator"}),
+        (mcp_server.CONDUCTOR, {"conductor"}),
         (
             (mcp_server.KNOWLEDGE, mcp_server.CONDUCTOR),
-            {"seat+knowledge", "conductor", "operator"},
+            {"seat+knowledge", "conductor"},
         ),
+        # The operator profile is built on none: a tool says so itself.
         (mcp_server.OPERATOR, {"operator"}),
+        (
+            (mcp_server.SEAT, mcp_server.OPERATOR),
+            {"seat", "seat+knowledge", "conductor", "operator"},
+        ),
+        ((mcp_server.CONDUCTOR, mcp_server.OPERATOR), {"conductor", "operator"}),
         (mcp_server.FULL_ONLY, set()),
     ],
 )
@@ -307,22 +314,24 @@ def test_a_profile_carries_its_own_tools_and_those_of_its_base(profiles, carried
     declaration = _declaration(profiles)
     assert {p for p in NARROWER if declaration.carried_by(p)} == carried_by
     # Budgeted exactly when a budgeted profile carries it: the tools only
-    # `operator` adds answer as their REST routes do, as `full`'s do.
+    # `operator` carries answer as their REST routes do, as `full`'s do.
     budgeted = carried_by & set(mcp_server.BUDGETED_PROFILES)
     expected = mcp_server.DEFAULT_RESPONSE_BUDGET if budgeted else None
     assert declaration.response_budget == expected
 
 
-def test_every_profile_is_built_on_seat_and_full_carries_everything():
+def test_the_agent_profiles_are_built_on_seat_and_full_carries_everything():
     assert dict(mcp_server.PROFILE_BASES) == {
         "seat": None,
         "seat+knowledge": "seat",
         "conductor": "seat",
-        "operator": "conductor",
+        # An operator does not work a seat's loop, so its profile is its own.
+        "operator": None,
     }
     profiles = mcp_server.PROFILES
     assert profiles["seat"] < profiles["seat+knowledge"]
-    assert profiles["seat"] < profiles["conductor"] < profiles["operator"]
+    assert profiles["seat"] < profiles["conductor"]
+    assert not profiles["seat"] <= profiles["operator"]
     assert set(_listed(profile=None)) == set(mcp_server.declared())
     # link_issues, list_projects (AD11) and unlink_issues (habit E11) are
     # declared for two narrower profiles.

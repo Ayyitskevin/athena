@@ -394,12 +394,15 @@ SEAT = "seat"
 KNOWLEDGE = "seat+knowledge"
 CONDUCTOR = "conductor"
 # The operator's own session, or a scheduled agent supervising the fleet with
-# an admin token (operator specification O1.1): the conductor's set and the
-# levers an operator drives a fleet with. Agent onboarding never prints it.
+# an admin token. It is built on no other profile: a tool says OPERATOR itself.
+# It carries what an operator reads and decides with, and the levers for a bad
+# day (pause, revoke, undo, steer, hand over), and nothing an operator does not
+# do: it does not claim, heartbeat or complete. An operator who wants a tool
+# outside it sets the profile to `full`. Agent onboarding never prints it.
 OPERATOR = "operator"
 # Each narrower profile and the profile it is built on, in PROFILES order.
 PROFILE_BASES: Mapping[str, str | None] = MappingProxyType(
-    {SEAT: None, KNOWLEDGE: SEAT, CONDUCTOR: SEAT, OPERATOR: CONDUCTOR}
+    {SEAT: None, KNOWLEDGE: SEAT, CONDUCTOR: SEAT, OPERATOR: None}
 )
 
 # Response budgets: every tool in the `seat`, `seat+knowledge` and `conductor`
@@ -1239,6 +1242,7 @@ def build_server(
         ):
             return function
         shaped = _one_object(
+            mcp,
             preserve_athena_errors(function),
             read_only=declaration.read_only,
             budget=declaration.response_budget,
@@ -1493,6 +1497,34 @@ def _unknown_tool(mcp: FastMCP, name: str, failure: dict[str, Any]) -> dict[str,
     }
 
 
+def _next_carried(mcp: FastMCP, value: Any) -> Any:
+    """``value`` with every ``next`` naming only tools this session carries.
+
+    Athena writes each pointer for a seat. A session that is built on no seat
+    profile (an operator's), or whose token's scopes leave a tool out, is not
+    sent to a tool it would be refused: a single ``next`` becomes None and a
+    list of them loses that entry. A ``next`` that names no tool (a list's
+    offset) and a row that only records a tool's name are left as they are."""
+    if isinstance(value, list):
+        return [_next_carried(mcp, each) for each in value]
+    if not isinstance(value, dict):
+        return value
+
+    def away(step: Any) -> bool:
+        tool = step.get("tool") if isinstance(step, dict) else None
+        if not isinstance(tool, str):
+            return False
+        return tool in declared() and sdk_tool(mcp, tool) is None
+
+    kept = {key: _next_carried(mcp, inner) for key, inner in value.items()}
+    step = kept.get("next")
+    if isinstance(step, list):
+        kept["next"] = [each for each in step if not away(each)]
+    elif away(step):
+        kept["next"] = None
+    return kept
+
+
 # --- what the tool listing carries (AD3) --------------------------------------
 #
 # Every session reads the listing before its first call, so it carries what
@@ -1631,7 +1663,7 @@ _NOTHING_READ = {"found": False}
 _NOTHING_WRITTEN = {"applied": True}
 
 
-def _one_object(function, *, read_only: bool, budget: int | None = None):
+def _one_object(mcp: FastMCP, function, *, read_only: bool, budget: int | None = None):
     """Wrap a tool so it answers exactly one JSON object of its declared shape.
 
     A tool declares ``ListResult`` for a list and ``dict`` otherwise; anything
@@ -1675,7 +1707,7 @@ def _one_object(function, *, read_only: bool, budget: int | None = None):
                     rest=_budget_rest(name, result, kwargs),
                     keep=_budget_keep(name),
                 )
-            return results.sent(result)
+            return results.sent(_next_carried(mcp, result))
 
     shaped.__signature__ = signature.replace(  # type: ignore[attr-defined]
         return_annotation=shape
@@ -1856,7 +1888,7 @@ def tool_failure_for(mcp: FastMCP, name: str, exc: BaseException) -> dict[str, A
             failure = with_examples(failure, name, registered.parameters)
     elif failure.get("code") == "unknown_tool":
         failure = _unknown_tool(mcp, name, failure)
-    return failure
+    return _next_carried(mcp, failure)
 
 
 def with_examples(failure: dict[str, Any], tool: str, schema: Any) -> dict[str, Any]:

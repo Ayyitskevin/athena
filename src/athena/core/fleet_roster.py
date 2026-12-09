@@ -18,7 +18,6 @@ from typing import Callable
 from athena.core import users, workers
 
 SCHEMA = "athena.fleet_roster.v1"
-DEFAULT_ASSIGN_CHANNEL = "3fc2b270-cd0b-4a6b-afcd-f10471caffb2"  # command-deck
 
 # The declared seats live in the fleet_seats table (migration 0093, decision
 # D27): an existing instance kept the eight seats this module once listed, a new

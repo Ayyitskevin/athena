@@ -340,7 +340,17 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   `BACKUP_AND_RESTORE.md` and `API_CALLERS.md` take the rest.
 - **Z19:** the 110 reasons are in `tests/CEILINGS.md`, word for word. "Into the
   changelog" was the wrong home: the changelog is for readers of a release.
-- **Z15, Z17, Z20 wait for the owner.** The pilot has not run, so there is no
+- **Z17, built on 2026-12-09 at the owner's word, ahead of the pilot.** The
+  operator profile is built on no other and carries 40 tools where it carried
+  77; its listing is 39,081 bytes where it was 77,955. The evidence is the
+  measured runs, not the pilot: in 29 Athena runs the operator's sessions made
+  1,469 calls and used 17 tools. The profile is those, 19 levers for a bad
+  day, and four tools those point at. Nothing was deleted: the other 37 are
+  in `full`. Athena writes an answer's `next` for a seat, so a session is no
+  longer pointed at a tool it does not carry: run against a live server, the
+  operator's desk had named `claim_next_ready`. `PILOT.md` now has the pilot
+  check the cut.
+- **Z15 and Z20 wait for the owner.** The pilot has not run, so there is no
   evidence of what it needed. Of 320 remote branches, 293 are merged with
   their tip still the merged head.
 

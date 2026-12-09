@@ -122,7 +122,7 @@ names a smaller set:
 | `seat` | the core loop: `my_desk`, `advance_desk_cursor`, `list_my_delegated_work`, `search_work`, `get_issue`, `get_issue_work_context`, `list_issue_comments`, `get_issue_comment`, `get_issue_lease`, `claim_issue`, `yield_claim`, `resume_claim_handoff`, `complete_claim`, `decline_delegation`, `update_issue`, `comment_on_issue`, `create_issue`, `heartbeat_agent_run`, `current_run`, `begin_run`, `list_notifications`, `mark_notification_read`, `list_run_controls`, `acknowledge_run_control`, `complete_run_control`, `decline_run_control`, `get_idempotency_key` | a seat working issues |
 | `seat+knowledge` | the above plus `search`, `get_page`, `list_pages`, `create_page`, `update_page`, `record_run_learning`, `get_issue_runbook`, `list_projects`, `attach_label`, `detach_label`, `list_labels`, `link_issues`, `unlink_issues`, `open_my_notebook`, `list_spaces` | a seat that also reads and writes pages |
 | `conductor` | `seat` plus `get_attention_ranking`, `get_project_floor`, `get_project_brief`, `get_project_review_queue`, `get_issue_history`, `get_issue_prior_text`, `assign_issue`, `assign_issue_to_seat`, `delegate_issue`, `list_eligible_accounts`, `request_candidate_review`, `set_issue_parent`, `list_subtasks`, `link_issues`, `unlink_issues`, `list_projects`, `list_fleet_seats` | a member agent coordinating role accounts; see [CONDUCTOR_RECIPE.md](CONDUCTOR_RECIPE.md) |
-| `operator` | `conductor` plus `list_approvals`, `decide_approval`, `set_approval_policy`, `create_run_control`, `get_run_control`, `pause_agent`, `resume_agent`, `revoke_agent_tokens`, `onboard_agent`, `offboard_agent`, `set_agent_budget`, `get_agent_budget`, `clear_agent_budget`, `list_users`, `get_fleet_active_work`, `get_agent_run_health`, `agent_answerability`, `get_fleet_metrics`, `list_security_events`, `list_run_events`, `get_run_replay`, `get_run_lineage`, `undo_action`, `list_indeterminate_keys`, `resolve_idempotency_key`, `bulk_update_issues`, `archive_issue`, `unarchive_issue`, `start_playbook`, `dispatch_to_icarus`, `list_dispatches` | the operator's own session, or a scheduled agent supervising the fleet, with an admin token; agent onboarding never prints it |
+| `operator` | what an operator reads and decides with: `my_desk`, `advance_desk_cursor`, `search_work`, `get_issue`, `get_issue_work_context`, `get_issue_history`, `get_issue_prior_text`, `get_issue_lease`, `list_issue_comments`, `get_issue_comment`, `comment_on_issue`, `update_issue`, `create_issue`, `list_notifications`, `mark_notification_read`, `wait_for_events`, `list_approvals`, `decide_approval`, `assign_issue`, `assign_issue_to_seat`, `delegate_issue`, `list_eligible_accounts`, `list_users`, `get_fleet_active_work`, `get_fleet_metrics`, `get_agent_run_health`; and the levers for a bad day: `pause_agent`, `resume_agent`, `revoke_agent_tokens`, `offboard_agent`, `onboard_agent`, `undo_action`, `create_run_control`, `get_run_control`, `list_run_controls`, `set_agent_budget`, `get_agent_budget`, `list_security_events`, `list_indeterminate_keys`, `resolve_idempotency_key` | the operator's own session, or a scheduled agent supervising the fleet, with an admin token; agent onboarding never prints it |
 
 Every config Athena prints names a profile: the one onboarding was asked for in
 `profile` (`seat`, `seat+knowledge` or `conductor`; `POST /users/onboard_agent`,
@@ -144,9 +144,13 @@ five profiles; it never falls back to `full` by accident. A seat that needs a hi
 tool for one task starts that session with `ATHENA_MCP_PROFILE=full`. The seat
 profile also includes `claim_next_ready` and `wait_for_events`: 29 tools for a
 normal seat, 44 with knowledge, or 46 for a conductor, before any narrower token
-scope removes more. The conductor profile adds no admin tools or permission;
-`operator` (77 tools) is the conductor's set plus an operator's own levers, for
-an admin token.
+scope removes more. The conductor profile adds no admin tools or permission.
+`operator` (40 tools) is built on none of the others, for an admin token: an
+operator reads, decides and steps in, and does not claim or complete work, so
+the seat's loop is not in it. The 40 are the tools an operator's sessions
+called in 29 measured runs and the levers a bad day needs. An answer's
+`next` names only tools the session carries, in every profile. An operator
+who wants any other tool names `full`.
 `get_project_brief(project_id=..., limit=5)` provides a bounded project snapshot;
 it does not replace desk boot or full issue work context for claims and recovery.
 `claim_next_ready(project_id=..., idempotency_key=...)` uses one atomic server

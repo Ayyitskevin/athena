@@ -610,17 +610,6 @@ _UNREPLAYABLE = {
 #: Keys are 1 to 255 visible ASCII characters, as the header is validated.
 MAX_KEY_BYTES = 255
 
-#: What a key's owner can read about it (A11), each with what a retry of the
-#: same request would meet.
-KEY_STATES = (
-    "unused",
-    "in_progress",
-    "completed",
-    "indeterminate",
-    "authorization_changed",
-    "applied",
-)
-
 
 def token_identity(raw_token: str) -> str:
     """The identity a bearer token's keys are stored under: the credential,

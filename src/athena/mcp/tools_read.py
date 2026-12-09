@@ -60,8 +60,6 @@ from athena.mcp.server import (
 # The page size the search tool asks /search for, and the inbox's REST cap.
 SEARCH_LIMIT = 20
 NOTIFICATION_LIST_CAP = 200
-# /activity/runs reconstructs from at most this many recent events.
-ACTIVITY_RUNS_EVENT_CAP = 500
 
 
 def _issue_ref(ref: str | None, issue_id: int | None) -> str:
@@ -326,7 +324,7 @@ def register_read_tools(
         hits = client.search(query, kind=kind, limit=SEARCH_LIMIT, offset=offset)
         return paged(hits, limit=SEARCH_LIMIT, offset=offset)
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def search_work(
         q: str, limit: IssueListLimit = 50, cursor: ListCursor | None = None
     ) -> ListResult:
@@ -521,7 +519,7 @@ def register_read_tools(
             agent_id=agent_id, limit=limit, attention_state=attention_state
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def get_issue(
         ref: str | None = None,
         issue_id: int | None = None,
@@ -537,7 +535,7 @@ def register_read_tools(
     # recent activity in one answer. On the budget test's issue (sixty comments),
     # 16,000 leaves the description 938 characters beside twenty comment excerpts
     # and three events; 32,000 leaves it 16,936. The rest is one get_issue away.
-    @tool(scope=READ_ONLY, profiles=SEAT, budget=32_000)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR), budget=32_000)
     def get_issue_work_context(
         ref: str | None = None,
         issue_id: int | None = None,
@@ -564,7 +562,7 @@ def register_read_tools(
             again=repeat or explain,
         )
 
-    @tool(scope=READ_ONLY, profiles=CONDUCTOR)
+    @tool(scope=READ_ONLY, profiles=(CONDUCTOR, OPERATOR))
     def get_issue_history(
         issue_id: int,
         limit: IssueHistoryLimit = issue_narrative.DEFAULT_LIMIT,
@@ -591,7 +589,7 @@ def register_read_tools(
             reader=read_on,
         )
 
-    @tool(scope=READ_ONLY, profiles=CONDUCTOR)
+    @tool(scope=READ_ONLY, profiles=(CONDUCTOR, OPERATOR))
     def get_issue_prior_text(
         issue_id: int, event_id: int, body_offset: BodyOffset = 0
     ) -> dict:
@@ -641,7 +639,7 @@ def register_read_tools(
             actor_limit=actor_limit,
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def list_issue_comments(
         issue_id: int,
         limit: CommentListLimit = 40,
@@ -662,7 +660,7 @@ def register_read_tools(
 
         return results.cursor_page(fetch, limit=limit)
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def get_issue_comment(
         issue_id: int, comment_id: int, body_offset: BodyOffset = 0
     ) -> dict:
@@ -671,7 +669,7 @@ def register_read_tools(
             client.get_issue_comment(issue_id, comment_id), "body", body_offset
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def wait_for_events(
         after: int | None = None,
         wait: WaitSeconds = 25,
@@ -753,7 +751,7 @@ def register_read_tools(
         (`state`, the request, and `retry` in words)."""
         return client.get_idempotency_key(key)
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def list_notifications(
         unread: bool = False,
         limit: int = 50,
@@ -809,7 +807,7 @@ def register_read_tools(
 
     # An acknowledgement moves a marker forward; what it acknowledges stays
     # readable.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=(SEAT, OPERATOR), hints=SETS)
     def mark_notification_read(
         notification_id: WatchTargetId | None = None,
         ids: Annotated[
@@ -994,7 +992,7 @@ def register_read_tools(
         failed. Failure counts are cumulative; inspect the rule before intervening."""
         return listing(client.list_automation_failures())
 
-    @tool(scope=READ_ONLY, profiles=OPERATOR)
+    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def list_run_events(
         run_id: str, before_id: int | None = None, limit: int = 100
     ) -> ListResult:
@@ -1006,13 +1004,13 @@ def register_read_tools(
             return listing(events)
         return listing(events, truncated=True, next={"before_id": events[-1]["id"]})
 
-    @tool(scope=READ_ONLY, profiles=OPERATOR)
+    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def get_run_lineage(run_id: str) -> dict:
         """Read a tagged run's causal tree: ancestors, the focal run's replayable
         events, and descendant runs spawned from it."""
         return client.get_run_lineage(run_id)
 
-    @tool(scope=READ_ONLY, profiles=OPERATOR)
+    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def get_run_replay(run_id: str) -> dict:
         """Export one run as its portable replay ARTIFACT: the events in replay
         order plus lineage placement and a determinism contract, frozen from one

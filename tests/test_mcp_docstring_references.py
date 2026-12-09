@@ -157,6 +157,29 @@ def test_a_profiles_tool_text_names_only_tools_it_carries(profile_name):
     )
 
 
+def test_the_operator_is_told_to_call_only_what_it_carries_or_a_seats_own_moves():
+    """WHY: the operator profile is built on no other, and shares tools whose
+    descriptions were written for a seat. Whatever those descriptions tell the
+    reader to call must be in the operator's hands too, with one stated
+    exception: the seat's own moves. The desk and the issue update name the
+    claim and its completion, which an operator does not make. Anything else
+    named and not carried fails here, and so does this list once it is stale."""
+    registered = set(_tools())
+    tools = _tools(mcp_server.PROFILES["operator"])
+    texts = {**tools, "SERVER_INSTRUCTIONS": mcp_server.SERVER_INSTRUCTIONS}
+    named = _out_of_profile_calls(texts, set(tools), registered) | {
+        f"{name}: {word}"
+        for name, description in tools.items()
+        for word in _TOOL_WORD.findall(description)
+        if word in registered and word not in tools
+    }
+    assert named == {
+        "my_desk: claim_next_ready",
+        "my_desk: complete_claim",
+        "update_issue: complete_claim",
+    }
+
+
 def test_the_profile_guard_would_catch_bare_and_backticked_calls():
     """The negative self-test: the two shapes that shipped, against a seat-sized
     surface, plus prose that must not count as a call."""
