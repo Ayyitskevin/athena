@@ -115,41 +115,68 @@ CONDUCTOR_ADDITIONS = frozenset(
     }
 )
 
-# Operator O1.1 (D68): the levers an operator drives a fleet with, on top of
-# the conductor's set, for the operator's own session or a supervising agent.
-OPERATOR_ADDITIONS = frozenset(
+# The operator profile stands on its own. Until 2026-12-09 it was the
+# conductor's 46 tools and 31 more, 77 in all and 78 KB of listing, which an
+# operator's session read before its first call. In the 29 measured Athena
+# runs the operator's sessions made 1,469 calls and used 17 of the 77
+# (docs/plans/reports/repo-review-2026-12-08.md, C5 and Z17).
+#
+# What an operator called, most used first:
+OPERATOR_CALLED = frozenset(
     {
+        "comment_on_issue",
+        "list_issue_comments",
+        "get_issue",
+        "my_desk",
         "list_approvals",
+        "search_work",
+        "update_issue",
+        "mark_notification_read",
+        "get_issue_history",
+        "list_notifications",
+        "assign_issue",
+        "get_issue_work_context",
+        "list_users",
+        "get_fleet_active_work",
+        "offboard_agent",
+        "get_issue_lease",
+        "wait_for_events",
+    }
+)
+# What a measured week never needed and a bad day does: decide, stop, take
+# back, steer, hand over, bring an agent on, bound one, and see what went wrong.
+OPERATOR_BAD_DAY = frozenset(
+    {
         "decide_approval",
-        "set_approval_policy",
-        "create_run_control",
-        "get_run_control",
         "pause_agent",
         "resume_agent",
         "revoke_agent_tokens",
+        "undo_action",
+        "create_run_control",
+        "list_run_controls",
+        "get_run_control",
+        "create_issue",
+        "delegate_issue",
+        "assign_issue_to_seat",
         "onboard_agent",
-        "offboard_agent",
         "set_agent_budget",
         "get_agent_budget",
-        "clear_agent_budget",
-        "list_users",
-        "get_fleet_active_work",
-        "get_agent_run_health",
-        "agent_answerability",
-        "get_fleet_metrics",
         "list_security_events",
-        "list_run_events",
-        "get_run_replay",
-        "get_run_lineage",
-        "undo_action",
         "list_indeterminate_keys",
         "resolve_idempotency_key",
-        "bulk_update_issues",
-        "archive_issue",
-        "unarchive_issue",
-        "start_playbook",
-        "dispatch_to_icarus",
-        "list_dispatches",
+        "get_fleet_metrics",
+        "get_agent_run_health",
+    }
+)
+# What a tool above tells its reader to call next: the desk says to advance
+# its cursor, a cut comment says to read it whole, a delegation says where to
+# find who can take it, and an edit in the history says where its prior text is.
+OPERATOR_FOLLOW_ONS = frozenset(
+    {
+        "advance_desk_cursor",
+        "get_issue_comment",
+        "get_issue_prior_text",
+        "list_eligible_accounts",
     }
 )
 
@@ -394,23 +421,38 @@ def test_an_unset_profile_is_what_the_token_earns_and_full_only_by_name():
     assert "unset_profile(scopes)" in source
 
 
-def test_the_operator_profile_is_the_conductor_and_the_operators_levers():
-    """WHY (operator O1.1): an operator supervising a fleet from their own
-    session, or a scheduled agent doing it, had `full` (every tool) or a profile
-    without approvals, run controls, account levers or run history."""
+def test_the_operator_profile_is_what_an_operator_used_and_a_bad_days_levers():
+    """WHY: an operator's session read 78 KB of tool listing before its first
+    call, 77 tools of which it used 17. The profile is now those, the levers
+    for a bad day, and the three tools those point at. Everything else is one
+    setting away: `full`."""
     operator = mcp_server.PROFILES["operator"]
-    assert operator == mcp_server.PROFILES["conductor"] | OPERATOR_ADDITIONS
-    assert mcp_server.PROFILES["conductor"].isdisjoint(OPERATOR_ADDITIONS)
-    # Every lever registers for an admin token; agent tokens see the conductor.
-    assert _names(ADMIN, operator) == operator
-    assert _names(SEAT_SCOPES, operator) <= mcp_server.PROFILES["conductor"] | {
-        name
-        for name in OPERATOR_ADDITIONS
-        if mcp_server.declared()[name].scope != tokens.ADMIN_SCOPE
+    assert OPERATOR_CALLED.isdisjoint(OPERATOR_BAD_DAY)
+    assert OPERATOR_FOLLOW_ONS.isdisjoint(OPERATOR_CALLED | OPERATOR_BAD_DAY)
+    assert operator == OPERATOR_CALLED | OPERATOR_BAD_DAY | OPERATOR_FOLLOW_ONS
+    assert len(operator) == 40
+    # An operator does not do the work: nothing here claims, heartbeats,
+    # completes or yields.
+    assert not operator & {
+        "claim_issue",
+        "claim_next_ready",
+        "complete_claim",
+        "yield_claim",
+        "heartbeat_agent_run",
+        "begin_run",
     }
-    # The levers answer as their REST routes do, as in `full`: no budget.
-    for name in OPERATOR_ADDITIONS:
-        assert mcp_server.declared()[name].response_budget is None, name
+    # Every tool registers for an admin token, and nothing was deleted: the
+    # 38 tools that left the profile are all still in `full`.
+    assert _names(ADMIN, operator) == operator
+    assert operator < set(mcp_server.declared())
+    # A tool only the operator carries answers as its REST route does, as in
+    # `full`; one it shares with a seat keeps the seat's budget.
+    for name in operator:
+        declaration = mcp_server.declared()[name]
+        shared = any(
+            declaration.carried_by(profile) for profile in mcp_server.BUDGETED_PROFILES
+        )
+        assert (declaration.response_budget is not None) is shared, name
 
 
 def test_an_unknown_profile_is_refused_not_silently_widened():

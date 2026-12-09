@@ -43,8 +43,7 @@ from athena.mcp.server import (
     RunId,
 )
 
-# The REST caps of the routes that page only by limit.
-WORKER_LIST_CAP = 500
+# The REST cap of the approvals route, which pages only by limit.
 APPROVAL_LIST_CAP = 200
 
 
@@ -110,7 +109,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         lease_released. Requires an admin token."""
         return client.offboard_user(user_id, release_leases=release_leases)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=ADDS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
     def dispatch_to_icarus(
         issue_id: DispatchIssueId,
         repo: str,
@@ -143,7 +142,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @tool(scope=READ_ONLY, profiles=OPERATOR)
+    @tool(scope=READ_ONLY, profiles=FULL_ONLY)
     def list_dispatches(
         work_item_id: DispatchIssueId | None = None,
         state: str | None = None,
@@ -215,7 +214,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             cap=security_events.MAX_LIST_LIMIT,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=ADDS)
+    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
     def start_playbook(
         page_id: int,
         project_id: int | None = None,
@@ -247,7 +246,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def my_desk(
         section: AnswerSection | None = None,
         offset: ListOffset = 0,
@@ -310,7 +309,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
 
     # An acknowledgement moves a marker forward; what it acknowledges stays
     # readable.
-    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ANY_WRITE_SCOPE, profiles=(SEAT, OPERATOR), hints=SETS)
     def advance_desk_cursor(after_id: int) -> dict:
         """Record that you have handled every visible event up to `after_id`:
         the last event you processed, not the newest you saw. Forward only:
@@ -348,7 +347,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         WINDOW verified, not the whole trail."""
         return client.verify_activity_chain(after_id=after_id, limit=limit)
 
-    @tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=READS)
+    @tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=READS)
     def agent_answerability(agent_id: int | None = None) -> dict:
         """The per-agent ask-and-answer ledger (admin only).
 
@@ -388,7 +387,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def list_run_controls(
         run_id: str | None = None,
         state: RunControlStateFilter | None = None,
@@ -520,7 +519,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=SETS)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=SETS)
     def set_approval_policy(
         user_id: int,
         action_kind: str,
@@ -605,7 +604,7 @@ def register_admin_tools(tool, mutation_tool, client) -> None:
         )
 
     # Destructive: drops the window's usage count.
-    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=OPERATOR, hints=ERASES)
+    @mutation_tool(scope=tokens.ADMIN_SCOPE, profiles=FULL_ONLY, hints=ERASES)
     def clear_agent_budget(
         user_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:

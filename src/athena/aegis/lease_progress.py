@@ -25,8 +25,6 @@ import sqlite3
 from athena import config
 from athena.aegis import work_progress
 
-#: The event recorded, once, when the count reaches the threshold.
-VERB_NO_PROGRESS = "no_progress"
 #: The attention reason a live lease at or past the threshold carries.
 REASON_NO_PROGRESS = "no_progress"
 

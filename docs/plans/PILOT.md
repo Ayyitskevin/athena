@@ -62,7 +62,7 @@ it and the `pilot` issues to the next session. The decisions it feeds:
 | Question | Decided by |
 |---|---|
 | Delete a parked subsystem's code? | Nothing asked for it (0 parked requests) and you never needed `ATHENA_UNPARK`: delete it (D70's one cycle is over). |
-| Shrink the operator profile? | Keep what your operator sessions called, plus the emergency set (pause, revoke tokens, run controls, approvals, budgets, undo); about 20 tools. |
+| Is the operator profile right? | It was cut on 2026-12-09, ahead of the pilot, to the 17 tools operator sessions called in 29 measured runs, 19 levers for a bad day and four they point at: 40 tools. The pilot checks that cut: a tool you reached for and did not have (you set `ATHENA_MCP_PROFILE=full` to get it) goes back in, and a lever you never touched is a candidate to leave. |
 | Retire a seat tool? | Never called in the pilot and in none of the earlier studies. |
 | Reword something? | A tool refused in more than one call in twenty, or a `pilot` issue about it. |
 

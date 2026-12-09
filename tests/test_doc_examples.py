@@ -734,4 +734,5 @@ def test_the_profile_table_lists_each_profile_exactly():
     assert seat_row | set(extra.groups()) == SEAT
     assert _row(text, "seat+knowledge") == KNOWLEDGE - SEAT
     assert _row(text, "conductor") == CONDUCTOR - SEAT
-    assert _row(text, "operator") == OPERATOR - CONDUCTOR
+    # The operator profile is built on no other, so its row names every tool.
+    assert _row(text, "operator") == OPERATOR

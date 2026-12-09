@@ -328,7 +328,7 @@ def _bare_list() -> list:
 def test_a_tool_that_returns_a_bare_list_refuses_to_build():
     with pytest.raises(RuntimeError, match="ListResult"):
         mcp_server._one_object(  # the registration guard itself
-            _bare_list, read_only=True
+            None, _bare_list, read_only=True
         )
 
 

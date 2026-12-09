@@ -50,6 +50,9 @@ from athena.mcp.server import (
     SprintId,
 )
 
+# The scope most tools here need, by a name a declaration fits on one line with.
+ISSUE_WRITE = tokens.ISSUE_WRITE_SCOPE
+
 # The completion report's closed sets, published in complete_claim's input
 # schema from the command's own constants. Descriptions only: the command
 # validates, and refuses every problem at once by field path.
@@ -133,7 +136,7 @@ def register_work_tools(
     pages_sent = (memory or SessionMemory()).pages_sent
     # --- issue writes -------------------------------------------------------
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(SEAT, OPERATOR), hints=ADDS)
     def create_issue(
         title: str,
         body: str = "",
@@ -174,7 +177,7 @@ def register_work_tools(
     # Not destructive (F10): an edit keeps the title and body it replaced, which
     # get_issue_prior_text reads and undo restores. Idempotent: the same call
     # again changes nothing further (with a tag, it is refused 412).
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(SEAT, OPERATOR), hints=SETS)
     def update_issue(
         issue_id: int,
         title: str | None = None,
@@ -205,7 +208,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def set_issue_placement(
         issue_id: int,
         project_id: int | None,
@@ -226,7 +229,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=CONDUCTOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(CONDUCTOR, OPERATOR), hints=SETS)
     def assign_issue(
         issue_id: int,
         assignee_id: int | None = None,
@@ -243,7 +246,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=CONDUCTOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(CONDUCTOR, OPERATOR), hints=SETS)
     def delegate_issue(
         issue_id: int,
         agent_user_id: int,
@@ -259,7 +262,7 @@ def register_work_tools(
             )
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=CONDUCTOR, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(CONDUCTOR, OPERATOR), hints=ADDS)
     def assign_issue_to_seat(
         issue_id: int,
         seat_slug: Annotated[str, Field(max_length=40)],
@@ -273,7 +276,7 @@ def register_work_tools(
             issue_id, seat_slug, note=note, idempotency_key=idempotency_key
         )
 
-    @tool(scope=READ_ONLY, profiles=CONDUCTOR)
+    @tool(scope=READ_ONLY, profiles=(CONDUCTOR, OPERATOR))
     def list_eligible_accounts(
         issue_id: int,
         limit: EligibleAccountLimit = issue_commands.ELIGIBLE_ACCOUNTS_DEFAULT_LIMIT,
@@ -286,7 +289,7 @@ def register_work_tools(
         return client.list_eligible_accounts(issue_id, limit=limit, cursor=cursor)
 
     # An identical request returns its receipt.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=CONDUCTOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=CONDUCTOR, hints=SETS)
     def request_candidate_review(
         review_issue_id: DispatchIssueId,
         candidate_id: ReviewCandidateId,
@@ -302,7 +305,7 @@ def register_work_tools(
             review_issue_id, candidate_id, reviewer_id, idempotency_key=idempotency_key
         )
 
-    @tool(scope=READ_ONLY, profiles=SEAT)
+    @tool(scope=READ_ONLY, profiles=(SEAT, OPERATOR))
     def get_issue_lease(issue_id: int) -> dict | None:
         """Who holds this issue's lease (generation, expiry,
         open_claim_handoff), or {found: false}; active=false: expired,
@@ -310,7 +313,7 @@ def register_work_tools(
         return client.get_issue_lease(issue_id)
 
     # Not idempotent: a repeat with the generation renews the lease.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=ADDS)
     def claim_issue(
         issue_id: int,
         if_match: str | None = None,
@@ -357,7 +360,7 @@ def register_work_tools(
             pages_sent,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=ADDS)
     def claim_next_ready(
         limit: ClaimNextLimit = 1,
         lease_seconds: ClaimNextLeaseSeconds | None = None,
@@ -397,7 +400,7 @@ def register_work_tools(
             pages_sent,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=SETS)
     def yield_claim(
         issue_id: int,
         reason: lease_commands.ClaimYieldReason,
@@ -444,7 +447,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=SETS)
     def resume_claim_handoff(
         issue_id: int,
         handoff_token: HandoffToken | None = None,
@@ -476,7 +479,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=SETS)
     def complete_claim(
         issue_id: int,
         generation: LeaseGeneration | None = None,
@@ -535,7 +538,7 @@ def register_work_tools(
             close_status=close_status,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=SEAT, hints=SETS)
     def decline_delegation(
         issue_id: int,
         generation: LeaseGeneration | None = None,
@@ -553,14 +556,14 @@ def register_work_tools(
             )
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=SEAT, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(SEAT, OPERATOR), hints=ADDS)
     def comment_on_issue(
         issue_id: int, body: str, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
         """Add a comment to an issue, authored by the token's user."""
         return client.comment_on_issue(issue_id, body, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def archive_issue(
         issue_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -568,7 +571,7 @@ def register_work_tools(
         row and its history are kept, and it can be restored. Returns the issue."""
         return client.archive_issue(issue_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def unarchive_issue(
         issue_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -576,7 +579,7 @@ def register_work_tools(
         return client.unarchive_issue(issue_id, idempotency_key=idempotency_key)
 
     # These fields' previous values are in the trail.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=OPERATOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def bulk_update_issues(
         ids: list[int],
         status: str | None = None,
@@ -602,7 +605,7 @@ def register_work_tools(
 
     # --- hierarchy (epics & sub-tasks) --------------------------------------
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=CONDUCTOR, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=CONDUCTOR, hints=SETS)
     def set_issue_parent(
         issue_id: int,
         parent_id: int | None = None,
@@ -628,9 +631,7 @@ def register_work_tools(
         what it relates to. Returns {blocks, blocked_by, relates}."""
         return client.list_issue_links(issue_id)
 
-    @mutation_tool(
-        scope=tokens.ISSUE_WRITE_SCOPE, profiles=(KNOWLEDGE, CONDUCTOR), hints=SETS
-    )
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(KNOWLEDGE, CONDUCTOR), hints=SETS)
     def link_issues(
         issue_id: int,
         target_ref: str,
@@ -645,9 +646,7 @@ def register_work_tools(
 
     # Wherever link_issues is (habit E11): a conductor that could block an
     # issue and not unblock it filed two new issues in place of one link.
-    @mutation_tool(
-        scope=tokens.ISSUE_WRITE_SCOPE, profiles=(KNOWLEDGE, CONDUCTOR), hints=SETS
-    )
+    @mutation_tool(scope=ISSUE_WRITE, profiles=(KNOWLEDGE, CONDUCTOR), hints=SETS)
     def unlink_issues(
         issue_id: int,
         relation: str,
@@ -674,7 +673,7 @@ def register_work_tools(
         missing sprints are both reported as not found."""
         return client.get_sprint(sprint_id)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ADDS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ADDS)
     def create_sprint(
         project_id: ProjectId,
         name: str,
@@ -696,7 +695,7 @@ def register_work_tools(
         )
 
     # Destructive: goal and dates are overwritten, not quoted.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ERASES)
     def update_sprint(
         sprint_id: SprintId,
         name: str | None = None,
@@ -722,7 +721,7 @@ def register_work_tools(
             idempotency_key=idempotency_key,
         )
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def start_sprint(
         sprint_id: SprintId,
         idempotency_key: IdempotencyKey | None = None,
@@ -732,7 +731,7 @@ def register_work_tools(
         when start_date is unset."""
         return client.start_sprint(sprint_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def complete_sprint(
         sprint_id: SprintId,
         idempotency_key: IdempotencyKey | None = None,
@@ -741,7 +740,7 @@ def register_work_tools(
         end_date is unset. Issues stay associated with the completed sprint."""
         return client.complete_sprint(sprint_id, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=ERASES)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=ERASES)
     def delete_sprint(
         sprint_id: SprintId,
         confirm_permanent: PermanentDeleteConfirmation,
@@ -762,7 +761,7 @@ def register_work_tools(
         return results.sliced(client.list_labels(), offset=offset)
 
     # A second label of that name is refused.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=FULL_ONLY, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=FULL_ONLY, hints=SETS)
     def create_label(
         name: str,
         color: str = "#6b7280",
@@ -772,7 +771,7 @@ def register_work_tools(
         Fails if a label with that name already exists (names are case-insensitive)."""
         return client.create_label(name, color=color, idempotency_key=idempotency_key)
 
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=KNOWLEDGE, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=KNOWLEDGE, hints=SETS)
     def attach_label(
         issue_id: int, label_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:
@@ -781,7 +780,7 @@ def register_work_tools(
 
     # Wherever attach_label is (operator specification O1.2): a profile that can
     # label an issue can unlabel it.
-    @mutation_tool(scope=tokens.ISSUE_WRITE_SCOPE, profiles=KNOWLEDGE, hints=SETS)
+    @mutation_tool(scope=ISSUE_WRITE, profiles=KNOWLEDGE, hints=SETS)
     def detach_label(
         issue_id: int, label_id: int, idempotency_key: IdempotencyKey | None = None
     ) -> dict:

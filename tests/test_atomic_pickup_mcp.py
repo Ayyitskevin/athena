@@ -198,11 +198,15 @@ def test_pickup_mcp_refuses_invalid_inputs_before_http(field, invalid):
 
 
 def test_pickup_mcp_keeps_existing_scope_profiles_and_has_no_claim_precondition():
-    for profile in mcp_server.PROFILES.values():
+    for name, profile in mcp_server.PROFILES.items():
         server = mcp_server.build_server(
             object(), scopes=frozenset({"issue:write"}), profile=profile
         )
         tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+        if name == mcp_server.OPERATOR:
+            # An operator hands work out and does not pick it up.
+            assert "claim_next_ready" not in tools
+            continue
         tool = tools["claim_next_ready"]
         assert mcp_server.TOOL_SCOPES[tool.name] == "issue:write"
         schema = tool.inputSchema

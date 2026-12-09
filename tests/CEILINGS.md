@@ -358,6 +358,15 @@ JSON string that had reached 23 KB. They are here word for word, oldest first.
   the operator's listing. The seat listing is 137 bytes under its 34,000
   target.
 
+- The third review's Z17 (docs/plans/reports/repo-review-2026-12-08.md) lowered
+  listing_bytes_operator by 38,874 (77,955 to 39,081), with every other
+  measure unchanged: the operator profile is built on no other profile and
+  carries 40 tools where it carried 77. In the 29 measured Athena runs the
+  operator's sessions made 1,469 calls and used 17 of the 77; the profile is
+  those, 19 levers for a bad day, and the four tools those point at. The 37
+  that left are in `full`. No tool's description changed, so no other
+  listing moved.
+
 ## `tests/fleet_trial_ceilings.json`
 
 - The reviewer's scratch run against a live demo (2026-11-22) counted the same

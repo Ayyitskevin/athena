@@ -71,14 +71,6 @@ _SOURCE: dict[str, _SourceSpec] = {
 #: set: the search route refuses any other value rather than matching nothing.
 KINDS: tuple[str, ...] = tuple(_SOURCE)
 
-# Comment kinds → the parent (kind, table, foreign-key column) the hit resolves to for its
-# title, context, and link. A comment has no address of its own in the UI; it is read and
-# linked through the issue/page it hangs off.
-_COMMENT_PARENT = {
-    "issue_comment": {"parent_kind": "issue", "table": "comments", "fk": "issue_id"},
-    "page_comment": {"parent_kind": "page", "table": "page_comments", "fk": "page_id"},
-}
-
 # Sentinel for search()'s `actor`: "no visibility gating at all" (an internal caller,
 # or a test exercising ranking). Distinct from actor=None, which is a real anonymous
 # viewer who may see only public projects/spaces.
