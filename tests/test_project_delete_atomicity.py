@@ -104,7 +104,56 @@ def test_a_delete_that_fails_keeps_the_projects_sprints_and_leaves_no_event(
         assert project_commands.delete_project(conn, actor_id=1, project_id=pid)
         assert projects.get_project(conn, pid) is None
         assert _sprints_of(conn, pid) == 0
-        assert _trail(conn)[0] == before[0] + 1
+        # The project's event, and one for the sprint that went with it.
+        assert _trail(conn)[0] == before[0] + 2
+        newest = conn.execute(
+            "SELECT verb, target_kind, detail FROM activity ORDER BY id DESC LIMIT 2"
+        ).fetchall()
+        assert [tuple(row) for row in newest] == [
+            ("sprint_deleted", "sprint", "Launch"),
+            ("deleted_project", "project", "Vault (VLT)"),
+        ]
+    finally:
+        conn.close()
+
+
+def test_an_issue_elsewhere_in_one_of_its_sprints_is_a_typed_refusal(tmp_path):
+    # An issue's sprint is one of its own project's, and a project move clears
+    # it. A row written before that rule can still point, from the backlog or
+    # another project, at a sprint of a project that holds no issue. The sprint
+    # cannot be deleted under it: the delete is refused by kind, not by a
+    # foreign-key failure, and nothing reaches the trail.
+    db_file, pid = _seeded(tmp_path, "outside.db")
+    conn = db.connect(db_file)
+    try:
+        sprint = legacy_sprint(conn, pid, "Launch")
+        stray = issue_commands.create_issue(
+            conn, actor=users.get_user(conn, 1), title="moved long ago"
+        )
+        conn.execute(
+            "UPDATE issues SET sprint_id = ? WHERE id = ?", (sprint["id"], stray["id"])
+        )
+        conn.commit()
+        before = _trail(conn)
+
+        with pytest.raises(project_commands.ProjectLifecycleCommandError) as refused:
+            project_commands.delete_project(conn, actor_id=1, project_id=pid)
+        assert refused.value.kind == "conflict"
+        assert "one of its sprints" in refused.value.detail
+        assert _trail(conn) == before
+        assert projects.get_project(conn, pid) is not None
+        assert _sprints_of(conn, pid) == 1
+
+        # Taking the issue out of the sprint is the ordinary edit, and the
+        # delete then goes through.
+        issue_commands.update_issue(
+            conn,
+            actor=users.get_user(conn, 1),
+            issue_id=stray["id"],
+            sprint_id=None,
+        )
+        assert project_commands.delete_project(conn, actor_id=1, project_id=pid)
+        assert _sprints_of(conn, pid) == 0
     finally:
         conn.close()
 

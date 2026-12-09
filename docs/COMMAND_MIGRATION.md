@@ -38,28 +38,25 @@ of debt the code states mechanically are generated below it, under
 
 | Area | Command-backed | Known migration debt |
 |---|---|---|
-| Issue core | Create; title/body/status/priority; assignee, project, and sprint placement; blocked-close policy enforcement/override; parent hierarchy; archive/restore; labels; contributors/delegation; typed dependency link/unlink; REST/browser comment create/edit/delete — **the comment commands now take a resolved actor and own their gate**: issue visibility and author-ownership (with the delete-only admin moderation override) are checked INSIDE the command's write transaction, so an ownership test and the write it guards can no longer straddle a boundary, and a caller reaching the command directly is refused rather than trusted. Automation keeps a narrow documented bypass (`create_comment_as_automation`), mirroring `update_issue_as_automation` | None known in the comment path beyond the automation entry point, which takes a bare actor id by design (see [Generated debtors](#generated-debtors)) |
-| Projects | Issue placement uses the issue command; project create/edit/delete, each recording its lifecycle event with `commit=False` so the event commits with its write or not at all; delete also owns the no-issues/no-sprints refusal, checked inside its immediate transaction and raised as a typed `conflict` that REST and the browser both map to 409; blocked-close policy configuration; visibility flip (with the creator's roster row) and membership grant/revoke | Every project command but the blocked-close policy still takes a bare actor id rather than the resolved actor (see [Generated debtors](#generated-debtors)). Creator-only authorization and the name/key uniqueness pre-checks still run at the transport, outside the command's transaction, so a create or rename racing another onto the same name or key surfaces the constraint failure as a 500 (it writes nothing). Before 2026-11-22 the lifecycle events committed ahead of their write (review ARCH-1), so a delete that then failed at the foreign key left a permanent `deleted_project` event for a live project; a trail written before then can carry one |
-| Sprints | Create, descriptive edit, start, complete, and delete — each atomic with its lifecycle event across REST and the browser. **The sprint commands now take a resolved actor and own their gate (G1)**: project visibility (hidden reads as missing) and creator-only management are checked INSIDE each command's write transaction, so a caller reaching a command directly is refused rather than trusted, mirroring the comment commands. Both transports still run the same gate first for their wire statuses, and keep role and token scope (`issue_write_actor`, the cockpit's read-only refusal) | The delete's no-issues precondition still runs at the transport, outside the command's transaction (rule 2): an issue placed in the sprint between that count and the delete meets the foreign key (a 500 that writes nothing), not a 409. |
+| Issue core | Create; title/body/status/priority; assignee, project, and sprint placement; blocked-close policy enforcement/override; parent hierarchy; archive/restore; labels; contributors/delegation; typed dependency link/unlink; REST/browser comment create/edit/delete — **the comment commands now take a resolved actor and own their gate**: issue visibility and author-ownership (with the delete-only admin moderation override) are checked INSIDE the command's write transaction, so an ownership test and the write it guards can no longer straddle a boundary, and a caller reaching the command directly is refused rather than trusted | None known in the comment path |
+| Projects | Issue placement uses the issue command; project create/edit/delete, each recording its lifecycle event with `commit=False` so the event commits with its write or not at all; delete also owns its refusal (an issue in the project, or in one of its sprints), checked inside its immediate transaction and raised as a typed `conflict` that REST and the browser both map to 409, and takes the sprints the project still holds with it, each with a `sprint_deleted` event; blocked-close policy configuration; visibility flip (with the creator's roster row) and membership grant/revoke | Every project command but the blocked-close policy still takes a bare actor id rather than the resolved actor (see [Generated debtors](#generated-debtors)). Creator-only authorization and the name/key uniqueness pre-checks still run at the transport, outside the command's transaction, so a create or rename racing another onto the same name or key surfaces the constraint failure as a 500 (it writes nothing). Before 2026-11-22 the lifecycle events committed ahead of their write (review ARCH-1), so a delete that then failed at the foreign key left a permanent `deleted_project` event for a live project; a trail written before then can carry one |
 | Project statuses | Add/remove own the row change, its `project_status_added`/`project_status_removed` event, and the authorization — evaluated from live rows inside the write lock — in one transaction; the in-use guard and the delete no longer straddle a transaction boundary | Statuses cannot be renamed or reordered, so a typo is add-plus-remove; an agent that created a project may still configure its lifecycle, which is preserved prior behavior rather than a settled decision |
 | Mentor | REST/browser page-comment create/edit/delete; full page lifecycle — create/edit/move/hard-delete/version-restore/archive-restore (atomic mutation + audit; edit adds If-Match optimistic concurrency); page label attach/detach (atomic join write + audit, REST/browser/MCP parity); full space lifecycle — create/edit/hard-delete/visibility/membership; page-from-template create and the idempotent daily note, both ordinary metered page-create commands | **The page and page-comment commands now own their gate**: each takes a resolved actor and checks space/page visibility (hidden reads as missing, never 403) — and, for comments, author-ownership with the delete-only admin moderation override — INSIDE its own write transaction, mirroring the aegis comment commands. Page delete also owns the no-cascade children rule and reads the audit title from the row under its own lock. Role and token scope stay at each transport (`docs_write_actor`), as they do for the aegis comment commands |
 | Labels (vocabulary) | Attach/detach on issues and pages is command-backed and audited (see the Issue core and Mentor rows). Standalone `POST /labels` is `label_commands.create_label`: the insert and its `label_created` event commit together, and a duplicate name — including the loser of a create race — is a conflict (409) | Vocabulary growth stays unmetered, the same deliberate choice as the other non-issue writes listed under Agent budgets |
 | Attachments | REST/browser upload and direct delete share one command owner; metadata and activity/notifications commit or roll back together; publication rollback and post-commit unlink failures stay observable | Blob publication/unlink and hard-page-delete projections cannot join SQLite's transaction; attempt-all cleanup plus reconciliation detects but does not automatically repair residual divergence |
 | Event sources (forge) | Register, pause/resume, and delete are command-backed (`event_source_commands`), each atomic with its audit event; the one-time secret never reaches the trail | **The commands now own the admin gate** — role and admin token scope, checked against the resolved actor exactly as `run_control_commands._admin` does; the transport's `admin_actor` still refuses first for its wire statuses. Delivery (`POST /forge/{name}`) is deliberately not a command: it is the unauthenticated HMAC-verified path that writes *imported* history, charged against the anonymous rate limiter before the source is looked up |
-| Query, embeds, and the knowledge graph | No durable writes to own: the query grammar, embed rendering, and graph traversal are read-only surfaces. The graph's "link it" action is an ordinary audited page edit through the page command; unlinked mentions propose edges and never create one | None — the honesty risk here is a surface that *looks* like it writes; it does not |
+| Query, embeds, and links | No durable writes to own: the query grammar, embed rendering, and the link reads (backlinks, outgoing links, related items) are read-only surfaces | None — the honesty risk here is a surface that *looks* like it writes; it does not |
 | Users and agents | User create, role/agent flag changes, token kill switch, complete offboard, and both password writes — admin reset and self-service change — each atomic with the session revocation it forces and its audit event. First-admin eligibility, forced role selection, insert, and audit also share one immediate transaction | The post-bootstrap admin gate for ordinary create/role/agent edits remains at the transport boundary. Login's transparent cost-upgrade rehash is a bounded flow outside the command layer; it replaces no credential and records no lifecycle change |
 | API tokens | Mint and revoke | Both commands still take a bare actor id rather than the resolved actor (slice rule 1; see [Generated debtors](#generated-debtors)) |
 | OIDC identities | Link and unlink | Provider exchange/discovery are transport/service flows rather than durable domain writes |
-| Webhooks | Register, pause/resume, and delete | Delivery cursor/health updates are operational state and intentionally owned by the delivery subsystem |
-| Automation | Event/schedule rule create, enable/disable, and delete; durable schedule claiming/progress; every one of the five rule actions now reaches a command owner — assign and set_status through `update_issue_as_automation`, comment through `create_comment_as_automation`, label and contributor through their own `*_as_automation` entry points | The system-policy bypass is a real bypass: a rule acts on the issue its trigger selected rather than as that issue's creator or assignee. Firings stay deliberately unmetered and ungated |
-| Agent budgets | Set/clear (`budget_commands`) own their write plus its audit event; the charge is folded into each metered command's transaction | Metering covers issue create/edit, page create/edit (including page-from-template and the daily note), and dispatch requests; other durable writes and automation firings are deliberately unmetered |
+| Agent budgets | Set/clear (`budget_commands`) own their write plus its audit event; the charge is folded into each metered command's transaction | Metering covers issue create/edit, page create/edit (including page-from-template and the daily note), and dispatch requests; other durable writes are deliberately unmetered |
 | Approvals | Policy set/clear and approve/reject (`approval_commands`) each own their write plus its audit event and refuse with a transport-neutral kind; the consumption of an approval is folded into the gated command's own transaction; `issue.close` and `dispatch.request` are separate kinds, so an approval is only spendable by the intent the operator read | There is no expiry, bulk decide, or un-reject |
 | Undo | Reversal reuses the ordinary command owner for the inverse, as the undoing actor, and the reversal link commits inside that command's transaction. `changed_status` reverses from the structured prior state migration 0055 already records; `assigned`/`unassigned` reverse from the 0068 assignee facts recorded beside each event — both gated on the change still being in force | Roughly forty verbs are still unclassified, which the registry reports honestly rather than guessing at; verbs classified one-way or trapdoor stay refused by design. The undo *route* runs on plain authentication and enforces no scope itself, so every classified verb's inverse must bring its own gate: issue verbs run through commands that check role and `issue:write` inside their transaction, and mentor verbs pair `page_undo`'s role/scope check with the page commands' own visibility check. The standing rule for classifying any future verb two-way is that its inverse path must supply role, scope, AND visibility — from the command owner where it has them, from the compensator where it does not |
 | Run learnings | Promotion (`run_learning_commands.record_learning`) owns its authorization (issue visibility, space/page visibility, run verification), the page create-or-edit through the existing page command, the 0066 binding row, and its `page_learning_recorded` event in one transaction | Nothing is promoted automatically; entries are append-only in practice and nothing summarizes or curates a growing runbook |
 | Dispatch | The dispatch command owns authorization, the budget charge, the approval gate, the policy digest, the record, and its `dispatch_requested` event in one transaction; the callback command owns evidence/terminal transitions and their audit events atomically; delivery is a post-commit side effect whose outcome is a follow-up event | No redelivery loop, no cancellation, and callback v1 has one immutable evidence pointer rather than a sender sequence; every terminal state is the executor's claim, and Athena never verifies that work happened |
 | Workers | Heartbeat, kill request, cancellation, acknowledgement, and stop each own their write plus its audit event; credentials are re-resolved inside the write transaction | The kill is cooperative — Athena records an instruction and cannot end a process. No worker deletion or expiry |
 | Agent runs | Run/check-in operations use their dedicated command and run-context owners | Process-level kill remains roadmap work, not a shipped guarantee |
-| Personal state | None — by design, and bounded by the rules in the next section: saved filters, watches and their notification preferences, notification read-marks, and page and issue drafts are owner-scoped in their mutation SQL (single-statement writes, or one immediate transaction where a read feeds the write), record no audit events, and have exactly one data-module writer each | The category is an exception, not a lane: anything that fails those rules is not personal state and needs a command owner like every other write |
+| Personal state | None — by design, and bounded by the rules in the next section: watches and their notification preferences, notification read-marks, and page and issue drafts are owner-scoped in their mutation SQL (single-statement writes, or one immediate transaction where a read feeds the write), record no audit events, and have exactly one data-module writer each | The category is an exception, not a lane: anything that fails those rules is not personal state and needs a command owner like every other write |
 
 The table identifies ownership shape, not test coverage or security severity.
 Before changing a listed legacy path, inspect both REST and browser adapters;
@@ -96,8 +93,7 @@ restated here: the generated counts below equal them whenever the gate passes.
 
 **Every later change that touches a debtor pays it.** A change that edits the
 body of a command listed below converts it to take the resolved actor and own
-its gate — the whole module where that is coherent, as the Sprints row was —
-and lowers the ceiling; a change that edits a transport's listed write moves
+its gate — the whole module where that is coherent — and lowers the ceiling; a change that edits a transport's listed write moves
 it behind a command or says in its PR why it stays. No check enforces this
 half: telling a payment-worthy edit from a typo fix or a shared-helper rename
 needs a diff base and judgment the gate does not have, and a check that failed
@@ -106,22 +102,21 @@ ratchet makes the payment stick once made; review asks for it.
 
 **Commands that take a bare actor id** (slice rule 1 below). The rule: every
 public top-level function of a `*_commands.py` module under `src/athena/` that
-has a parameter named `actor_id` and none named `actor`. A name ending in
-`_as_automation` is the automation engine's documented entry point, listed in
-its own column rather than dropped. The rule cannot tell privileged work from a
-recorder that only attributes an event, so the app-level refusal recorders
-(`record_exhaustion`, `record_failure`, `open_request`) are listed too.
+has a parameter named `actor_id` and none named `actor`. The rule cannot tell
+privileged work from a recorder that only attributes an event, so the
+app-level refusal recorders (`record_exhaustion`, `record_failure`,
+`open_request`) are listed too.
 
 <!-- BEGIN GENERATED debtors:bare-actor-id (scripts/generate_command_debtors.py; do not edit by hand) -->
-| Command module | Takes `actor_id`, not the actor | Automation entry points |
-|---|---|---|
-| `athena.aegis.project_commands` | `create_project`, `update_project`, `delete_project`, `set_project_visibility`, `add_project_member`, `remove_project_member` | — |
-| `athena.core.approval_commands` | `decide`, `set_policy`, `clear_policy`, `open_request` | — |
-| `athena.core.budget_commands` | `set_budget`, `clear_budget`, `record_exhaustion` | — |
-| `athena.core.oidc_commands` | `link_identity`, `unlink_identity` | — |
-| `athena.core.security_event_commands` | `record_failure` | — |
-| `athena.core.user_commands` | `create_user`, `set_user_role`, `set_user_agent` | — |
-| `athena.mentor.space_commands` | `create_space`, `edit_space`, `delete_space`, `set_space_visibility`, `add_space_member`, `remove_space_member` | — |
+| Command module | Takes `actor_id`, not the actor |
+|---|---|
+| `athena.aegis.project_commands` | `create_project`, `update_project`, `delete_project`, `set_project_visibility`, `add_project_member`, `remove_project_member` |
+| `athena.core.approval_commands` | `decide`, `set_policy`, `clear_policy`, `open_request` |
+| `athena.core.budget_commands` | `set_budget`, `clear_budget`, `record_exhaustion` |
+| `athena.core.oidc_commands` | `link_identity`, `unlink_identity` |
+| `athena.core.security_event_commands` | `record_failure` |
+| `athena.core.user_commands` | `create_user`, `set_user_role`, `set_user_agent` |
+| `athena.mentor.space_commands` | `create_space`, `edit_space`, `delete_space`, `set_space_visibility`, `add_space_member`, `remove_space_member` |
 
 *25 commands in 7 modules.*
 <!-- END GENERATED debtors:bare-actor-id -->
@@ -172,8 +167,8 @@ the hand-written column above.
 
 Some writes are **personal state**: rows that belong to one user, change nothing
 anyone else can observe, and carry no shared-history significance. Today that is
-**saved filters**, **watches and their notification preferences**, **notification
-read-marks**, and **page and issue drafts**. A notification preference is owned by
+**watches and their notification preferences**, **notification read-marks**,
+and **page and issue drafts**. A notification preference is owned by
 the same `(user, kind, target)` watch and is deleted with it; it cannot exist first
 and silently reactivate after a later re-watch.
 These do NOT get
@@ -191,7 +186,7 @@ command rule above:
    another user's row.
 2. **No audit events.** Personal state records nothing on the activity trail.
 3. **One data-module writer.** The owning data module (e.g.
-   `aegis/saved_filters.py`, `core/notifications.py`) is the single writer;
+   `core/notifications.py`) is the single writer;
    REST and browser adapters call it and translate the result.
 
 Anything that fails these rules is not personal state — it needs a command

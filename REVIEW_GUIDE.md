@@ -25,8 +25,7 @@ vertical slice deeply than to skim every feature.
    **Dashboard → issue → activity → agent cockpit → Mentor page**.
 
 The demo writes only to the new database and attachment directory it names,
-binds to `127.0.0.1`, disables outbound/background automation, and refuses to
-overwrite an existing database.
+binds to `127.0.0.1`, and refuses to overwrite an existing database.
 
 ## Thirty-minute technical tour
 
@@ -89,7 +88,7 @@ median, actor row, coverage signal, or no-data state?**
 
 ### 6. Adversarial outbound networking
 
-Read `src/athena/core/webhooks.py` and `tests/test_webhook_ssrf.py`. Focus on
+Read `src/athena/core/outbound.py` and `tests/test_webhook_ssrf.py`. Focus on
 redirect refusal, DNS pinning, split answers, embedded IPv4 forms, TLS hostname
 verification, and failure isolation.
 

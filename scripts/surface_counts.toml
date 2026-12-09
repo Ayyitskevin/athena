@@ -33,7 +33,7 @@
 # measure and leaves the room it made, up to 5,000 lines: a budget further
 # above the measure than that limits nothing, and a test says so. The number
 # was the measure of 2026-12-08, 74,844. The cut of the five parked subsystems
-# took the measure to 69,673 on 2026-12-09, and the budget came down to keep
+# took the measure to 69,709 on 2026-12-09, and the budget came down to keep
 # the room under 5,000. Lowering it is welcome at any time; raising it is the
 # owner's decision, made by editing it here with the reason in the pull request.
 

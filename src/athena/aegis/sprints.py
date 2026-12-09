@@ -41,12 +41,13 @@ def list_sprints(
     return [dict(row) for row in rows]
 
 
-def delete_for_project(conn: sqlite3.Connection, project_id: int) -> int:
-    """Remove the sprints a project holds, uncommitted; returns how many.
+def delete_for_project(conn: sqlite3.Connection, project_id: int) -> list[dict]:
+    """Remove the sprints a project holds, uncommitted; returns the rows removed.
 
-    Only for the project's own delete, and only once the project holds no issue:
-    an issue's sprint is always one of its own project's, so none is then left
-    pointing at a removed sprint. Nothing else can remove a sprint, and a row
+    Only for the project's own delete, and only once no issue is in any of
+    them (``issues.count_issues_in_sprints_of``): ``issues.sprint_id`` would
+    refuse the delete otherwise. Nothing else can remove a sprint, and a row
     left behind would keep its project from ever being deleted."""
-    cur = conn.execute("DELETE FROM sprints WHERE project_id = ?", (project_id,))
-    return cur.rowcount
+    removed = list_sprints(conn, project_id=project_id)
+    conn.execute("DELETE FROM sprints WHERE project_id = ?", (project_id,))
+    return removed

@@ -355,7 +355,7 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   it: automation rules, outbound webhooks, the graph view with the related
   routes and the mention finder, saved filters, and the sprint lifecycle with
   the timeline. Routes went from 425 to 368, tools from 126 to 108, and lines
-  of code from 74,843 to 69,673; the budget came down from 74,844 to 74,500.
+  of code from 74,843 to 69,709; the budget came down from 74,844 to 74,500.
   What answered 410 now answers 404, and a removed tool answers `retired`. No
   migration was written: the 8 tables stay, with their rows. An issue keeps
   its sprint (placement, the board, the `sprint:` term, exports), since those

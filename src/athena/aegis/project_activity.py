@@ -92,6 +92,28 @@ def record_project_deleted(
     )
 
 
+def record_sprint_deleted(
+    conn: sqlite3.Connection,
+    *,
+    actor_id: int,
+    sprint_id: int,
+    name: str,
+    commit: bool,
+) -> None:
+    """A sprint was removed with its project. The verb and the shape are the
+    ones a sprint's own delete recorded while that existed, so a trail reads
+    the same before and after; the detail keeps the name the row had."""
+    activity.record(
+        conn,
+        actor_id=actor_id,
+        verb="sprint_deleted",
+        target_kind="sprint",
+        target_id=sprint_id,
+        detail=name,
+        commit=commit,
+    )
+
+
 def record_project_visibility_changed(
     conn: sqlite3.Connection,
     *,

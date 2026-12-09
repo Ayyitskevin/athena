@@ -281,6 +281,56 @@ def test_delete_takes_the_projects_sprints_with_it(tmp_path):
         assert _sprint_rows(db_file, proj["id"]) == 0
         # Another project's sprint is not this delete's to take.
         assert _sprint_rows(db_file, other["id"]) == 1
+        # The trail names the sprint that went, as a sprint's own delete did.
+        conn = db.connect(db_file)
+        try:
+            gone = conn.execute(
+                "SELECT target_id, detail, actor_id FROM activity "
+                "WHERE verb = 'sprint_deleted' AND target_kind = 'sprint'"
+            ).fetchall()
+        finally:
+            conn.close()
+        assert [tuple(row) for row in gone] == [(sprint["id"], "Launch", 1)]
+
+
+def test_delete_is_a_409_while_an_issue_elsewhere_is_in_one_of_its_sprints(tmp_path):
+    # WHY: a row from before a project move cleared the sprint can still point
+    # at this project's sprint from outside it. The sprint's delete would fail
+    # at the foreign key and surface as a 500; it is a 409 that says what to do,
+    # on both transports, and the project survives.
+    db_file = tmp_path / "stray.db"
+    app = create_app(db_file)
+    headers = {"X-Athena-Actor": "1"}
+    with TestClient(app) as client:
+        _bootstrap_first_user(client)
+        proj = _make_project(client, actor="1")
+        sprint = legacy_sprint(client, proj["id"], "Launch")
+        stray = client.post("/issues", json={"title": "Stray"}, headers=headers).json()
+        conn = db.connect(db_file)
+        conn.execute(
+            "UPDATE issues SET sprint_id = ? WHERE id = ?", (sprint["id"], stray["id"])
+        )
+        conn.commit()
+        conn.close()
+
+        refused = client.delete(f"/projects/{proj['id']}", headers=headers)
+        assert refused.status_code == 409, refused.text
+        assert "one of its sprints" in refused.json()["detail"]
+        web = client.post(f"/aegis/projects/{proj['id']}/delete")
+        assert web.status_code == 409
+        assert (
+            "An issue outside this project is still in one of its sprints" in web.text
+        )
+        assert client.get(f"/projects/{proj['id']}").status_code == 200  # survives
+        assert _sprint_rows(db_file, proj["id"]) == 1
+
+        cleared = client.patch(
+            f"/issues/{stray['id']}", json={"sprint_id": None}, headers=headers
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert (
+            client.delete(f"/projects/{proj['id']}", headers=headers).status_code == 204
+        )
 
 
 def test_delete_unknown_project_is_404(tmp_path):

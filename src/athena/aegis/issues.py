@@ -525,6 +525,19 @@ def count_issues_in_project(conn: sqlite3.Connection, project_id: int) -> int:
     ).fetchone()["n"]
 
 
+def count_issues_in_sprints_of(conn: sqlite3.Connection, project_id: int) -> int:
+    """How many issues are in a sprint of this project, whichever project each
+    is in itself. An issue's sprint is one of its own project's, so a project
+    with no issue should read 0 here; a row that predates that rule can still
+    sit in one of its sprints from outside. The project's delete asks, because
+    such a row would refuse the delete of the sprint at the foreign key."""
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM issues WHERE sprint_id IN "
+        "(SELECT id FROM sprints WHERE project_id = ?)",
+        (project_id,),
+    ).fetchone()["n"]
+
+
 def can_modify(issue: dict, actor_id: int) -> bool:
     """Whether an actor may modify this issue (change status, edit, assign).
     The rule: the issue's creator OR its current assignee. An unassigned issue

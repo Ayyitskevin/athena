@@ -347,7 +347,14 @@ Athena that had them meets:
 - **An issue keeps its sprint.** `PATCH /issues/{id}`, `set_issue_placement`,
   the placement form, the board and the `sprint:` query term still read and set
   it among the sprints a project already has. No sprint can be made, started,
-  completed or deleted. Deleting a project removes the sprints left in it.
+  completed or deleted by itself. Deleting a project removes the sprints left
+  in it, each with a `sprint_deleted` event. That delete is refused (409)
+  while an issue outside the project is still in one of them, which only a
+  database written to before 2026-07-11 can hold: find the issue with the
+  issue list's sprint filter and set its sprint to Backlog.
+- **Upgrade `athena-mcp` with the server.** An older `athena-mcp` in the
+  `full` profile reads the missing `parked` as nothing parked, lists the 18
+  removed tools again, and each call answers 404.
 - **Five settings are gone:** `ATHENA_UNPARK`, `ATHENA_AUTOMATION`,
   `ATHENA_AUTOMATION_INTERVAL`, `ATHENA_WEBHOOK_DELIVERY` and
   `ATHENA_WEBHOOK_INTERVAL`. One still set has no effect, and Athena says so
