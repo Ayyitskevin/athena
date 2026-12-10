@@ -19,7 +19,8 @@ packaged ones, count `src/athena/core/migrations/`.
 **Status: `HOLD` for a public production release; `PASS` for the local/tailnet
 alpha the project actually claims to be.**
 
-Re-affirmed 2026-08-22 after the security-governance and runtime-provenance
+Re-affirmed 2026-12-10 for the `v0.1.0a1` tag (the first entry below), and
+before that 2026-08-22 after the security-governance and runtime-provenance
 baseline, and before that 2026-08-08 after the Final Sprint and depth cycle (the section
 below), and before that 2026-07-31 after the Stage M–P expansion, the
 adversarial review of the merged tree (grade 7/10 — see
@@ -31,6 +32,40 @@ verification. The remaining blockers below are **not waived by green tests** —
 they are supply-chain, deployment-shape, and repository-settings items, and
 accepting them is a human release owner's decision, not something a test can
 make.
+
+### 2026-12-10 release evidence (`v0.1.0a1`)
+
+The code released as `v0.1.0a1` is `90bcaeeba5101639150f1b105b368c595fe81547`
+(the #539 squash merge). The tag goes on the commit that lands this entry and
+the assembled changelog, which changes no file under `src/`. Environment:
+Linux, CPython 3.12.3, exact `constraints/ci-py312.txt` graph. Local evidence
+time: `2026-12-10`.
+
+The product gate (`scripts/gate.sh`) passed on a tree identical to that
+commit's: the #539 head `d6876db`, whose tree `main` took unchanged. Every
+stage ran and passed: dependencies, lint, format, typecheck (mypy over **275**
+source files), imports, ownership, transactions, imported-at, styles, routes,
+surface parity, surface counts, command debts and coverage. The suite counted
+**7,019 passed**; line 95.01629% (32,087/33,770), branch 87.45075%
+(8,878/10,152), combined 93.26761% (40,965/43,922), above every configured
+floor (94.74/87.03/92.91), excluded lines exactly 2. At that commit the schema
+is at migration **0102**, the app serves **368** routes, the MCP server
+registers **108** tools, and the code is 70,125 lines of a 74,500-line budget.
+
+Hosted verification: every check passed at `90bcaee` itself, including test,
+audit and container, the four coverage shards, and the three CodeQL analyses.
+The publish workflow re-checks test, audit and container at the tagged commit.
+
+The release is GitHub-only. No sdist or wheel goes to PyPI and no container
+image is published (decided 2026-11-26, [DOCKER.md](DOCKER.md)); Athena installs
+from source at the tag. The `pypi` environment requires the owner's review, so
+the tag's Publish run stops before any upload, and the owner rejects it.
+
+The owner accepted the residual risks below, as they stand at `90bcaee`, on
+[issue #324](https://github.com/Ayyitskevin/athena/issues/324#issuecomment-7590323736)
+(written by Claude Code and posted at the owner's instruction). The repository
+settings are as the 2026-08-22 baseline left them, except that branch
+protection or a ruleset on `main` is still not configured.
 
 ### 2026-08-08 depth-cycle refresh
 

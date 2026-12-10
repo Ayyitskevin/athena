@@ -127,7 +127,16 @@ def _paths(cell: str) -> list[str]:
     return named
 
 
+#: Recipe paths whose files a release consumes: `changelog_fragments.py
+#: assemble` folds every fragment into CHANGELOG.md and deletes it, so between
+#: a release and the next fragment the directory holds none. For these the
+#: directory must exist, not a file in it.
+_CONSUMED_AT_RELEASE = {"changelog.d/<slug>.<category>.md": "changelog.d"}
+
+
 def _exists(token: str) -> bool:
+    if token in _CONSUMED_AT_RELEASE:
+        return (ROOT / _CONSUMED_AT_RELEASE[token]).is_dir()
     # A placeholder (<area>, NNNN) stands for any name: the pattern must match.
     pattern = re.sub(r"<[^>]+>", "*", token).replace("NNNN", "[0-9]" * 4)
     if "*" in pattern or "[" in pattern:

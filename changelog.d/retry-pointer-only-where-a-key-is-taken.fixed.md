@@ -1,1 +1,0 @@
-- A tool's description points at the retry-key and ETag rules only when the tool takes an `idempotency_key` or an `if_match`. `advance_desk_cursor` and the heartbeat carried the pointer and refused the key it implied.
