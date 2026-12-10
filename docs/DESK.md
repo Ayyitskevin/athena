@@ -230,6 +230,212 @@ the same notification inbox, the lease table's own holder read. So the desk
 cannot show you anything the owning tool would hide, and it cannot disagree
 with the surface that owns each number.
 
+## Every field, as served
+
+`GET /desk` is served through one model, `DeskOut` in
+`src/athena/aegis/desk_models.py`, and this table is generated from it: every
+field the full desk carries, in the order it carries them. A lane's rows that
+another surface builds are listed as that surface's objects (the lanes above
+say what each holds); the rows the desk builds itself are listed field by
+field. `work.ready` is also the whole answer of `GET /desk/ready`, and `office`
+of `GET /office`: the same model serves each.
+
+<!-- BEGIN GENERATED desk:fields (scripts/generate_agent_api.py; do not edit by hand) -->
+| Field | Type | What it holds |
+|---|---|---|
+| `schema` | string |  |
+| `next` | list of objects | at most five first moves, in the fixed order docs/DESK.md states, ahead of every lane |
+| `next[].why` | string |  |
+| `next[].tool` | string or null |  |
+| `next[].arguments` | object as its surface builds it |  |
+| `identity` | object | Who you are, what your credential may do, and what you last ran. |
+| `identity.id` | integer |  |
+| `identity.name` | string or null |  |
+| `identity.email` | string or null |  |
+| `identity.role` | string or null |  |
+| `identity.is_agent` | boolean |  |
+| `identity.paused` | boolean |  |
+| `identity.scopes` | list of strings or null | your credential's scopes; null when it is not scope-limited (a session), which is not the same as an empty set |
+| `identity.budget` | object or null | Your action budget, as every surface returns it; on the desk its window's start leaves stamped, like every timestamp a packet carries. |
+| `identity.budget.user_id` | integer |  |
+| `identity.budget.window` | string |  |
+| `identity.budget.action_limit` | integer |  |
+| `identity.budget.action_used` | integer |  |
+| `identity.budget.remaining` | integer |  |
+| `identity.budget.window_started_at` | timestamp |  |
+| `identity.budget.coordination_limit` | integer or null |  |
+| `identity.budget.coordination_used` | integer |  |
+| `identity.budget.coordination_remaining` | integer or null |  |
+| `identity.approval_required` | list of strings |  |
+| `identity.is_admin` | boolean |  |
+| `identity.seat_slug` | string or null |  |
+| `identity.notebook` | object or null | Your notebook page as the desk shows it: a bounded excerpt. |
+| `identity.notebook.page_id` | integer |  |
+| `identity.notebook.space_id` | integer |  |
+| `identity.notebook.title` | string |  |
+| `identity.notebook.updated_at` | timestamp |  |
+| `identity.notebook.excerpt` | string |  |
+| `identity.notebook.excerpt_lines` | integer |  |
+| `identity.notebook.total_lines` | integer |  |
+| `identity.notebook.excerpt_truncated` | boolean |  |
+| `identity.notebook.meaning` | string |  |
+| `identity.notebook.authored_by` | object or null | The account that wrote the current text of the object carrying it. |
+| `identity.notebook.authored_by.id` | integer |  |
+| `identity.notebook.authored_by.is_agent` | boolean |  |
+| `identity.last_run` | object or null |  |
+| `identity.last_run.run_id` | string |  |
+| `identity.last_run.last_write_at` | timestamp |  |
+| `asks` | object | What someone asked of you and has not had answered. |
+| `asks.review_requests` | object | current review requests for you, and superseded targets on review issues you still hold |
+| `asks.review_requests.items` | list of objects as their surface builds them |  |
+| `asks.review_requests.visible_total` | integer |  |
+| `asks.review_requests.returned` | integer |  |
+| `asks.review_requests.limit` | integer |  |
+| `asks.review_requests.clipped` | boolean |  |
+| `asks.run_controls` | object | run controls addressed to you that nobody has answered |
+| `asks.run_controls.items` | list of objects as their surface builds them |  |
+| `asks.run_controls.limit` | integer |  |
+| `asks.run_controls.clipped` | boolean |  |
+| `asks.run_controls.meaning` | string |  |
+| `asks.worker_kill_requests` | object | your workers the operator asked to stop, still unconfirmed |
+| `asks.worker_kill_requests.items` | list of objects | One of your workers the operator asked to stop, still unconfirmed. |
+| `asks.worker_kill_requests.items[].worker_id` | integer |  |
+| `asks.worker_kill_requests.items[].worker_key` | string |  |
+| `asks.worker_kill_requests.items[].kill_state` | string |  |
+| `asks.worker_kill_requests.items[].kill_requested_at` | timestamp or null |  |
+| `asks.worker_kill_requests.items[].last_reported_at` | timestamp or null |  |
+| `asks.worker_kill_requests.items[].reporting_state` | string |  |
+| `asks.worker_kill_requests.total` | integer |  |
+| `asks.worker_kill_requests.limit` | integer |  |
+| `asks.worker_kill_requests.clipped` | boolean |  |
+| `asks.worker_kill_requests.meaning` | string |  |
+| `asks.claim_handoffs` | object | context handed to you on issues you hold, unacknowledged |
+| `asks.claim_handoffs.items` | list of objects as their surface builds them |  |
+| `asks.claim_handoffs.limit` | integer |  |
+| `asks.claim_handoffs.clipped` | boolean |  |
+| `asks.claim_handoffs.meaning` | string |  |
+| `asks.questions` | object | open blocking questions another account asked on an issue you created, are assigned or delegated, and do not hold |
+| `asks.questions.items` | list of objects as their surface builds them |  |
+| `asks.questions.total` | integer |  |
+| `asks.questions.limit` | integer |  |
+| `asks.questions.clipped` | boolean |  |
+| `asks.approvals` | object or null, absent when not set | the approval queue's pending requests, oldest first: on an administrator's desk only |
+| `asks.approvals.items` | list of objects |  |
+| `asks.approvals.items[].id` | integer |  |
+| `asks.approvals.items[].action_kind` | string |  |
+| `asks.approvals.items[].target` | object |  |
+| `asks.approvals.items[].target.kind` | string |  |
+| `asks.approvals.items[].target.id` | integer |  |
+| `asks.approvals.items[].requested_by` | object |  |
+| `asks.approvals.items[].requested_by.id` | integer |  |
+| `asks.approvals.items[].requested_by.name` | string or null |  |
+| `asks.approvals.items[].requested_at` | timestamp |  |
+| `asks.approvals.total` | integer |  |
+| `asks.approvals.limit` | integer |  |
+| `asks.approvals.clipped` | boolean |  |
+| `asks.approvals.meaning` | string |  |
+| `work` | object | What you hold, could take, asked for, and answer for. |
+| `work.protocol` | object | The work protocol: one claim at a time, nobody else's work, and a completion that does not close the issue. |
+| `work.protocol.claim_one_issue` | boolean |  |
+| `work.protocol.do_not_touch_other_work` | boolean |  |
+| `work.protocol.complete_does_not_close_issue` | boolean |  |
+| `work.protocol.meaning` | string |  |
+| `work.delegations` | object | your delegation inbox |
+| `work.delegations.items` | list of objects as their surface builds them |  |
+| `work.delegations.limit` | integer |  |
+| `work.delegations.has_more` | boolean | the inbox pages by offset rather than counting a total |
+| `work.delegations.next_offset` | integer or null |  |
+| `work.ready` | object | What you could claim now, in claim order: the desk's ``work.ready`` and the whole answer of ``GET /desk/ready``. |
+| `work.ready.schema` | string |  |
+| `work.ready.observed_at` | timestamp |  |
+| `work.ready.items` | list of objects as their surface builds them |  |
+| `work.ready.total` | integer |  |
+| `work.ready.limit` | integer |  |
+| `work.ready.clipped` | boolean |  |
+| `work.ready.held_by_you` | integer |  |
+| `work.ready.meaning` | string |  |
+| `work.waiting_on_operator` | object | what you asked a human that is still open: your blocking questions and your approvals |
+| `work.waiting_on_operator.items` | list of objects as their surface builds them |  |
+| `work.waiting_on_operator.total` | integer |  |
+| `work.waiting_on_operator.limit` | integer |  |
+| `work.waiting_on_operator.clipped` | boolean |  |
+| `work.waiting_on_operator.not_offered` | object | issues the ready lane holds back from you until another account answers |
+| `work.waiting_on_operator.not_offered.items` | list of objects as their surface builds them |  |
+| `work.waiting_on_operator.not_offered.total` | integer |  |
+| `work.waiting_on_operator.not_offered.limit` | integer |  |
+| `work.waiting_on_operator.not_offered.clipped` | boolean |  |
+| `work.waiting_on_operator.not_offered.meaning` | string |  |
+| `work.waiting_on_operator.meaning` | string |  |
+| `work.to_check` | object | issues you answer for that another account completed and left open for you, with what their check reads |
+| `work.to_check.items` | list of objects as their surface builds them |  |
+| `work.to_check.total` | integer |  |
+| `work.to_check.limit` | integer |  |
+| `work.to_check.clipped` | boolean |  |
+| `work.to_check.meaning` | string |  |
+| `work.checked` | object | completions from the last 7 days on issues you answer for that have been answered since |
+| `work.checked.items` | list of objects as their surface builds them |  |
+| `work.checked.total` | integer |  |
+| `work.checked.limit` | integer |  |
+| `work.checked.clipped` | boolean |  |
+| `work.checked.meaning` | string |  |
+| `work.sub_issues_done` | object | open issues of yours whose every sub-issue you can see is done |
+| `work.sub_issues_done.items` | list of objects as their surface builds them |  |
+| `work.sub_issues_done.total` | integer |  |
+| `work.sub_issues_done.limit` | integer |  |
+| `work.sub_issues_done.clipped` | boolean |  |
+| `work.sub_issues_done.meaning` | string |  |
+| `work.blocked` | object | open issues of yours that wait on a blocker that is not done |
+| `work.blocked.items` | list of objects as their surface builds them |  |
+| `work.blocked.total` | integer |  |
+| `work.blocked.limit` | integer |  |
+| `work.blocked.clipped` | boolean |  |
+| `work.blocked.meaning` | string |  |
+| `work.waiting_on` | object | issues you delegated that nobody has claimed or worked on |
+| `work.waiting_on.items` | list of objects as their surface builds them |  |
+| `work.waiting_on.total` | integer |  |
+| `work.waiting_on.limit` | integer |  |
+| `work.waiting_on.clipped` | boolean |  |
+| `work.waiting_on.older_than_hours` | integer |  |
+| `work.waiting_on.meaning` | string |  |
+| `work.leases` | object | issues you hold now, and your rows the clock already released |
+| `work.leases.items` | list of objects as their surface builds them |  |
+| `work.leases.total` | integer |  |
+| `work.leases.limit` | integer |  |
+| `work.leases.lapsed` | list of objects as their surface builds them |  |
+| `work.leases.lapsed_total` | integer |  |
+| `work.leases.lapsed_clipped` | boolean |  |
+| `work.leases.lapsed_oldest_expires_at` | timestamp or null | null when there is none, or when the list is clipped and it is unknown |
+| `work.leases.lapsed_oldest_expires_in_seconds` | integer or null |  |
+| `work.leases.meaning` | string |  |
+| `signals` | object | What changed while you were away. |
+| `signals.unread_notifications` | integer |  |
+| `signals.notifications` | list of objects as their surface builds them |  |
+| `signals.events_since_cursor` | integer or null | null, not zero, when no cursor is set: never looked is not nothing new |
+| `signals.events_since_cursor_capped` | boolean |  |
+| `signals.latest_visible_event_id` | integer or null |  |
+| `office` | object | Your chair, the fence your claim declares, and what to sit in next: the desk's ``office`` and the whole answer of ``GET /office``. |
+| `office.schema` | string |  |
+| `office.seat_slug` | string or null |  |
+| `office.seated` | boolean |  |
+| `office.chair` | object as its surface builds it or null |  |
+| `office.next_to_sit` | object as its surface builds it or null |  |
+| `office.active_lease_count` | integer |  |
+| `office.protocol` | object | The work protocol: one claim at a time, nobody else's work, and a completion that does not close the issue. |
+| `office.protocol.claim_one_issue` | boolean |  |
+| `office.protocol.do_not_touch_other_work` | boolean |  |
+| `office.protocol.complete_does_not_close_issue` | boolean |  |
+| `office.protocol.meaning` | string |  |
+| `office.fence` | object as its surface builds it |  |
+| `office.warnings` | list of strings |  |
+| `office.fence_overlaps` | list of objects as their surface builds them |  |
+| `office.semantics` | object as its surface builds it |  |
+| `cursor` | object or null | your stored position on the trail, or null before you set one |
+| `cursor.user_id` | integer |  |
+| `cursor.name` | string |  |
+| `cursor.after_id` | integer |  |
+| `cursor.updated_at` | timestamp |  |
+<!-- END GENERATED desk:fields -->
+
 ## The ready lane
 
 An issue is **ready for you** when all of these hold:

@@ -402,6 +402,14 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   budget.
 - **Z22 and Z23 are not started,** for the same reason and because this
   section's heading means it: they are done where other work touches the code.
+- **Z22, the desk first, built on 2026-12-10.** `GET /desk` is served through
+  one model, `DeskOut`, which declares the desk's sections, each lane's bounds
+  and the rows the desk builds itself, and carries other surfaces' rows as
+  they built them. `GET /desk/ready` and `GET /office` are served through the
+  same models as the desk's lanes, and `docs/DESK.md`'s field reference is
+  generated from it. The bytes a reader gets did not change. Next: the rows
+  each surface owns, typed by that surface and taken by the desk, and the work
+  context's builder returning its model.
 - **Z24:** `B`, `RUF100` and, for the runtime, `S310` are on. `S608` is held
   as a count per file in `tests/sql_string_sites.toml`. Turning on `S310`
   found that a sign-in provider's endpoints were not held to HTTPS; they are.

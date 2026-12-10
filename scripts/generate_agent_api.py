@@ -20,7 +20,11 @@ token scope and which REST call it performs — from the code itself:
 It also writes docs/ANSWER_GLOSSARY.md and its packaged copy
 (``src/athena/mcp/documents/``, served as ``athena://answers/glossary``) from
 ``athena.aegis.answer_glossary``: the fixed explanations lean desk and
-work-context answers leave out (AD2).
+work-context answers leave out.
+
+And it writes the field reference in docs/DESK.md (the ``desk:fields`` block)
+from ``athena.aegis.desk_models.DeskOut``, the model ``GET /desk`` is served
+through, so the reference lists exactly the fields the desk carries.
 
 Usage:
     python scripts/generate_agent_api.py            # rewrite the documents
@@ -45,6 +49,12 @@ GLOSSARY_DOCS = (
     REPO / "docs" / "ANSWER_GLOSSARY.md",
     REPO / "src" / "athena" / "mcp" / "documents" / "ANSWER_GLOSSARY.md",
 )
+DESK_DOC = REPO / "docs" / "DESK.md"
+DESK_FIELDS = "desk:fields"
+SOURCE = "scripts/generate_agent_api.py"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generated_blocks  # noqa: E402 — after the sys.path entry above
 
 HTTP_VERBS = {"get", "post", "put", "patch", "delete"}
 
@@ -395,10 +405,28 @@ def render_answer_glossary() -> str:
     return answer_glossary.render()
 
 
+def render_desk_doc(text: str | None = None) -> str:
+    """docs/DESK.md with its field reference regenerated from the desk's model."""
+    sys.path.insert(0, str(REPO / "src"))
+    from athena.aegis import desk_models  # after sys.path
+
+    current = DESK_DOC.read_text() if text is None else text
+    try:
+        return generated_blocks.splice(
+            current,
+            {DESK_FIELDS: desk_models.render_fields()},
+            prefix="desk:",
+            source=SOURCE,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"{DESK_DOC.relative_to(REPO)}: {exc}") from None
+
+
 def main() -> int:
     documents = [(DOC, render())]
     glossary = render_answer_glossary()
     documents += [(path, glossary) for path in GLOSSARY_DOCS]
+    documents.append((DESK_DOC, render_desk_doc()))
     if "--check" in sys.argv[1:]:
         stale = [
             path
@@ -412,7 +440,10 @@ def main() -> int:
             )
         if stale:
             return 1
-        print("docs/AGENT_API.md and the answer glossary match the code")
+        print(
+            "docs/AGENT_API.md, the answer glossary and the desk's field "
+            "reference match the code"
+        )
         return 0
     for path, content in documents:
         path.write_text(content)
