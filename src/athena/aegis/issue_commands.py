@@ -14,6 +14,7 @@ remaining issue mutations can move command-by-command without a flag day.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from athena.aegis import (
@@ -618,13 +619,8 @@ def _record_issue_update_activity(
 ) -> None:
     """Record the activity events for one issue edit, inside the caller's transaction.
 
-    Extracted from _update_issue for one reason: it is the only part of that
-    function with no ordering subtlety. Everything above it decides — resolve the
-    actor, authorize, validate the payload, check the precondition, apply the
-    blocked-close policy, spend the approval — and that sequence is
-    security-relevant and documented as such, so it stays in one place where a
-    reader can see it in order. This runs after every decision is already made and
-    every write has landed; it only describes what happened.
+    It runs after every decision is made and every write has landed: it only
+    describes what happened.
 
     Every call passes commit=False: the caller owns the transaction, and the
     events must land or roll back with the mutation that caused them.
@@ -700,6 +696,23 @@ def _record_issue_update_activity(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _IssueEdit:
+    """One edit's values, each validated before anything is written."""
+
+    provided: frozenset[str]
+    project_value: int | None
+    final_project_id: int | None
+    project_changed: bool
+    cleared_sprint_id: int | None
+    assignee_value: int | None
+    title: str | None
+    body: str | None
+    status: str | None
+    priority: str | None
+    text_sent: bool
+
+
 def _update_issue(
     conn: sqlite3.Connection,
     *,
@@ -716,149 +729,50 @@ def _update_issue(
     meter: bool = True,
     text_precondition: dict[str, str] | None = None,
 ) -> dict:
+    """Edit an issue's core fields, assignee and project in one transaction.
+
+    The steps run in an order that must hold: who may write which issue is
+    settled before anything says whether the submitted fields are valid; every
+    field is checked before the precondition's result is disclosed; the
+    blocked-close policy refuses before an approval is asked for; and nothing
+    is written until all of that has passed.
+    """
     with db.transaction(conn, immediate=True):
         # Charge the actor's durable budget inside the write lock, so the charge and
         # the mutation commit or roll back together and two concurrent writes cannot
         # both spend the last unit. Unbudgeted actors (the default) are unaffected.
         if meter:
             budgets.charge(conn, actor)
-        before: dict | None
-        snapshot_is_agent = bool(actor.get("is_agent"))
-        live_actor = users.get_user(conn, actor["id"])
-        if live_actor is None:
-            raise IssueCommandError("forbidden", "actor is no longer available")
-        actor = {**actor, **live_actor}
-        if actor.get("removed_at"):
-            raise IssueCommandError("forbidden", "account is removed")
-        if actor.get("paused_at"):
-            raise IssueCommandError("forbidden", "account is paused")
-        actor = _require_issue_writer(actor)
-        before = _writable_issue(conn, actor, issue_id)
-        actor_is_agent = snapshot_is_agent or bool(actor.get("is_agent"))
-        if before is None:
-            raise IssueCommandError("not_found", "no such issue")
-
-        # Preserve the historical and security-relevant ordering: resolve the
-        # target/authorization before disclosing whether submitted fields are valid.
-        provided = {
-            name
-            for name, value in (
-                ("title", title),
-                ("body", body),
-                ("status", status),
-                ("priority", priority),
-                ("assignee_id", assignee_id),
-                ("project_id", project_id),
-            )
-            if value is not UNSET
-        }
-        if not provided:
-            raise IssueCommandError("invalid", "no fields to update")
-        if not isinstance(override_blocked_close, bool):
-            raise IssueCommandError(
-                "invalid", "override_blocked_close must be a boolean"
-            )
-
-        project_value = _nullable_int_value("project_id", project_id)
-        final_project_id = (
-            project_value if project_id is not UNSET else before["project_id"]
+        actor, before, actor_is_agent = _writer_and_issue(conn, actor, issue_id)
+        edit = _validated_edit(
+            conn,
+            actor,
+            before,
+            issue_id,
+            title=title,
+            body=body,
+            status=status,
+            priority=priority,
+            assignee_id=assignee_id,
+            project_id=project_id,
+            override_blocked_close=override_blocked_close,
         )
-        project_changed = final_project_id != before["project_id"]
-        # The move takes the issue out of a sprint it is still in (set_project).
-        cleared_sprint_id = (
-            issues.sprint_of(conn, issue_id) if project_changed else None
+        _check_edit_precondition(
+            conn,
+            actor,
+            before,
+            if_match=if_match,
+            text_precondition=text_precondition,
+            text_sent=edit.text_sent,
         )
-        if (
-            project_id is not UNSET
-            and project_value is not None
-            and not access.can_see_project(conn, actor, project_value)
-        ):
-            raise IssueCommandError("invalid", "no such project")
-
-        assignee_value = _nullable_int_value("assignee_id", assignee_id)
-        if assignee_id is not UNSET and assignee_value is not None:
-            _eligible_target(
-                conn,
-                assignee_value,
-                delegation=False,
-                project_id=final_project_id,
-            )
-
-        title_value = _string_value("title", title)
-        normalized_title = title_value.strip() if title_value is not None else None
-        if title_value is not None and not normalized_title:
-            raise IssueCommandError("invalid", "title cannot be empty")
-        body_value = _string_value("body", body)
-        status_value = _string_value("status", status)
-        priority_value = _string_value("priority", priority)
-        if priority_value is not None and priority_value not in issues.PRIORITIES:
-            raise IssueCommandError("invalid", "unknown priority")
-        if status_value is not None and not statuses.is_valid(
-            conn, final_project_id, status_value
-        ):
-            raise _unknown_status(conn, final_project_id)
-        # Authorization and ordinary payload validation intentionally happen
-        # before the precondition result is disclosed. The current representation
-        # and comparison are both inside this BEGIN IMMEDIATE transaction, so two
-        # writers holding the same tag cannot both pass and mutate.
-        if text_precondition is not None:
-            # Undo's restore: the text this edit replaced must still be the text
-            # the undone edit left (restore_issue_text).
-            for name, digest in text_precondition.items():
-                if issue_activity.text_digest(before[name]) != digest:
-                    raise IssueCommandError(
-                        "precondition_failed",
-                        f"the issue's {name} has changed since that edit",
-                        current_etag=issue_etags.current_etag(conn, before),
-                    )
-        else:
-            # D20: a bearer-token caller that sends a title or body must say
-            # which revision it read: exactly one strong tag, as a claim takes,
-            # so `*` or a list cannot stand in for a read. A browser form and
-            # the trusted actor header carry no token; every other field
-            # keeps If-Match optional, with its list and wildcard forms.
-            text_sent = any(
-                value is not UNSET and value is not None for value in (title, body)
-            )
-            text_guarded = text_sent and _is_bearer_caller(actor)
-            _check_issue_precondition(
-                conn,
-                before,
-                if_match,
-                required_detail=(
-                    TEXT_PRECONDITION_REQUIRED_DETAIL if text_guarded else None
-                ),
-                exact=text_guarded,
-            )
-
-        final_status = status_value or before["status"]
-        if (
-            project_changed
-            and status_value is None
-            and not statuses.is_valid(conn, final_project_id, final_status)
-        ):
-            final_status = statuses.first_status(conn, final_project_id)
-        closing = not statuses.is_done(
-            conn, before["project_id"], before["status"]
-        ) and statuses.is_done(conn, final_project_id, final_status)
-        source_policy_enabled = _blocked_close_policy_enabled(
-            conn, before["project_id"]
+        closing, policy_override_used = _blocked_close_decision(
+            conn,
+            before,
+            issue_id,
+            edit,
+            actor_is_agent=actor_is_agent,
+            override_blocked_close=override_blocked_close,
         )
-        final_policy_enabled = _blocked_close_policy_enabled(conn, final_project_id)
-        protected_close = closing and (source_policy_enabled or final_policy_enabled)
-        agent_policy_escape = (
-            actor_is_agent
-            and project_changed
-            and source_policy_enabled
-            and not final_policy_enabled
-        )
-        blocked_policy_operation = protected_close or agent_policy_escape
-        policy_override_used = False
-        if blocked_policy_operation and dependencies.open_blockers(conn, issue_id):
-            if actor_is_agent or not override_blocked_close:
-                _reject_blocked_close_policy()
-            policy_override_used = closing
-
         # The human-in-the-loop gate, checked AFTER the blocked-close policy: that
         # policy is a hard refusal the operator already configured, so there is no
         # point asking approval for something policy forbids outright. Gating is
@@ -872,73 +786,313 @@ def _update_issue(
                 target_kind="issue",
                 target_id=issue_id,
             )
-
-        if "project_id" in provided:
-            updated = issues.set_project(
-                conn,
-                issue_id,
-                project_value,
-                commit=False,
-            )
-            if updated is None:
-                raise IssueCommandError("not_found", "no such issue")
-        updated = issues.update_issue(
-            conn,
-            issue_id,
-            title=normalized_title,
-            body=body_value,
-            status=status_value,
-            priority=priority_value,
-            commit=False,
-        )
-        # The row was read after the write lock was acquired, so disappearing
-        # here would indicate corruption or an unexpected trigger, not a normal
-        # request race.
-        if updated is None:
-            raise IssueCommandError("not_found", "no such issue")
-        if "assignee_id" in provided:
-            updated = issues.set_assignee(
-                conn,
-                issue_id,
-                assignee_value,
-                commit=False,
-            )
-            if updated is None:
-                raise IssueCommandError("not_found", "no such issue")
-
+        updated = _write_issue_edit(conn, issue_id, edit)
         _record_issue_update_activity(
             conn,
             actor_id=actor["id"],
             issue_id=issue_id,
             before=before,
             updated=updated,
-            provided=provided,
-            project_changed=project_changed,
-            cleared_sprint_id=cleared_sprint_id,
+            provided=set(edit.provided),
+            project_changed=edit.project_changed,
+            cleared_sprint_id=edit.cleared_sprint_id,
             policy_override_used=policy_override_used,
         )
         if closing:
-            lease = leases.get_lease(conn, issue_id)
-            if lease is not None and lease["holder_id"] == actor["id"]:
-                # A transient observation from this successful transaction, not
-                # issue state or authority to perform the separate lease write.
-                state = (
-                    "Your lease row was active at this transition. "
-                    if lease["active"]
-                    else "Your lease row was lapsed at this transition, not active possession. "
-                )
-                updated["held_lease"] = {
-                    "generation": lease["generation"],
-                    "expires_at": lease["expires_at"],
-                    "active": lease["active"],
-                    "message": (
-                        state
-                        + "Informational only; this observation may be stale, including on replay. "
-                        "Marking the issue done did not release it. complete_claim with this "
-                        "generation is a separate deliberate action; do not auto-complete."
-                    ),
-                }
+            _note_held_lease(conn, actor["id"], issue_id, updated)
     return updated
+
+
+def _writer_and_issue(
+    conn: sqlite3.Connection, actor: dict, issue_id: int
+) -> tuple[dict, dict, bool]:
+    """The live actor, the issue it may write, and whether it acts as an agent.
+
+    Read under the write lock. The actor counts as an agent if either the
+    snapshot it arrived with or its live row says so.
+    """
+    snapshot_is_agent = bool(actor.get("is_agent"))
+    live_actor = users.get_user(conn, actor["id"])
+    if live_actor is None:
+        raise IssueCommandError("forbidden", "actor is no longer available")
+    actor = {**actor, **live_actor}
+    if actor.get("removed_at"):
+        raise IssueCommandError("forbidden", "account is removed")
+    if actor.get("paused_at"):
+        raise IssueCommandError("forbidden", "account is paused")
+    actor = _require_issue_writer(actor)
+    before = _writable_issue(conn, actor, issue_id)
+    if before is None:
+        raise IssueCommandError("not_found", "no such issue")
+    return actor, before, snapshot_is_agent or bool(actor.get("is_agent"))
+
+
+def _validated_edit(
+    conn: sqlite3.Connection,
+    actor: dict,
+    before: dict,
+    issue_id: int,
+    *,
+    title: str | None | _UnsetType,
+    body: str | None | _UnsetType,
+    status: str | None | _UnsetType,
+    priority: str | None | _UnsetType,
+    assignee_id: int | None | _UnsetType,
+    project_id: int | None | _UnsetType,
+    override_blocked_close: bool,
+) -> _IssueEdit:
+    """Check every submitted value, in the order a refusal names them."""
+    provided = frozenset(
+        name
+        for name, value in (
+            ("title", title),
+            ("body", body),
+            ("status", status),
+            ("priority", priority),
+            ("assignee_id", assignee_id),
+            ("project_id", project_id),
+        )
+        if value is not UNSET
+    )
+    if not provided:
+        raise IssueCommandError("invalid", "no fields to update")
+    if not isinstance(override_blocked_close, bool):
+        raise IssueCommandError("invalid", "override_blocked_close must be a boolean")
+    project_value, final_project_id, assignee_value = _validated_destination(
+        conn, actor, before, project_id=project_id, assignee_id=assignee_id
+    )
+    project_changed = final_project_id != before["project_id"]
+    title_value, body_value, status_value, priority_value = _validated_text(
+        conn, final_project_id, title=title, body=body, status=status, priority=priority
+    )
+    return _IssueEdit(
+        provided=provided,
+        project_value=project_value,
+        final_project_id=final_project_id,
+        project_changed=project_changed,
+        # The move takes the issue out of a sprint it is still in (set_project).
+        cleared_sprint_id=(
+            issues.sprint_of(conn, issue_id) if project_changed else None
+        ),
+        assignee_value=assignee_value,
+        title=title_value,
+        body=body_value,
+        status=status_value,
+        priority=priority_value,
+        text_sent=any(
+            value is not UNSET and value is not None for value in (title, body)
+        ),
+    )
+
+
+def _validated_destination(
+    conn: sqlite3.Connection,
+    actor: dict,
+    before: dict,
+    *,
+    project_id: int | None | _UnsetType,
+    assignee_id: int | None | _UnsetType,
+) -> tuple[int | None, int | None, int | None]:
+    """The project sent, the project the issue ends in, and the assignee sent.
+
+    A project the actor cannot see reads as missing, and the assignee must be
+    able to take work in the project the issue ends in.
+    """
+    project_value = _nullable_int_value("project_id", project_id)
+    final_project_id = (
+        project_value if project_id is not UNSET else before["project_id"]
+    )
+    if (
+        project_id is not UNSET
+        and project_value is not None
+        and not access.can_see_project(conn, actor, project_value)
+    ):
+        raise IssueCommandError("invalid", "no such project")
+    assignee_value = _nullable_int_value("assignee_id", assignee_id)
+    if assignee_id is not UNSET and assignee_value is not None:
+        _eligible_target(
+            conn,
+            assignee_value,
+            delegation=False,
+            project_id=final_project_id,
+        )
+    return project_value, final_project_id, assignee_value
+
+
+def _validated_text(
+    conn: sqlite3.Connection,
+    final_project_id: int | None,
+    *,
+    title: str | None | _UnsetType,
+    body: str | None | _UnsetType,
+    status: str | None | _UnsetType,
+    priority: str | None | _UnsetType,
+) -> tuple[str | None, str | None, str | None, str | None]:
+    """The title (stripped), body, status and priority sent, each checked.
+
+    A status must be one the project the issue ends in has.
+    """
+    title_value = _string_value("title", title)
+    normalized_title = title_value.strip() if title_value is not None else None
+    if title_value is not None and not normalized_title:
+        raise IssueCommandError("invalid", "title cannot be empty")
+    body_value = _string_value("body", body)
+    status_value = _string_value("status", status)
+    priority_value = _string_value("priority", priority)
+    if priority_value is not None and priority_value not in issues.PRIORITIES:
+        raise IssueCommandError("invalid", "unknown priority")
+    if status_value is not None and not statuses.is_valid(
+        conn, final_project_id, status_value
+    ):
+        raise _unknown_status(conn, final_project_id)
+    return normalized_title, body_value, status_value, priority_value
+
+
+def _check_edit_precondition(
+    conn: sqlite3.Connection,
+    actor: dict,
+    before: dict,
+    *,
+    if_match: list[str] | None,
+    text_precondition: dict[str, str] | None,
+    text_sent: bool,
+) -> None:
+    """Refuse an edit made against a revision the issue no longer has.
+
+    It runs after authorization and every field check, so a refusal here
+    discloses nothing those did not. The current representation and the
+    comparison are both inside the caller's BEGIN IMMEDIATE transaction, so two
+    writers holding the same tag cannot both pass and write.
+    """
+    if text_precondition is not None:
+        # Undo's restore: the text this edit replaced must still be the text
+        # the undone edit left (restore_issue_text).
+        for name, digest in text_precondition.items():
+            if issue_activity.text_digest(before[name]) != digest:
+                raise IssueCommandError(
+                    "precondition_failed",
+                    f"the issue's {name} has changed since that edit",
+                    current_etag=issue_etags.current_etag(conn, before),
+                )
+        return
+    # D20: a bearer-token caller that sends a title or body must say which
+    # revision it read: exactly one strong tag, as a claim takes, so `*` or a
+    # list cannot stand in for a read. A browser form and the trusted actor
+    # header carry no token; every other field keeps If-Match optional, with
+    # its list and wildcard forms.
+    text_guarded = text_sent and _is_bearer_caller(actor)
+    _check_issue_precondition(
+        conn,
+        before,
+        if_match,
+        required_detail=(TEXT_PRECONDITION_REQUIRED_DETAIL if text_guarded else None),
+        exact=text_guarded,
+    )
+
+
+def _blocked_close_decision(
+    conn: sqlite3.Connection,
+    before: dict,
+    issue_id: int,
+    edit: _IssueEdit,
+    *,
+    actor_is_agent: bool,
+    override_blocked_close: bool,
+) -> tuple[bool, bool]:
+    """Whether the edit closes the issue, and whether it overrides the policy to.
+
+    A project with the blocked-close policy refuses to close an issue with an
+    open blocker, and refuses an agent that would move such an issue out to a
+    project without the policy. A person may override the first by asking; an
+    agent may not override either.
+    """
+    final_status = edit.status or before["status"]
+    if (
+        edit.project_changed
+        and edit.status is None
+        and not statuses.is_valid(conn, edit.final_project_id, final_status)
+    ):
+        final_status = statuses.first_status(conn, edit.final_project_id)
+    closing = not statuses.is_done(
+        conn, before["project_id"], before["status"]
+    ) and statuses.is_done(conn, edit.final_project_id, final_status)
+    source_policy_enabled = _blocked_close_policy_enabled(conn, before["project_id"])
+    final_policy_enabled = _blocked_close_policy_enabled(conn, edit.final_project_id)
+    protected_close = closing and (source_policy_enabled or final_policy_enabled)
+    agent_policy_escape = (
+        actor_is_agent
+        and edit.project_changed
+        and source_policy_enabled
+        and not final_policy_enabled
+    )
+    if (protected_close or agent_policy_escape) and dependencies.open_blockers(
+        conn, issue_id
+    ):
+        if actor_is_agent or not override_blocked_close:
+            _reject_blocked_close_policy()
+        return closing, closing
+    return closing, False
+
+
+def _write_issue_edit(
+    conn: sqlite3.Connection, issue_id: int, edit: _IssueEdit
+) -> dict:
+    """Write a validated edit inside the caller's transaction."""
+    if "project_id" in edit.provided:
+        moved = issues.set_project(conn, issue_id, edit.project_value, commit=False)
+        if moved is None:
+            raise IssueCommandError("not_found", "no such issue")
+    updated = issues.update_issue(
+        conn,
+        issue_id,
+        title=edit.title,
+        body=edit.body,
+        status=edit.status,
+        priority=edit.priority,
+        commit=False,
+    )
+    # The row was read after the write lock was acquired, so disappearing
+    # here would indicate corruption or an unexpected trigger, not a normal
+    # request race.
+    if updated is None:
+        raise IssueCommandError("not_found", "no such issue")
+    if "assignee_id" in edit.provided:
+        updated = issues.set_assignee(
+            conn,
+            issue_id,
+            edit.assignee_value,
+            commit=False,
+        )
+        if updated is None:
+            raise IssueCommandError("not_found", "no such issue")
+    return updated
+
+
+def _note_held_lease(
+    conn: sqlite3.Connection, actor_id: int, issue_id: int, updated: dict
+) -> None:
+    """Tell a closer who holds the issue's lease that closing did not release it."""
+    lease = leases.get_lease(conn, issue_id)
+    if lease is None or lease["holder_id"] != actor_id:
+        return
+    # A transient observation from this successful transaction, not
+    # issue state or authority to perform the separate lease write.
+    state = (
+        "Your lease row was active at this transition. "
+        if lease["active"]
+        else "Your lease row was lapsed at this transition, not active possession. "
+    )
+    updated["held_lease"] = {
+        "generation": lease["generation"],
+        "expires_at": lease["expires_at"],
+        "active": lease["active"],
+        "message": (
+            state
+            + "Informational only; this observation may be stale, including on replay. "
+            "Marking the issue done did not release it. complete_claim with this "
+            "generation is a separate deliberate action; do not auto-complete."
+        ),
+    }
 
 
 def set_issue_archived(
