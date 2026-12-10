@@ -236,7 +236,7 @@ def optional_actor(
     Unless `ATHENA_ANONYMOUS_READS=0`, in which case there is nothing to decide: an
     unauthenticated caller is refused here with the same opaque 401 `current_actor`
     raises. This one dependency is the whole REST half of the fail-closed switch —
-    every optional-identity read in aegis, mentor, sprints, embeds, work-context,
+    every optional-identity read in aegis, mentor, embeds, work-context,
     fleet-metrics and attachments resolves its caller through it, so closing it
     closes all of them at once, and a route added tomorrow inherits the gate by
     using the same dependency rather than by remembering a rule.

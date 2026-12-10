@@ -140,7 +140,7 @@ the bounded grammar, evidence scopes, example, and preservation limits.
 | `request_candidate_review` | `POST /issues/{review_issue_id}/review-requests` | idempotent | Ask a reviewer, already assigned or delegated on the review issue … |
 | `resume_claim_handoff` | `POST /issues/{issue_id}/claim-handoffs/{handoff_token}/resume` | idempotent | Acknowledge an open claim handoff as its current leaseholder, after … |
 | `set_issue_parent` | `PUT /issues/{issue_id}/parent` | idempotent | Nest an issue under a parent (no cycles), or omit parent_id to move … |
-| `set_issue_placement` | `PATCH /issues/{issue_id}` | idempotent | Atomically set an issue's project and sprint. Always provide BOTH … |
+| `set_issue_placement` | `PATCH /issues/{issue_id}` | idempotent | Move an issue into a project, or out of every project with a null … |
 | `start_playbook` | `POST /pages/{page_id}/start-playbook` | additive | Turn a playbook page's checklist into REAL WORK: one parent issue … |
 | `unarchive_issue` | `POST /issues/{issue_id}/unarchive` | idempotent | Restore a previously archived issue to the active lists. Returns the issue. |
 | `unlink_issues` | `DELETE /issues/{issue_id}/links/{relation}/{target_id}` | idempotent | Remove a dependency from this issue: the same relation used to add it … |

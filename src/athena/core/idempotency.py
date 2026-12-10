@@ -47,7 +47,7 @@ Which stored responses each act can invalidate (F6, decision D17):
   target, a blocker, a packet, a search hit, the ``similar_open`` of a create).
   An approval gate added, removed or rewritten for an account (a gated close
   answers 202 ``approval_required``). An action budget set, or its limit or
-  window changed. A page's space, a sprint's project, a comment's issue or
+  window changed. A page's space, a comment's issue or
   author, a page comment's page or author, an attachment's target or uploader, a
   filter's, notification's or watch's owner or target. And an issue's
   **placement**: its ``project_id`` decides who can read it, and it is embedded
@@ -100,7 +100,7 @@ Which stored responses each act can invalidate (F6, decision D17):
   answer is sent once and its key then refuses. A keyed ``PUT /assignee`` that
   hands the issue away always did this; a keyed decline now does too.
 
-* **None** (the exceptions; these move no counter). An issue's parent, sprint,
+* **None** (the exceptions; these move no counter). An issue's parent,
   status, text, blockers or lease; a contributor added; a membership, gate or
   budget removed only widens. And spending an action budget: every metered write
   spends, and a replay applies nothing and is not metered, so a receipt still

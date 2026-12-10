@@ -15,7 +15,7 @@ from athena.core import (
     search,
 )
 from athena.mentor import page_comments, pages, spaces
-from support import legacy_sprint
+from support import legacy_sprint, legacy_sprint_member
 
 
 def _connect(path):
@@ -103,7 +103,7 @@ def _project_bundle(tmp_path):
     )
     issues.set_assignee(source, parent["id"], member, commit=True)
     issues.set_parent(source, child["id"], parent["id"], commit=True)
-    issues.set_sprint(source, child["id"], sprint["id"], commit=True)
+    legacy_sprint_member(source, child["id"], sprint["id"])
     issue_comments.add_comment(
         source,
         issue_id=parent["id"],

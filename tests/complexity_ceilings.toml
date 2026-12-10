@@ -13,7 +13,7 @@ limit = 20
 
 [functions]
 "src/athena/aegis/desk.py::next_moves" = 27
-"src/athena/aegis/issue_commands.py::_update_issue" = 32
+"src/athena/aegis/issue_commands.py::_update_issue" = 27
 "src/athena/aegis/issue_narrative.py::_build" = 29
 "src/athena/aegis/lease_commands.py::_normalize_completion_report" = 28
 "src/athena/aegis/lease_commands.py::claim_issue" = 21

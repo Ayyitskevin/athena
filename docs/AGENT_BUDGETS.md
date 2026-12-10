@@ -28,7 +28,7 @@ The metered writes today are:
 | Write | Command |
 |---|---|
 | Issue create | `aegis.issue_commands.create_issue` |
-| Issue edit (title/body/status/priority/assignee/project/sprint placement) | `aegis.issue_commands.update_issue` |
+| Issue edit (title/body/status/priority/assignee/project placement) | `aegis.issue_commands.update_issue` |
 | Page create | `mentor.page_commands.create_page` |
 | Page edit | `mentor.page_commands.edit_page` |
 | Page create from a template | `mentor.page_commands.create_page_from_template` |

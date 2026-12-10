@@ -135,6 +135,10 @@ def priorities_for_ids(conn: sqlite3.Connection, issue_ids: set[int]) -> dict[in
 #: (issue_query): kept by triggers, read only by that query.
 _INDEX_ONLY_COLUMNS = ("last_work_at", "status_closed")
 
+#: Columns kept as data from an earlier Athena and served by no surface. An
+#: issue's sprint stays in its row and its export; ``sprint_of`` reads it.
+_UNSERVED_COLUMNS = ("sprint_id",)
+
 
 def _to_issue(row: sqlite3.Row) -> dict:
     """Turn a _SELECT row into an issue dict, adding the computed display key.
@@ -147,7 +151,7 @@ def _to_issue(row: sqlite3.Row) -> dict:
     issue = dict(row)
     # The idle sort's stored keys (0096) are index keys, not issue fields: an
     # issue read through any surface keeps the shape it had before them.
-    for key in _INDEX_ONLY_COLUMNS:
+    for key in (*_INDEX_ONLY_COLUMNS, *_UNSERVED_COLUMNS):
         issue.pop(key, None)
     if issue.get("assignee_is_agent") is not None:
         issue["assignee_is_agent"] = bool(issue["assignee_is_agent"])
@@ -324,38 +328,6 @@ def set_assignee(
     return get_issue(conn, issue_id)
 
 
-def set_sprint(
-    conn: sqlite3.Connection,
-    issue_id: int,
-    sprint_id: int | None,
-    *,
-    commit: bool,
-) -> dict | None:
-    """Put the issue in a sprint, or move it back to the backlog (sprint_id=None).
-    Returns the updated issue, or None if no issue has that id. Like set_assignee:
-    a single nullable column, so a dedicated op keeps None ('backlog') distinct from
-    PATCH's 'leave unchanged'. Checking that the sprint exists and belongs to the
-    issue's project is the command's job; the foreign key is the backstop (raises
-    sqlite3.IntegrityError on an unknown non-NULL id).
-
-    Commands pass ``commit=False`` so the row and its sprint audit event share
-    one transaction.
-    """
-    try:
-        cur = conn.execute(
-            "UPDATE issues SET sprint_id = ? WHERE id = ?", (sprint_id, issue_id)
-        )
-        if commit:
-            conn.commit()
-    except BaseException:
-        if commit:
-            conn.rollback()
-        raise
-    if cur.rowcount == 0:
-        return None
-    return get_issue(conn, issue_id)
-
-
 def set_archived(
     conn: sqlite3.Connection, issue_id: int, archived: bool, *, commit: bool
 ) -> dict | None:
@@ -395,12 +367,12 @@ def set_project(
     touch project_seq when the project actually changes — re-setting an issue to
     the project it's already in is a no-op that keeps its current number. Removing
     it from a project (project_id=None) clears the number too: a backlog issue has
-    no key. Any ACTUAL project change also clears sprint membership, because a
-    sprint belongs to exactly one project. A command that explicitly supplies a
-    destination sprint sets it afterward in the same outer transaction.
+    no key. Any ACTUAL project change also clears the issue's sprint, kept from
+    an earlier Athena: a sprint belongs to exactly one project, and a project's
+    export and delete both rely on none of its sprints holding another's issue.
 
     Commands pass ``commit=False`` so the key allocation, status remap, sprint
-    clear, audit facts, and any explicit destination sprint share one transaction.
+    clear and audit facts share one transaction.
     """
     try:
         current = conn.execute(
@@ -525,17 +497,32 @@ def count_issues_in_project(conn: sqlite3.Connection, project_id: int) -> int:
     ).fetchone()["n"]
 
 
-def count_issues_in_sprints_of(conn: sqlite3.Connection, project_id: int) -> int:
-    """How many issues are in a sprint of this project, whichever project each
-    is in itself. An issue's sprint is one of its own project's, so a project
-    with no issue should read 0 here; a row that predates that rule can still
-    sit in one of its sprints from outside. The project's delete asks, because
-    such a row would refuse the delete of the sprint at the foreign key."""
-    return conn.execute(
-        "SELECT COUNT(*) AS n FROM issues WHERE sprint_id IN "
-        "(SELECT id FROM sprints WHERE project_id = ?)",
+def sprint_of(conn: sqlite3.Connection, issue_id: int) -> int | None:
+    """The sprint an issue is still in from an earlier Athena, or None. No
+    surface shows it; a project move reads it to record the clear."""
+    row = conn.execute(
+        "SELECT sprint_id FROM issues WHERE id = ?", (issue_id,)
+    ).fetchone()
+    return row["sprint_id"] if row else None
+
+
+def take_out_of_sprints_of(conn: sqlite3.Connection, project_id: int) -> list[dict]:
+    """Take every issue out of this project's sprints, uncommitted; returns each
+    issue taken out as ``{"id", "sprint_id"}``, for its event.
+
+    Only for the project's own removal, once it holds no issue. An issue's
+    sprint is one of its own project's, so none should be found; a row written
+    before a project move began clearing the sprint (2026-07-11) can still sit
+    in one from outside, and its foreign key would refuse the sprint's removal.
+    The sprint is not part of an issue's ETag, so taking it out changes none."""
+    rows = conn.execute(
+        "SELECT id, sprint_id FROM issues WHERE sprint_id IN "
+        "(SELECT id FROM sprints WHERE project_id = ?) ORDER BY id",
         (project_id,),
-    ).fetchone()["n"]
+    ).fetchall()
+    for row in rows:
+        conn.execute("UPDATE issues SET sprint_id = NULL WHERE id = ?", (row["id"],))
+    return [dict(row) for row in rows]
 
 
 def can_modify(issue: dict, actor_id: int) -> bool:
@@ -716,7 +703,6 @@ def _filter_sql(
     search: str | None,
     project_id: int | None,
     backlog: bool,
-    sprint_id: int | None,
     include_archived: bool,
     ids: list[int] | None,
     visible_project_ids: set[int] | None,
@@ -736,7 +722,7 @@ def _filter_sql(
     # handed to sqlite3 (which would raise OverflowError).
     if any(
         value is not None and not is_filter_id(value)
-        for value in (assignee_id, project_id, sprint_id)
+        for value in (assignee_id, project_id)
     ):
         return None
     if ids is not None and not ids:
@@ -761,9 +747,6 @@ def _filter_sql(
     elif project_id is not None:
         clauses.append("i.project_id = ?")
         params.append(project_id)
-    if sprint_id is not None:
-        clauses.append("i.sprint_id = ?")
-        params.append(sprint_id)
     if not include_archived:
         clauses.append("i.archived_at IS NULL")
     if ids is not None:
@@ -792,7 +775,6 @@ def count_issues(
     search: str | None = None,
     project_id: int | None = None,
     backlog: bool = False,
-    sprint_id: int | None = None,
     include_archived: bool = False,
     ids: list[int] | None = None,
     visible_project_ids: set[int] | None = None,
@@ -811,7 +793,6 @@ def count_issues(
         search=search,
         project_id=project_id,
         backlog=backlog,
-        sprint_id=sprint_id,
         include_archived=include_archived,
         ids=ids,
         visible_project_ids=visible_project_ids,
@@ -848,7 +829,6 @@ def statuses_in_use(
         search=None,
         project_id=None,
         backlog=False,
-        sprint_id=None,
         include_archived=include_archived,
         ids=None,
         visible_project_ids=visible_project_ids,
@@ -873,7 +853,6 @@ def list_issues(
     search: str | None = None,
     project_id: int | None = None,
     backlog: bool = False,
-    sprint_id: int | None = None,
     include_archived: bool = False,
     ids: list[int] | None = None,
     visible_project_ids: set[int] | None = None,
@@ -897,8 +876,6 @@ def list_issues(
     - backlog: restrict to issues in NO project (project_id IS NULL). Distinct
       from project_id=None, which means "don't filter by project at all". The two
       are mutually exclusive — the boundary picks one.
-    - sprint_id: restrict to issues in this sprint (a direct column on the issue,
-      like project_id). None means "don't filter by sprint at all".
     - include_archived: by default (False) archived issues are hidden — the soft-
       delete semantics every list/board wants. Pass True to include them (an
       "archived too" view). A single-issue read (get_issue) is never filtered.
@@ -939,7 +916,6 @@ def list_issues(
         search=search,
         project_id=project_id,
         backlog=backlog,
-        sprint_id=sprint_id,
         include_archived=include_archived,
         ids=ids,
         visible_project_ids=visible_project_ids,

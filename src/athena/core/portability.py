@@ -366,6 +366,20 @@ def _project_bundle(conn: sqlite3.Connection, project_id: int) -> dict:
         (project_id,),
     )
     issue_ids = [issue["id"] for issue in issues]
+    sprints = _rows(
+        conn,
+        "SELECT id, project_id, name, goal, state, start_date, end_date, created_at "
+        "FROM sprints WHERE project_id = ? ORDER BY id",
+        (project_id,),
+    )
+    # An issue can point at another project's sprint only in a database written
+    # before 2026-07-11, and nothing can take it out of that sprint now. The bundle
+    # carries only this project's sprints, so such an issue leaves in no sprint:
+    # otherwise the import's own check would refuse the whole bundle.
+    own_sprint_ids = {sprint["id"] for sprint in sprints}
+    for issue in issues:
+        if issue["sprint_id"] not in own_sprint_ids:
+            issue["sprint_id"] = None
 
     users = _UserCollector()
     users.add(project["created_by"])
@@ -430,12 +444,7 @@ def _project_bundle(conn: sqlite3.Connection, project_id: int) -> dict:
             (project_id,),
         ),
         "members": members,
-        "sprints": _rows(
-            conn,
-            "SELECT id, project_id, name, goal, state, start_date, end_date, created_at "
-            "FROM sprints WHERE project_id = ? ORDER BY id",
-            (project_id,),
-        ),
+        "sprints": sprints,
         "issues": issues,
         "comments": comments,
         "contributors": contributors,

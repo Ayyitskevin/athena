@@ -15,7 +15,7 @@
 [sites]
 "src/athena/aegis/claim_handoffs.py" = 1
 "src/athena/aegis/comments.py" = 1
-"src/athena/aegis/dashboard.py" = 6
+"src/athena/aegis/dashboard.py" = 5
 "src/athena/aegis/delegations.py" = 2
 "src/athena/aegis/dependencies.py" = 3
 "src/athena/aegis/desk.py" = 4
@@ -44,7 +44,6 @@
 "src/athena/aegis/rollups.py" = 2
 "src/athena/aegis/run_state.py" = 7
 "src/athena/aegis/similar_issues.py" = 1
-"src/athena/aegis/sprints.py" = 1
 "src/athena/aegis/statuses.py" = 1
 "src/athena/aegis/work_context.py" = 5
 "src/athena/aegis/work_progress.py" = 6

@@ -68,7 +68,6 @@ ALLOWLIST: dict[str, str] = {
     # human-readable markers only.
     "board-filter-project": "marker; .filter-select carries the rules",
     "board-filter-search": "marker; .search-input carries the rules",
-    "board-filter-sprint": "marker; .filter-select carries the rules",
     "board-filter-status": "marker; .filter-select carries the rules",
     # Markdown fence language tag; nh3 strips it before it reaches a page.
     "language-athena": "mentioned in render.py comments only; sanitizer strips it",

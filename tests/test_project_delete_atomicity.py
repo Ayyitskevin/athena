@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from athena.aegis import issue_commands, project_activity, project_commands, projects
 from athena.core import activity_chain, db, users
 from athena.main import create_app
-from support import legacy_sprint
+from support import legacy_sprint, legacy_sprint_member, sprint_of
 
 H1 = {"X-Athena-Actor": "1"}
 
@@ -117,12 +117,14 @@ def test_a_delete_that_fails_keeps_the_projects_sprints_and_leaves_no_event(
         conn.close()
 
 
-def test_an_issue_elsewhere_in_one_of_its_sprints_is_a_typed_refusal(tmp_path):
+def test_an_issue_elsewhere_leaves_its_sprint_with_the_delete_or_not_at_all(
+    tmp_path, monkeypatch
+):
     # An issue's sprint is one of its own project's, and a project move clears
     # it. A row written before that rule can still point, from the backlog or
-    # another project, at a sprint of a project that holds no issue. The sprint
-    # cannot be deleted under it: the delete is refused by kind, not by a
-    # foreign-key failure, and nothing reaches the trail.
+    # another project, at a sprint of a project that holds no issue. The
+    # delete takes it out of the sprint, with its event, in the delete's own
+    # transaction: a delete that fails leaves it in the sprint.
     db_file, pid = _seeded(tmp_path, "outside.db")
     conn = db.connect(db_file)
     try:
@@ -130,30 +132,30 @@ def test_an_issue_elsewhere_in_one_of_its_sprints_is_a_typed_refusal(tmp_path):
         stray = issue_commands.create_issue(
             conn, actor=users.get_user(conn, 1), title="moved long ago"
         )
-        conn.execute(
-            "UPDATE issues SET sprint_id = ? WHERE id = ?", (sprint["id"], stray["id"])
-        )
-        conn.commit()
+        legacy_sprint_member(conn, stray["id"], sprint["id"])
         before = _trail(conn)
 
-        with pytest.raises(project_commands.ProjectLifecycleCommandError) as refused:
-            project_commands.delete_project(conn, actor_id=1, project_id=pid)
-        assert refused.value.kind == "conflict"
-        assert "one of its sprints" in refused.value.detail
-        assert _trail(conn) == before
-        assert projects.get_project(conn, pid) is not None
-        assert _sprints_of(conn, pid) == 1
+        def fails(*args, **kwargs):
+            raise RuntimeError("the delete failed after the sprint was cleared")
 
-        # Taking the issue out of the sprint is the ordinary edit, and the
-        # delete then goes through.
-        issue_commands.update_issue(
-            conn,
-            actor=users.get_user(conn, 1),
-            issue_id=stray["id"],
-            sprint_id=None,
-        )
+        monkeypatch.setattr(projects, "delete_project", fails)
+        with pytest.raises(RuntimeError):
+            project_commands.delete_project(conn, actor_id=1, project_id=pid)
+        assert _trail(conn) == before
+        assert sprint_of(conn, stray["id"]) == sprint["id"]
+        monkeypatch.undo()
+
         assert project_commands.delete_project(conn, actor_id=1, project_id=pid)
+        assert sprint_of(conn, stray["id"]) is None
         assert _sprints_of(conn, pid) == 0
+        newest = conn.execute(
+            "SELECT verb, target_kind, target_id FROM activity ORDER BY id DESC LIMIT 3"
+        ).fetchall()
+        assert [tuple(row) for row in newest] == [
+            ("sprint_deleted", "sprint", sprint["id"]),
+            ("removed_from_sprint", "issue", stray["id"]),
+            ("deleted_project", "project", pid),
+        ]
     finally:
         conn.close()
 

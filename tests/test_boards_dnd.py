@@ -14,7 +14,7 @@ these tests pin down is the contract the gesture rides on:
     someone who isn't the issue's creator/assignee (or to a status the issue's
     project doesn't have) is refused by re-rendering UNCHANGED — the card snaps back;
   * the board groups primary assignees into agent/human/unassigned swimlanes and
-    composes search/status/project/sprint filters without widening visibility;
+    composes search/status/project filters without widening visibility;
   * every move path preserves all active filters, so a move doesn't blow the
     board's current view away.
 """
@@ -27,7 +27,6 @@ from athena.core import db
 from athena.main import create_app
 from fastapi.testclient import TestClient
 
-from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}
 HX = {"HX-Request": "true"}
@@ -127,8 +126,8 @@ def test_board_filters_are_one_scoped_native_get_form(tmp_path):
         assert 'hx-sync="this:queue all"' in body
         assert 'hx-target=".board"' in body
         assert 'hx-swap="outerHTML"' in body
-        # Search, status, project, sprint, the lane grouping (U2) and Refresh.
-        assert body.count('hx-include="closest form"') == 6
+        # Search, status, project, the lane grouping (U2) and Refresh.
+        assert body.count('hx-include="closest form"') == 5
         assert body.count('hx-sync="this:queue all"') == 1
         # Card forms stay native for no-JS use; JS sends through the stable source.
         assert 'hx-post="/aegis/boards/move/' not in body
@@ -137,7 +136,6 @@ def test_board_filters_are_one_scoped_native_get_form(tmp_path):
             "board-search",
             "board-status",
             "board-project",
-            "board-sprint",
         ):
             assert f'for="{control}"' in body
             assert f'id="{control}"' in body
@@ -231,7 +229,7 @@ def test_board_swimlanes_use_primary_assignee_kind(tmp_path):
                 assert other_title not in lane
 
 
-def test_board_project_backlog_and_sprint_filters_compose(tmp_path):
+def test_board_project_and_backlog_filters_compose(tmp_path):
     with TestClient(create_app(tmp_path / "placement-filters.db")) as client:
         _admin(client)
         first = client.post(
@@ -240,58 +238,30 @@ def test_board_project_backlog_and_sprint_filters_compose(tmp_path):
         second = client.post(
             "/projects", json={"name": "Second", "key": "TWO"}, headers=H1
         ).json()
-        first_sprint = legacy_sprint(client, first["id"], "Sprint A")
-        second_sprint = legacy_sprint(client, second["id"], "Sprint B")
-        in_first_sprint = _issue(client, "first-sprint-card", project_id=first["id"])
-        _issue(client, "first-unsprinted-card", project_id=first["id"])
-        in_second_sprint = _issue(client, "second-sprint-card", project_id=second["id"])
+        _issue(client, "first-card", project_id=first["id"])
+        _issue(client, "second-card", project_id=second["id"])
         _issue(client, "global-backlog-card")
-        for issue, sprint in (
-            (in_first_sprint, first_sprint),
-            (in_second_sprint, second_sprint),
-        ):
-            client.patch(
-                f"/issues/{issue['id']}",
-                json={"sprint_id": sprint["id"]},
-                headers=H1,
-            )
 
         by_project = client.get("/aegis/boards", params={"project": first["id"]}).text
-        assert "first-sprint-card" in by_project
-        assert "first-unsprinted-card" in by_project
-        assert "second-sprint-card" not in by_project
+        assert "first-card" in by_project
+        assert "second-card" not in by_project
         assert "global-backlog-card" not in by_project
         assert f'value="{first["id"]}" selected' in by_project
 
-        by_sprint = client.get(
-            "/aegis/boards", params={"sprint": first_sprint["id"]}
-        ).text
-        assert "first-sprint-card" in by_sprint
-        assert "first-unsprinted-card" not in by_sprint
-        assert "second-sprint-card" not in by_sprint
-        assert f'value="{first_sprint["id"]}" selected' in by_sprint
-        assert "ONE · Sprint A" in by_sprint
-
         backlog_only = client.get("/aegis/boards", params={"project": "none"}).text
         assert "global-backlog-card" in backlog_only
-        assert "first-sprint-card" not in backlog_only
+        assert "first-card" not in backlog_only
 
-        mismatch = client.get(
-            "/aegis/boards",
-            params={"project": second["id"], "sprint": first_sprint["id"]},
+        searched = client.get(
+            "/aegis/boards", params={"project": second["id"], "search": "first"}
         ).text
-        assert "No issues match these filters." in mismatch
-        for title in (
-            "first-sprint-card",
-            "first-unsprinted-card",
-            "second-sprint-card",
-            "global-backlog-card",
-        ):
-            assert title not in mismatch
+        assert "No issues match these filters." in searched
+        for title in ("first-card", "second-card", "global-backlog-card"):
+            assert title not in searched
 
 
 def test_board_filter_options_and_crafted_queries_respect_visibility(tmp_path):
-    # WHY: project/sprint dropdowns and direct query strings are both read oracles.
+    # WHY: the project dropdown and direct query strings are both read oracles.
     # A hidden container's names and cards must remain indistinguishable from absent.
     with TestClient(create_app(tmp_path / "visibility.db")) as client:
         _admin(client)
@@ -303,19 +273,8 @@ def test_board_filter_options_and_crafted_queries_respect_visibility(tmp_path):
             json={"name": "Secret Project Marker", "key": "SEC"},
             headers=H1,
         ).json()
-        public_sprint = legacy_sprint(client, public["id"], "Public Sprint")
-        private_sprint = legacy_sprint(client, private["id"], "Secret Sprint Marker")
-        public_issue = _issue(client, "public-card", project_id=public["id"])
-        private_issue = _issue(client, "secret-card-marker", project_id=private["id"])
-        for issue, sprint in (
-            (public_issue, public_sprint),
-            (private_issue, private_sprint),
-        ):
-            client.patch(
-                f"/issues/{issue['id']}",
-                json={"sprint_id": sprint["id"]},
-                headers=H1,
-            )
+        _issue(client, "public-card", project_id=public["id"])
+        _issue(client, "secret-card-marker", project_id=private["id"])
         assert (
             client.put(
                 f"/projects/{private['id']}/visibility",
@@ -329,26 +288,16 @@ def test_board_filter_options_and_crafted_queries_respect_visibility(tmp_path):
         private_project_probe = client.get(
             "/aegis/boards", params={"project": private["id"]}
         ).text
-        private_sprint_probe = client.get(
-            "/aegis/boards", params={"sprint": private_sprint["id"]}
-        ).text
         assert "public-card" in anonymous
         assert "Public Project" in anonymous
-        assert "Public Sprint" in anonymous
-        for secret in (
-            "secret-card-marker",
-            "Secret Project Marker",
-            "Secret Sprint Marker",
-        ):
+        for secret in ("secret-card-marker", "Secret Project Marker"):
             assert secret not in anonymous
             assert secret not in private_project_probe
-            assert secret not in private_sprint_probe
 
         _login(client)
         creator_view = client.get("/aegis/boards").text
         assert "secret-card-marker" in creator_view
         assert "Secret Project Marker" in creator_view
-        assert "Secret Sprint Marker" in creator_view
 
 
 # --- the move endpoint ------------------------------------------------------
@@ -425,7 +374,6 @@ def test_stale_htmx_move_fails_closed_and_refreshes_board(tmp_path):
             "search": ["concurrent"],
             "status": [""],
             "project": [""],
-            "sprint": [""],
             "move_conflict": ["stale"],
         }
         assert client.get(f"/issues/{iss['id']}", headers=H1).json()["status"] == "done"
@@ -600,44 +548,6 @@ def test_invalid_project_filter_fails_before_move(tmp_path):
             )
 
 
-def test_invalid_sprint_filter_is_lenient_for_reads_but_strict_before_move(tmp_path):
-    # WHY: read-only queries retain the issue-list compatibility behavior, but
-    # malformed write context must never accompany a mutation.
-    with TestClient(create_app(tmp_path / "invalid-sprint.db")) as client:
-        _admin(client)
-        iss = _issue(client, "must-stay-open")
-        csrf = _login(client)
-        before_events = client.get(
-            f"/activity?target_kind=issue&target_id={iss['id']}", headers=H1
-        ).json()
-
-        for malformed in ("not-an-id", "²", str(1 << 63)):
-            read = client.get("/aegis/boards", params={"sprint": malformed})
-            assert read.status_code == 200
-            assert "must-stay-open" in read.text
-
-            moved = client.post(
-                f"/aegis/boards/move/{iss['id']}",
-                data={
-                    "new_status": "done",
-                    "sprint": malformed,
-                    "csrf_token": csrf,
-                },
-                headers=HX,
-            )
-            assert moved.status_code == 400
-            assert (
-                client.get(f"/issues/{iss['id']}", headers=H1).json()["status"]
-                == "open"
-            )
-            assert (
-                client.get(
-                    f"/activity?target_kind=issue&target_id={iss['id']}", headers=H1
-                ).json()
-                == before_events
-            )
-
-
 def test_move_preserves_active_filter(tmp_path):
     # WHY: a move from a filtered board must keep every filter — re-rendering a
     # wider board would yank the operator's view out from under them.
@@ -649,21 +559,13 @@ def test_move_preserves_active_filter(tmp_path):
         other_project = client.post(
             "/projects", json={"name": "Other", "key": "OTH"}, headers=H1
         ).json()
-        sprint = legacy_sprint(client, project["id"], "Now")
-        keep = _issue(client, "keepme in sprint", project_id=project["id"])
-        client.patch(
-            f"/issues/{keep['id']}",
-            json={"sprint_id": sprint["id"]},
-            headers=H1,
-        )
-        _issue(client, "keepme outside sprint", project_id=project["id"])
+        keep = _issue(client, "keepme in scope", project_id=project["id"])
         _issue(client, "keepme other project", project_id=other_project["id"])
         _issue(client, "other search term", project_id=project["id"])
         csrf = _login(client)
         active_filters = {
             "search": "keepme",
             "project": str(project["id"]),
-            "sprint": str(sprint["id"]),
         }
         board_tag = _board_etag(
             client.get("/aegis/boards", params=active_filters).text, keep["id"]
@@ -679,15 +581,13 @@ def test_move_preserves_active_filter(tmp_path):
             headers=HX,
         )
         assert r.status_code == 200
-        assert "keepme in sprint" in r.text
-        assert "keepme outside sprint" not in r.text
+        assert "keepme in scope" in r.text
         assert "keepme other project" not in r.text
         assert "other search term" not in r.text
         for name, value in (
             ("search", "keepme"),
             ("status", ""),
             ("project", str(project["id"])),
-            ("sprint", str(sprint["id"])),
         ):
             assert f'name="{name}" value="{value}"' in r.text
 
@@ -801,19 +701,12 @@ def test_keyboard_move_redirect_preserves_filter(tmp_path):
         project = client.post(
             "/projects", json={"name": "Project", "key": "PRO"}, headers=H1
         ).json()
-        sprint = legacy_sprint(client, project["id"], "Sprint")
         iss = _issue(client, "card", project_id=project["id"])
-        client.patch(
-            f"/issues/{iss['id']}",
-            json={"sprint_id": sprint["id"]},
-            headers=H1,
-        )
         csrf = _login(client)
         active_filters = {
             "search": "card",
             "status": "open",
             "project": str(project["id"]),
-            "sprint": str(sprint["id"]),
         }
         board_tag = _board_etag(
             client.get("/aegis/boards", params=active_filters).text, iss["id"]
@@ -835,7 +728,6 @@ def test_keyboard_move_redirect_preserves_filter(tmp_path):
             "search": ["card"],
             "status": ["open"],
             "project": [str(project["id"])],
-            "sprint": [str(sprint["id"])],
         }
 
 

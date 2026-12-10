@@ -1299,7 +1299,6 @@ TOOL_ALIASES: Final[Mapping[str, str]] = MappingProxyType(
         "whoami": "my_desk",
         "my_office": "my_desk",
         "search_workspace": "search",
-        "set_issue_sprint": "set_issue_placement",
         "list_priority_notifications": "list_notifications",
     }
 )
@@ -1319,7 +1318,8 @@ _WORKERS = (
     "sends a run control (create_run_control)"
 )
 # Five subsystems were cut with their tools: automation rules, the link
-# graph's picture and mention finder, sprints, and the project timeline.
+# graph's picture and mention finder, sprints, and the project timeline. An
+# issue no longer has a sprint either.
 _NO_AUTOMATION = (
     "have an agent or a scheduled job make the change through the API, where "
     "approvals and budgets apply"
@@ -1355,7 +1355,7 @@ RETIRED_TOOLS: Final[Mapping[str, str]] = MappingProxyType(
         "whoami": "my_desk: its identity says who you are and what you may do",
         "my_office": "my_desk",
         "search_workspace": "search",
-        "set_issue_sprint": "set_issue_placement, with the issue's project",
+        "set_issue_sprint": _NO_SPRINTS,
         "list_priority_notifications": "list_notifications",
         "mark_notifications_read": (
             "mark_notification_read, one at a time, as you handle each"

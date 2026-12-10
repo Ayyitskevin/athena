@@ -7,6 +7,7 @@ from athena.aegis import comments as issue_comments
 from athena.aegis import issues, projects
 from athena.core import access, activity, db, labels, portability
 from athena.mentor import page_comments, pages, spaces
+from support import legacy_sprint, legacy_sprint_member
 
 
 def _connect(path):
@@ -377,3 +378,58 @@ def test_export_bundle_uses_one_read_snapshot(tmp_path, monkeypatch):
     assert inserted is True
     assert [row["id"] for row in bundle["issues"]] == [before["id"]]
     assert bundle["project"]["issue_counter"] == 1
+
+
+def test_an_issue_in_another_projects_sprint_leaves_in_no_sprint(tmp_path):
+    # WHY: a database written before 2026-07-11 can hold an issue in another
+    # project's sprint, and nothing can take it out of that sprint now. The
+    # bundle carries only its own project's sprints, so the export drops the
+    # reference rather than produce a bundle its own import refuses.
+    conn = _connect(tmp_path / "stray.db")
+    owner = _user(conn, "owner@example.com", "Owner", role="admin")
+    exported = projects.create_project(
+        conn, name="Exported", key="EXP", created_by=owner, commit=True
+    )
+    other = projects.create_project(
+        conn, name="Other", key="OTH", created_by=owner, commit=True
+    )
+    own = legacy_sprint(conn, exported["id"], "Own sprint")
+    elsewhere = legacy_sprint(conn, other["id"], "Other sprint")
+    stray = issues.create_issue(
+        conn,
+        title="Stray",
+        body="",
+        created_by=owner,
+        project_id=exported["id"],
+        commit=True,
+    )
+    kept = issues.create_issue(
+        conn,
+        title="Kept",
+        body="",
+        created_by=owner,
+        project_id=exported["id"],
+        commit=True,
+    )
+    legacy_sprint_member(conn, stray["id"], elsewhere["id"], actor_id=owner)
+    legacy_sprint_member(conn, kept["id"], own["id"], actor_id=owner)
+
+    bundle = portability.export_bundle(conn, "project", exported["id"])
+    by_title = {issue["title"]: issue for issue in bundle["issues"]}
+    assert by_title["Stray"]["sprint_id"] is None
+    assert by_title["Kept"]["sprint_id"] == own["id"]
+    assert [sprint["id"] for sprint in bundle["sprints"]] == [own["id"]]
+    # The database itself is not touched by an export.
+    assert (
+        conn.execute(
+            "SELECT sprint_id FROM issues WHERE id = ?", (stray["id"],)
+        ).fetchone()[0]
+        == elsewhere["id"]
+    )
+    conn.close()
+
+    target = _connect(tmp_path / "target.db")
+    _user(target, "owner@example.com", "Owner", role="admin")
+    report = portability.dry_run_import_bundle(target, bundle)
+    target.close()
+    assert report["ok"] is True, report

@@ -39,7 +39,7 @@ are in the [third review](plans/reports/repo-review-2026-12-08.md).
    against.
 2. **Cut by what the pilot shows.** Two cuts were made ahead of it, on
    2026-12-09: the code of the five parked subsystems is deleted (their tables
-   stay, and an issue keeps its sprint), and the operator's tool listing is 40
+   stay, and an issue no longer has a sprint), and the operator's tool listing is 40
    tools in 39 KB. The pilot checks both: a page or a tool the operator reaches
    for and does not find goes back in. The targets were under 100 tools (the
    full profile is 108), an operator listing under 40 KB (met), and code no

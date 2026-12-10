@@ -2,8 +2,8 @@
 
 WHY: SQLite coerces. A filter value of ``True``, ``1.0`` or ``"1"`` compares
 equal to the id 1, and one outside the 64-bit range cannot be bound at all.
-The issue list and the ranked issue search filter by assignee, project and
-sprint, so a value that is not a storable whole number matches nothing in the
+The issue list and the ranked issue search filter by assignee and project,
+so a value that is not a storable whole number matches nothing in the
 data layer and is refused as the caller's error at the HTTP boundary. It is
 never widened into "every issue" and never coerced into somebody's id.
 """
@@ -43,7 +43,7 @@ def test_list_issues_rejects_invalid_direct_filter_ids_without_sqlite_coercion(
             1.0,
             "1",
         )
-        for field_name in ("assignee_id", "project_id", "sprint_id"):
+        for field_name in ("assignee_id", "project_id"):
             for value in invalid_values:
                 assert issues.list_issues(conn, **{field_name: value}) == []
             for value in (0, issues.MAX_SQLITE_INTEGER):

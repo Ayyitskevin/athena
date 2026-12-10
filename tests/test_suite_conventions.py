@@ -24,7 +24,7 @@ TESTS = Path(__file__).resolve().parent
 # Test files that still define their own ``_bootstrap``. It may only fall: a new
 # test imports ``bootstrap`` and friends from tests/support.py, and a file that
 # moves to them lowers this number in the same change.
-BOOTSTRAP_REDECLARED = 89
+BOOTSTRAP_REDECLARED = 88
 
 # Files under tests/ allowed to call ``time.sleep``, each with the reason the wait
 # cannot be on a condition. Keep it empty: wait on an event, a barrier or a

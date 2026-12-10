@@ -20,7 +20,6 @@ from athena.aegis import (
     issue_etags,
     issues,
     projects,
-    sprints,
     statuses,
 )
 from athena.core import access, identity
@@ -42,27 +41,12 @@ BOARD_CARD_CAP = 500
 COLUMN_PAGE = 20
 
 
-def _board_scope(
-    project_filter: str,
-    sprint_filter: str,
-    *,
-    strict_sprint: bool = False,
-) -> tuple[int | None, bool, int | None] | None:
-    """Parse placement filters with the same semantics as the issue-list view.
+def _board_scope(project_filter: str) -> tuple[int | None, bool] | None:
+    """Parse the project filter with the same semantics as the issue-list view.
 
-    A malformed project fails loud instead of widening to every project. Read-only
-    sprint queries intentionally retain the issue-list's lenient behavior, while a
-    write caller opts into strict validation so malformed context cannot accompany a
-    mutation.
+    A malformed project fails loud instead of widening to every project.
     """
-    parsed_project = issues.parse_project_filter(project_filter)
-    if parsed_project is None:
-        return None
-    project_id, backlog = parsed_project
-    sprint_id = issues.parse_filter_id(sprint_filter)
-    if sprint_filter and sprint_id is None and strict_sprint:
-        return None
-    return project_id, backlog, sprint_id
+    return issues.parse_project_filter(project_filter)
 
 
 #: ``?group=claim``: one lane per account holding a live claim. Anything else
@@ -80,7 +64,6 @@ def _board_url(
     search: str,
     status: str,
     project: str,
-    sprint: str,
     group: str = "",
     move_conflict: str | None = None,
 ) -> str:
@@ -89,7 +72,6 @@ def _board_url(
         "search": search,
         "status": status,
         "project": project,
-        "sprint": sprint,
     }
     if group:
         query["group"] = group
@@ -105,7 +87,6 @@ def _render_board(
     search: str,
     status_filter: str,
     project_filter: str,
-    sprint_filter: str,
     group: str = "",
     move_conflict: str | None = None,
 ):
@@ -116,10 +97,10 @@ def _render_board(
     would. Normal requests receive the full page; HTMX requests receive only the
     .board partial, keeping the filter chrome in place.
     """
-    scope = _board_scope(project_filter, sprint_filter)
+    scope = _board_scope(project_filter)
     if scope is None:
         return BrowserRefusal("<h1>Invalid project filter</h1>", status_code=400)
-    project_id, backlog, sprint_id = scope
+    project_id, backlog = scope
 
     # Same data-layer path as the issues list and API: every filter is applied by
     # list_issues, NOT re-implemented in Python. The board only sees issues in
@@ -131,7 +112,6 @@ def _render_board(
         "search": search,
         "project_id": project_id,
         "backlog": backlog,
-        "sprint_id": sprint_id,
         "visible_project_ids": visible_project_ids,
     }
     # A board renders every card at once — there is no next-page link to fall back
@@ -246,19 +226,8 @@ def _render_board(
     # see — the same gated option set the issue list uses.
     all_statuses = statuses_in_use(conn, visible_project_ids)
 
-    # Placement filter options are visibility-safe. Sprint labels carry their
-    # project key to disambiguate same-named sprints across projects.
+    # The project filter's options are visibility-safe.
     all_projects = projects.list_projects(conn, visible_project_ids)
-    project_keys = {project["id"]: project["key"] for project in all_projects}
-    all_sprints = [
-        {
-            "id": sprint["id"],
-            "name": sprint["name"],
-            "project_key": project_keys[sprint["project_id"]],
-        }
-        for sprint in sprints.list_sprints(conn)
-        if sprint["project_id"] in project_keys
-    ]
 
     template = (
         "aegis/partials/boards_content.html"
@@ -278,8 +247,6 @@ def _render_board(
             "status_filter": status_filter,
             "all_projects": all_projects,
             "project_filter": project_filter,
-            "all_sprints": all_sprints,
-            "sprint_filter": sprint_filter,
             "group": group,
             "column_page": COLUMN_PAGE,
             "move_conflict": move_conflict,
@@ -295,7 +262,6 @@ def boards(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     search = (request.query_params.get("search") or "").strip()
     status_filter = (request.query_params.get("status") or "").strip()
     project_filter = (request.query_params.get("project") or "").strip()
-    sprint_filter = (request.query_params.get("sprint") or "").strip()
     group = _group(request.query_params.get("group"))
     requested_conflict = request.query_params.get("move_conflict")
     move_conflict = (
@@ -307,7 +273,6 @@ def boards(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
         search=search,
         status_filter=status_filter,
         project_filter=project_filter,
-        sprint_filter=sprint_filter,
         group=group,
         move_conflict=move_conflict,
     )
@@ -326,7 +291,6 @@ def board_move_issue(
     search: str = Form(""),
     status: str = Form(""),
     project: str = Form(""),
-    sprint: str = Form(""),
     group: str = Form(""),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
@@ -334,7 +298,7 @@ def board_move_issue(
     its new column. Two callers share this endpoint: the drag gesture (board-dnd.js,
     an HTMX request that swaps just the .board) and the per-card keyboard "Move" form
     (a plain POST when JS is off). Both send new_status plus the active
-    search/status/project/sprint filters; the response shape follows the request —
+    search/status/project filters; the response shape follows the request —
     an HTMX swap of the re-rendered board, or a 303 back to /aegis/boards (so a
     refresh doesn't re-POST) for the form.
 
@@ -351,11 +315,11 @@ def board_move_issue(
     the human policy-override control; that deliberate exception remains on the
     focused issue view."""
     search, status = search.strip(), status.strip()
-    project, sprint = project.strip(), sprint.strip()
+    project = project.strip()
     group = _group(group)
     # Validate before the write: a forged, malformed filter must not mutate an issue
     # and only then fail while re-rendering its response.
-    if _board_scope(project, sprint, strict_sprint=True) is None:
+    if _board_scope(project) is None:
         return BrowserRefusal("<h1>Invalid board filter</h1>", status_code=400)
 
     user = getattr(request.state, "user", None)
@@ -383,7 +347,6 @@ def board_move_issue(
                 search=search,
                 status=status,
                 project=project,
-                sprint=sprint,
                 group=group,
                 move_conflict="stale",
             )
@@ -402,7 +365,6 @@ def board_move_issue(
                 search=search,
                 status=status,
                 project=project,
-                sprint=sprint,
                 group=group,
                 move_conflict="policy",
             )
@@ -423,7 +385,6 @@ def board_move_issue(
             search=search,
             status_filter=status,
             project_filter=project,
-            sprint_filter=sprint,
             group=group,
         )
     # No-JS keyboard form: redirect to the board (preserving filters) so the URL is a
@@ -433,7 +394,6 @@ def board_move_issue(
             search=search,
             status=status,
             project=project,
-            sprint=sprint,
             group=group,
         ),
         status_code=303,

@@ -1,9 +1,9 @@
-"""Web routes for projects, project access, and sprints — the Aegis container surface.
+"""Web routes for projects and project access — the Aegis container surface.
 
 Split out of web/router.py (which had grown past 2,700 lines) to keep each web
 surface navigable, following the same one-module-per-area pattern as web/mentor.py,
 web/admin.py, and web/labels.py. Its own APIRouter, mounted by main.py. A thin client
-over the projects/sprints data layers, gated on the browser session — it owns no data.
+over the projects data layer, gated on the browser session — it owns no data.
 Templates come from web.router (get_templates reads the Jinja instance main.py
 injects at startup). The read-only refusal lives in web.browsing.
 """

@@ -15,7 +15,7 @@ import httpx
 import pickle
 import pytest
 from fastapi.testclient import TestClient
-from support import answer_fields, legacy_sprint, replayed_fields
+from support import answer_fields, replayed_fields
 
 from athena.main import create_app
 from athena.core import dispatch
@@ -139,9 +139,7 @@ MUTATION_CASES = [
         "set_issue_placement",
         "PATCH",
         "/issues/7",
-        lambda c, k: c.set_issue_placement(
-            7, project_id=None, sprint_id=None, idempotency_key=k
-        ),
+        lambda c, k: c.set_issue_placement(7, project_id=None, idempotency_key=k),
     ),
     (
         "assign_issue",
@@ -419,7 +417,7 @@ MCP_MUTATION_CASES = [
     ("update_issue", {"issue_id": 7}),
     (
         "set_issue_placement",
-        {"issue_id": 7, "project_id": None, "sprint_id": None},
+        {"issue_id": 7, "project_id": None},
     ),
     ("assign_issue", {"issue_id": 7}),
     ("delegate_issue", {"issue_id": 7, "agent_user_id": 9}),
@@ -968,20 +966,14 @@ def test_bulk_update_through_the_client(tmp_path):
         tc.__exit__(None, None, None)
 
 
-def test_atomic_issue_placement_through_the_client(tmp_path, monkeypatch):
-    # WHY: an agent moving an issue between projects must send the destination
-    # project and sprint in ONE request. Sequential project/sprint tools expose an
-    # invalid intermediate placement and cannot express an atomic final pair.
+def test_issue_placement_through_the_client(tmp_path, monkeypatch):
+    # WHY: an agent moves an issue between projects in one request, and a null
+    # project is a value (out of every project), never an omitted field.
     tc, ath = _client(tmp_path, "placement.db")
     try:
         source = tc.post("/projects", json={"name": "Source", "key": "SRC"}).json()
         target = tc.post("/projects", json={"name": "Target", "key": "TGT"}).json()
-        source_sprint = legacy_sprint(tc, source["id"], "Source sprint")
-        target_sprint = legacy_sprint(tc, target["id"], "Target sprint")
         issue = ath.create_issue(title="move once", project_id=source["id"])
-        ath.set_issue_placement(
-            issue["id"], project_id=source["id"], sprint_id=source_sprint["id"]
-        )
 
         patch_calls = []
         real_patch = tc.patch
@@ -992,48 +984,27 @@ def test_atomic_issue_placement_through_the_client(tmp_path, monkeypatch):
 
         monkeypatch.setattr(tc, "patch", recording_patch)
 
-        moved = ath.set_issue_placement(
-            issue["id"], project_id=target["id"], sprint_id=target_sprint["id"]
-        )
-        assert patch_calls == [
-            (
-                f"/issues/{issue['id']}",
-                {"project_id": target["id"], "sprint_id": target_sprint["id"]},
-            )
-        ]
+        moved = ath.set_issue_placement(issue["id"], project_id=target["id"])
+        assert patch_calls == [(f"/issues/{issue['id']}", {"project_id": target["id"]})]
+        assert moved["project_id"] == target["id"]
+        assert "sprint_id" not in moved
 
-        assert (moved["project_id"], moved["sprint_id"]) == (
-            target["id"],
-            target_sprint["id"],
-        )
+        backlog = ath.set_issue_placement(issue["id"], project_id=None)
+        assert patch_calls[-1] == (f"/issues/{issue['id']}", {"project_id": None})
+        assert (backlog["project_id"], backlog["key"]) == (None, None)
 
-        # Null is a value on this dedicated surface, not an omitted optional field.
-        backlog = ath.set_issue_placement(issue["id"], project_id=None, sprint_id=None)
-        assert patch_calls[-1] == (
-            f"/issues/{issue['id']}",
-            {"project_id": None, "sprint_id": None},
-        )
-
-        assert (backlog["project_id"], backlog["sprint_id"]) == (None, None)
-
-        # The server's relationship error is preserved for the agent, and the
-        # rejected pair does not partially move the issue.
+        # The server's refusal reaches the agent, and nothing moves.
         with pytest.raises(AthenaError) as exc:
-            ath.set_issue_placement(
-                issue["id"],
-                project_id=target["id"],
-                sprint_id=source_sprint["id"],
-            )
+            ath.set_issue_placement(issue["id"], project_id=999999)
         assert "422" in str(exc.value)
-        assert "sprint belongs to a different project than the issue" in str(exc.value)
-        unchanged = ath.get_issue(str(issue["id"]))
-        assert (unchanged["project_id"], unchanged["sprint_id"]) == (None, None)
+        assert "no such project" in str(exc.value)
+        assert ath.get_issue(str(issue["id"]))["project_id"] is None
     finally:
         tc.__exit__(None, None, None)
 
 
-def test_hierarchy_deps_sprints_labels_through_the_client(tmp_path):
-    # WHY: these surfaces (parent/child, dependencies, sprints, labels) all have
+def test_hierarchy_deps_labels_through_the_client(tmp_path):
+    # WHY: these surfaces (parent/child, dependencies, labels) all have
     # REST endpoints + data layers, but were unreachable via MCP — an agent could
     # create an issue but not organize it. This drives the full path for each.
     tc, ath = _client(tmp_path, "cover.db")
@@ -1064,30 +1035,19 @@ def test_hierarchy_deps_sprints_labels_through_the_client(tmp_path):
         attached = ath.attach_label(task["id"], label["id"])
         assert label["id"] in [la["id"] for la in attached["labels"]]
         assert ath.detach_label(task["id"], label["id"])["labels"] == []
-
-        # A sprint: put the task in one the project holds, then clear it.
-        sprint = legacy_sprint(tc, proj["id"], "S1")
-        placed = ath.set_issue_placement(
-            task["id"], project_id=proj["id"], sprint_id=sprint["id"]
-        )
-        assert placed["sprint_id"] == sprint["id"]
-        cleared = ath.set_issue_placement(
-            task["id"], project_id=proj["id"], sprint_id=None
-        )
-        assert cleared["sprint_id"] is None
     finally:
         tc.__exit__(None, None, None)
 
 
-def test_search_work_sprint_filter_returns_actor_kinds(tmp_path):
+def test_search_work_project_filter_returns_actor_kinds(tmp_path):
     # WHY: the fleet board's actor lanes also need an agent-facing query. Exercise
-    # FastMCP -> client -> REST and prove the sprint: term keeps True/False/None.
+    # FastMCP -> client -> REST and prove a project: term keeps True/False/None.
     import asyncio
     import json
 
     from athena.mcp.server import build_server
 
-    tc, ath = _client(tmp_path, "sprint-actor-kinds.db")
+    tc, ath = _client(tmp_path, "project-actor-kinds.db")
     try:
         human = tc.post("/users", json={"email": "human@e.com", "name": "Human"}).json()
         agent = tc.post(
@@ -1095,25 +1055,22 @@ def test_search_work_sprint_filter_returns_actor_kinds(tmp_path):
             json={"email": "agent@e.com", "name": "Agent", "is_agent": True},
         ).json()
         project = tc.post("/projects", json={"name": "Fleet", "key": "FLT"}).json()
-        sprint = legacy_sprint(tc, project["id"], "Now")
+        other = tc.post("/projects", json={"name": "Other", "key": "OTH"}).json()
 
         expected = {}
         for title, assignee_id, actor_kind in (
-            ("agent sprint work", agent["id"], True),
-            ("human sprint work", human["id"], False),
-            ("unassigned sprint work", None, None),
+            ("agent fleet work", agent["id"], True),
+            ("human fleet work", human["id"], False),
+            ("unassigned fleet work", None, None),
         ):
             issue = ath.create_issue(title=title, project_id=project["id"])
             if assignee_id is not None:
                 ath.assign_issue(issue["id"], assignee_id)
-            ath.set_issue_placement(
-                issue["id"], project_id=project["id"], sprint_id=sprint["id"]
-            )
             expected[title] = actor_kind
-        ath.create_issue(title="outside sprint", project_id=project["id"])
+        ath.create_issue(title="outside the fleet", project_id=other["id"])
 
         server = build_server(ath)
-        filters = {"q": f"sprint:{sprint['id']}"}
+        filters = {"q": "project:FLT"}
         result = asyncio.run(server.call_tool("search_work", filters))
         rows = json.loads(result[0][0].text)["items"]
         assert {
@@ -1541,18 +1498,18 @@ def test_mcp_server_registers_tools_and_calls_through(tmp_path):
         assert dispatch_limit["minimum"] == 1
         assert dispatch_limit["maximum"] == dispatch.MAX_LIST_LIMIT
 
-        # Placement's two nullable values are required in the MCP contract. This
-        # keeps omission distinct from an explicit backlog/no-sprint placement.
+        # Placement's nullable project is required in the MCP contract. This
+        # keeps omission distinct from an explicit move out of every project;
+        # issues have no sprint to place.
         placement_schema = tools["set_issue_placement"].inputSchema
-        assert {"issue_id", "project_id", "sprint_id"} <= set(
-            placement_schema["required"]
-        )
-        for field_name in ("project_id", "sprint_id"):
-            types = {
-                option["type"]
-                for option in _options(placement_schema["properties"][field_name])
-            }
-            assert types == {"integer", "null"}
+        assert {"issue_id", "project_id"} <= set(placement_schema["required"])
+        assert "sprint_id" not in placement_schema["properties"]
+        types = {
+            option["type"]
+            for option in _options(placement_schema["properties"]["project_id"])
+        }
+        assert types == {"integer", "null"}
+        assert "sprint_id" not in tools["bulk_update_issues"].inputSchema["properties"]
 
         assert MUTATION_TOOL_NAMES <= names
 

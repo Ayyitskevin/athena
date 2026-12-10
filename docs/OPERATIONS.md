@@ -344,17 +344,29 @@ Athena that had them meets:
 - **Their tables and rows stay.** No migration drops them, and nothing reads or
   writes them: rules, webhooks and saved filters made earlier are inert. A
   webhook that was registered receives nothing more.
-- **An issue keeps its sprint.** `PATCH /issues/{id}`, `set_issue_placement`,
-  the placement form, the board and the `sprint:` query term still read and set
-  it among the sprints a project already has. No sprint can be made, started,
-  completed or deleted by itself. Deleting a project removes the sprints left
-  in it, each with a `sprint_deleted` event. That delete is refused (409)
-  while an issue outside the project is still in one of them, which only a
-  database written to before 2026-07-11 can hold: find the issue with the
-  issue list's sprint filter and set its sprint to Backlog.
+- **An issue no longer has a sprint.** No route, tool, page or query term
+  reads or sets one. An edit, a bulk update or a placement that names
+  `sprint_id` answers 422, and so do `GET /issues?sprint=` and the `sprint:`
+  query term; the browser's issue list and board drop a bookmarked `sprint`
+  filter and show everything. The `issues.sprint_id` column and the `sprints`
+  table keep their rows, an issue's history still shows the sprint changes it
+  had, and a project's export and import still carry its sprints (the bundle
+  format is unchanged). Moving an issue to another project still takes it out
+  of its sprint, with a `removed_from_sprint` event. An export carries an
+  issue's sprint only when it is the project's own, so an issue that a
+  database written before 2026-07-11 left in another project's sprint leaves
+  in none, and the bundle still imports. Deleting a project removes its
+  sprints, each with a `sprint_deleted` event, and first takes any issue
+  elsewhere still in one of them out of it, with a `removed_from_sprint`
+  event; only a database written to before 2026-07-11 can hold such an issue.
+- **Every issue's `ETag` changes once.** The sprint was part of it. A client
+  holding an older tag is refused 412 on its next conditional write, reads the
+  issue again, and goes on, as after any other change.
 - **Upgrade `athena-mcp` with the server.** An older `athena-mcp` in the
   `full` profile reads the missing `parked` as nothing parked, lists the 18
-  removed tools again, and each call answers 404.
+  removed tools again, and each call answers 404. An older one also sends
+  `sprint_id` with every `set_issue_placement`, even `null`, so each
+  placement through it answers 422 and changes nothing.
 - **Five settings are gone:** `ATHENA_UNPARK`, `ATHENA_AUTOMATION`,
   `ATHENA_AUTOMATION_INTERVAL`, `ATHENA_WEBHOOK_DELIVERY` and
   `ATHENA_WEBHOOK_INTERVAL`. One still set has no effect, and Athena says so

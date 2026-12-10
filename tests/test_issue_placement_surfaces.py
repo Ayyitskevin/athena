@@ -1,10 +1,15 @@
-"""Public transports for atomic project+sprint issue placement."""
+"""Public transports for moving an issue between projects (its placement).
+
+An issue's placement was its project and its sprint; issues have no sprint any
+more, so placement is the project. A sprint an issue still holds from an
+earlier Athena is cleared by the move, as it always was.
+"""
 
 from fastapi.testclient import TestClient
 
 from athena.aegis import issue_commands
 from athena.main import create_app
-from support import legacy_sprint
+from support import legacy_sprint, legacy_sprint_member, sprint_of
 
 H1 = {"X-Athena-Actor": "1"}
 H2 = {"X-Athena-Actor": "2"}
@@ -22,10 +27,6 @@ def _project(client: TestClient, name: str, key: str) -> int:
     response = client.post("/projects", json={"name": name, "key": key}, headers=H1)
     assert response.status_code == 201, response.text
     return response.json()["id"]
-
-
-def _sprint(client: TestClient, project_id: int, name: str) -> int:
-    return legacy_sprint(client, project_id, name)["id"]
 
 
 def _issue(client: TestClient, project_id: int, *, status: str | None = None) -> dict:
@@ -49,97 +50,10 @@ def _login(client: TestClient, email: str = "a@example.com") -> None:
     client.headers["X-CSRF-Token"] = client.cookies["athena_csrf"]
 
 
-def test_patch_moves_directly_into_destination_project_sprint(tmp_path):
-    # WHY: clients need one audited command, not a project move that first clears
-    # the sprint followed by a second request that can fail.
-    with TestClient(create_app(tmp_path / "paired-patch.db")) as client:
-        _bootstrap(client)
-        source = _project(client, "Source", "SRC")
-        destination = _project(client, "Destination", "DST")
-        source_sprint = _sprint(client, source, "Source sprint")
-        destination_sprint = _sprint(client, destination, "Destination sprint")
-        issue = _issue(client, source)
-        assert (
-            client.patch(
-                f"/issues/{issue['id']}",
-                json={"sprint_id": source_sprint},
-                headers=H1,
-            ).status_code
-            == 200
-        )
-
-        response = client.patch(
-            f"/issues/{issue['id']}",
-            json={
-                "project_id": destination,
-                "sprint_id": destination_sprint,
-            },
-            headers=H1,
-        )
-
-        assert response.status_code == 200, response.text
-        assert (
-            response.json()["project_id"],
-            response.json()["sprint_id"],
-        ) == (destination, destination_sprint)
-
-        # Omitting both relationships on a later edit leaves them untouched.
-        unchanged = client.patch(
-            f"/issues/{issue['id']}", json={"priority": "high"}, headers=H1
-        ).json()
-        assert (unchanged["project_id"], unchanged["sprint_id"]) == (
-            destination,
-            destination_sprint,
-        )
-        # Explicit null remains distinct from omission and clears both.
-        cleared = client.patch(
-            f"/issues/{issue['id']}",
-            json={"project_id": None, "sprint_id": None},
-            headers=H1,
-        ).json()
-        assert (cleared["project_id"], cleared["sprint_id"]) == (None, None)
-
-
-def test_patch_rejects_invalid_pair_without_partial_write(tmp_path):
-    # WHY: validating the final pair before persistence prevents a failed move from
-    # changing the project, priority, key, or sprint independently.
-    with TestClient(create_app(tmp_path / "invalid-pair.db")) as client:
-        _bootstrap(client)
-        source = _project(client, "Source", "SRC")
-        destination = _project(client, "Destination", "DST")
-        source_sprint = _sprint(client, source, "Source sprint")
-        issue = _issue(client, source)
-        client.patch(
-            f"/issues/{issue['id']}",
-            json={"sprint_id": source_sprint},
-            headers=H1,
-        )
-
-        response = client.patch(
-            f"/issues/{issue['id']}",
-            json={
-                "project_id": destination,
-                "sprint_id": source_sprint,
-                "priority": "urgent",
-            },
-            headers=H1,
-        )
-
-        assert response.status_code == 422
-        assert response.json()["detail"] == (
-            "sprint belongs to a different project than the issue"
-        )
-        after = _get_issue(client, issue["id"])
-        assert (after["project_id"], after["sprint_id"], after["priority"]) == (
-            source,
-            source_sprint,
-            "medium",
-        )
-
-
-def test_patch_project_only_keeps_automatic_clear_and_status_remap(tmp_path):
-    # WHY: adding paired placement must not change the established project-only
-    # behavior: incompatible sprint clears and invalid destination status remaps.
+def test_patch_project_move_clears_a_kept_sprint_and_remaps_status(tmp_path):
+    # WHY: a move takes the issue out of a sprint it still holds (a project's
+    # export and delete rely on no sprint holding another project's issue), and
+    # a status the destination lacks becomes its first.
     with TestClient(create_app(tmp_path / "project-only.db")) as client:
         _bootstrap(client)
         source = _project(client, "Source", "SRC")
@@ -150,14 +64,9 @@ def test_patch_project_only_keeps_automatic_clear_and_status_remap(tmp_path):
             headers=H1,
         )
         assert added.status_code == 201, added.text
-        source_sprint = _sprint(client, source, "Source sprint")
+        source_sprint = legacy_sprint(client, source, "Source sprint")["id"]
         issue = _issue(client, source, status="review")
-        placed = client.patch(
-            f"/issues/{issue['id']}",
-            json={"sprint_id": source_sprint},
-            headers=H1,
-        )
-        assert placed.json()["sprint_id"] == source_sprint, placed.text
+        legacy_sprint_member(client, issue["id"], source_sprint)
 
         response = client.patch(
             f"/issues/{issue['id']}",
@@ -166,28 +75,35 @@ def test_patch_project_only_keeps_automatic_clear_and_status_remap(tmp_path):
         )
 
         assert response.status_code == 200, response.text
-        assert (
-            response.json()["project_id"],
-            response.json()["sprint_id"],
-            response.json()["status"],
-        ) == (destination, None, "open")
+        assert (response.json()["project_id"], response.json()["status"]) == (
+            destination,
+            "open",
+        )
+        assert "sprint_id" not in response.json()
+        assert sprint_of(client, issue["id"]) is None
+
+        # Omitting the project on a later edit leaves it alone; an explicit null
+        # takes the issue out of every project.
+        unchanged = client.patch(
+            f"/issues/{issue['id']}", json={"priority": "high"}, headers=H1
+        ).json()
+        assert unchanged["project_id"] == destination
+        cleared = client.patch(
+            f"/issues/{issue['id']}", json={"project_id": None}, headers=H1
+        ).json()
+        assert (cleared["project_id"], cleared["key"]) == (None, None)
 
 
-def test_bulk_accepts_paired_placement_per_best_effort_item(tmp_path):
-    with TestClient(create_app(tmp_path / "paired-bulk.db")) as client:
+def test_bulk_moves_projects_per_best_effort_item(tmp_path):
+    with TestClient(create_app(tmp_path / "bulk-move.db")) as client:
         _bootstrap(client)
         source = _project(client, "Source", "SRC")
         destination = _project(client, "Destination", "DST")
-        destination_sprint = _sprint(client, destination, "Destination sprint")
         issue = _issue(client, source)
 
         response = client.post(
             "/issues/bulk",
-            json={
-                "ids": [issue["id"], 9999],
-                "project_id": destination,
-                "sprint_id": destination_sprint,
-            },
+            json={"ids": [issue["id"], 9999], "project_id": destination},
             headers=H1,
         )
 
@@ -198,28 +114,25 @@ def test_bulk_accepts_paired_placement_per_best_effort_item(tmp_path):
             "ok": False,
             "error": "no such issue",
         }
-        moved = _get_issue(client, issue["id"])
-        assert (moved["project_id"], moved["sprint_id"]) == (
-            destination,
-            destination_sprint,
-        )
+        assert _get_issue(client, issue["id"])["project_id"] == destination
 
 
-def test_web_placement_form_calls_one_paired_command(tmp_path, monkeypatch):
-    # WHY: the browser is a transport adapter over the same paired command and must
-    # show destination sprints without staging two independently committable writes.
-    with TestClient(create_app(tmp_path / "paired-web.db")) as client:
+def test_web_placement_form_calls_one_command(tmp_path, monkeypatch):
+    # WHY: the browser is a transport adapter over the same command, and the
+    # form offers projects only: there is no sprint to choose.
+    with TestClient(create_app(tmp_path / "web-move.db")) as client:
         _bootstrap(client)
         source = _project(client, "Source", "SRC")
         destination = _project(client, "Destination", "DST")
-        destination_sprint = _sprint(client, destination, "Destination sprint")
+        legacy_sprint(client, destination, "Destination sprint")
         issue = _issue(client, source)
         _login(client)
 
         page = client.get(f"/aegis/issues/{issue['id']}")
         assert page.status_code == 200
         assert f'action="/aegis/issues/{issue["id"]}/placement"' in page.text
-        assert "Destination — Destination sprint" in page.text
+        assert "Destination sprint" not in page.text
+        assert 'name="sprint_id"' not in page.text
 
         real_update = issue_commands.update_issue
         calls: list[dict] = []
@@ -231,27 +144,20 @@ def test_web_placement_form_calls_one_paired_command(tmp_path, monkeypatch):
         monkeypatch.setattr(issue_commands, "update_issue", recording_update)
         response = client.post(
             f"/aegis/issues/{issue['id']}/placement",
-            data={
-                "project_id": str(destination),
-                "sprint_id": str(destination_sprint),
-            },
+            data={"project_id": str(destination)},
             follow_redirects=False,
         )
 
         assert response.status_code == 303, response.text
         assert len(calls) == 1
         assert calls[0]["project_id"] == destination
-        assert calls[0]["sprint_id"] == destination_sprint
-        moved = _get_issue(client, issue["id"])
-        assert (moved["project_id"], moved["sprint_id"]) == (
-            destination,
-            destination_sprint,
-        )
+        assert "sprint_id" not in calls[0]
+        assert _get_issue(client, issue["id"])["project_id"] == destination
 
 
 def test_web_placement_hides_and_rejects_private_destinations(tmp_path):
-    # WHY: adding cross-project sprint choices must not turn the detail page or the
-    # new combined write into an existence oracle for private projects.
+    # WHY: the project choices must not turn the detail page or the write into
+    # an existence oracle for private projects.
     with TestClient(create_app(tmp_path / "placement-privacy.db")) as client:
         _bootstrap(client)
         created_user = client.post(
@@ -267,7 +173,6 @@ def test_web_placement_hides_and_rejects_private_destinations(tmp_path):
         assert created_user.status_code == 201, created_user.text
         source = _project(client, "Visible", "VIS")
         private = _project(client, "Private destination", "PRV")
-        private_sprint = _sprint(client, private, "Secret sprint")
         hidden = client.put(
             f"/projects/{private}/visibility",
             json={"visibility": "private"},
@@ -286,16 +191,43 @@ def test_web_placement_hides_and_rejects_private_destinations(tmp_path):
         page = client.get(f"/aegis/issues/{issue['id']}")
         assert page.status_code == 200
         assert "Private destination" not in page.text
-        assert "Secret sprint" not in page.text
 
         response = client.post(
             f"/aegis/issues/{issue['id']}/placement",
-            data={
-                "project_id": str(private),
-                "sprint_id": str(private_sprint),
-            },
+            data={"project_id": str(private)},
         )
         assert response.status_code == 400
         assert "No such project" in response.text
         unchanged = client.get(f"/issues/{issue['id']}", headers=H2).json()
-        assert (unchanged["project_id"], unchanged["sprint_id"]) == (source, None)
+        assert unchanged["project_id"] == source
+
+
+def test_web_placement_is_refused_to_a_member_who_neither_made_nor_holds_it(tmp_path):
+    # WHY: moving an issue is an edit of it, gated to its creator or assignee
+    # (or an admin); the form must not let any member move someone else's work.
+    with TestClient(create_app(tmp_path / "placement-gate.db")) as client:
+        _bootstrap(client)
+        created_user = client.post(
+            "/users",
+            json={
+                "email": "b@example.com",
+                "name": "B",
+                "password": "secret",
+                "role": "member",
+            },
+            headers=H1,
+        )
+        assert created_user.status_code == 201, created_user.text
+        source = _project(client, "Source", "SRC")
+        destination = _project(client, "Destination", "DST")
+        issue = _issue(client, source)  # made by user 1, assigned to nobody
+        _login(client, "b@example.com")
+
+        denied = client.post(
+            f"/aegis/issues/{issue['id']}/placement",
+            data={"project_id": str(destination)},
+            follow_redirects=False,
+        )
+
+        assert denied.status_code == 403
+        assert _get_issue(client, issue["id"])["project_id"] == source

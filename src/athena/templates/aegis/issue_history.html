@@ -37,7 +37,7 @@
                     {% for name in snapshot.state.labels %}<span class="label-chip">{{ name }}</span>{% endfor %}
                 {% else %}—{% endif %}
             </dd>
-            <dt>Sprint</dt><dd>{{ snapshot.state.sprint or "—" }}</dd>
+            {% if snapshot.state.sprint %}<dt>Sprint</dt><dd>{{ snapshot.state.sprint }}</dd>{% endif %}
             <dt>Parent</dt><dd>{{ snapshot.state.parent or "—" }}</dd>
             <dt>Archived</dt><dd>{{ "Yes" if snapshot.state.archived else "No" }}</dd>
         </dl>

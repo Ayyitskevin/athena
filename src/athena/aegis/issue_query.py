@@ -196,15 +196,6 @@ def _resolve_assignee(value: str, actor: dict | None) -> tuple[str, list]:
     return "i.assignee_id = ?", [parsed]
 
 
-def _resolve_sprint(value: str) -> tuple[str, list]:
-    if value.lower() == "none":
-        return "i.sprint_id IS NULL", []
-    parsed = issues.parse_filter_id(value)
-    if not issues.is_filter_id(parsed):
-        return "1 = 0", []
-    return "i.sprint_id = ?", [parsed]
-
-
 def _duration_sql(field: str, value: str, now: datetime) -> tuple[str, list]:
     """``idle:>14d`` → the idle anchor is older than 14 days ago; ``<`` → newer.
     ``age:`` is the same against ``i.created_at``. The cutoff is bound, never
@@ -275,8 +266,6 @@ def _term_sql(
         clause, params = _resolve_project(conn, value)
     elif field == "assignee":
         clause, params = _resolve_assignee(value, actor)
-    elif field == "sprint":
-        clause, params = _resolve_sprint(value)
     elif field == "status":
         clause, params = "i.status = ?", [value]
     else:  # priority — the field vocabulary is closed upstream

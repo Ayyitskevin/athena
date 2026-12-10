@@ -68,21 +68,6 @@
             <option value="{{ p.id }}" {% if project_filter == p.id|string %}selected{% endif %}>{{ p.name }}</option>
             {% endfor %}
         </select>
-        <label class="visually-hidden" for="board-sprint">Filter by sprint</label>
-        <select
-            id="board-sprint"
-            class="filter-select board-filter-sprint"
-            name="sprint"
-            hx-get="/aegis/boards"
-            hx-target=".board"
-            hx-swap="outerHTML"
-            hx-include="closest form"
-            hx-replace-url="true">
-            <option value="">All sprints</option>
-            {% for s in all_sprints %}
-            <option value="{{ s.id }}" {% if sprint_filter == s.id|string %}selected{% endif %}>{{ s.project_key }} · {{ s.name }}</option>
-            {% endfor %}
-        </select>
         <label class="visually-hidden" for="board-group">Group lanes by</label>
         <select
             id="board-group"

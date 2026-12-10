@@ -328,10 +328,10 @@ def register_read_tools(
         negates one, e.g. `is:open assignee:@me sort:priority-desc`. Fields:
         is:(open|closed|archived|unassigned), has:(blockers|parent|children|
         labels), status:, priority:, label:, project:(id|KEY|none),
-        sprint:(id|none), assignee:(id|@me|none), sort:(created|id|priority|
-        status)-(asc|desc). Bare words and "quoted phrases" match title and
-        body. Archived issues need is:archived. An unknown field is an error
-        naming it, never an empty result."""
+        assignee:(id|@me|none), sort:(created|id|priority|status)-(asc|desc).
+        Bare words and "quoted phrases" match title and body. Archived issues
+        need is:archived. An unknown field is an error naming it, never an
+        empty result."""
 
         def fetch(rows: int) -> results.CursorPage:
             page = client.search_work(q, limit=rows, cursor=cursor)

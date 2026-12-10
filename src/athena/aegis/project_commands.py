@@ -10,9 +10,9 @@ destroyed without its trail entry.
 Same shape as the other command modules (user_commands, comment_commands, ...).
 Authorization and the duplicate-name/key preconditions stay at the transport
 boundary (the REST/web routes enforce them and turn a clash into a clean 409).
-The delete's emptiness preconditions (no issue in the project or in one of
-its sprints) live HERE, inside the immediate transaction, because a check
-outside it races a concurrent issue create; they refuse with
+The delete's emptiness precondition (no issue in the project) lives HERE,
+inside the immediate transaction, because a check outside it races a
+concurrent issue create; it refuses with
 ``ProjectLifecycleCommandError("conflict")``. Every
 lifecycle event is recorded with ``commit=False``, so it commits with its write
 or not at all. Visibility changes and membership already have their own audited
@@ -23,7 +23,14 @@ from __future__ import annotations
 
 import sqlite3
 
-from athena.aegis import issues, project_activity, project_etags, projects, sprints
+from athena.aegis import (
+    issue_activity,
+    issues,
+    project_activity,
+    project_etags,
+    projects,
+    sprints,
+)
 from athena.core import access, db, etag, identity, tokens, users
 
 _POLICY_ERROR_KINDS = (
@@ -159,11 +166,12 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
     True if a project was deleted, False if none had that id.
 
     Refuses with ``ProjectLifecycleCommandError("conflict")`` while the project
-    owns any issue, or while an issue anywhere is in one of its sprints: we
-    block rather than cascade or detach. The checks run under the immediate
-    transaction's write reservation, so an issue created concurrently either
-    lands before them (and is seen) or waits until after. Sprints the project
-    still holds go with it, each with its own ``sprint_deleted`` event.
+    owns any issue: we block rather than cascade or detach. The check runs
+    under the immediate transaction's write reservation, so an issue created
+    concurrently either lands before it (and is seen) or waits until after.
+    Sprints the project still holds go with it, each with its own
+    ``sprint_deleted`` event, and an issue elsewhere still in one of them is
+    taken out of it, with its own ``removed_from_sprint`` event.
 
     The event is recorded BEFORE the row is removed so its visibility scope still
     resolves from the live project; the event then OUTLIVES the target it names
@@ -177,16 +185,6 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
             raise ProjectLifecycleCommandError(
                 "conflict", "reassign or delete its issues first"
             )
-        # An issue's sprint is one of its own project's, so with no issue in
-        # the project none should be in its sprints. A row from before a project
-        # move cleared the sprint can still be, from outside, and the foreign
-        # key would refuse the sprint's delete: refuse here, with what to do.
-        if issues.count_issues_in_sprints_of(conn, project_id) > 0:
-            raise ProjectLifecycleCommandError(
-                "conflict",
-                "an issue outside this project is still in one of its sprints; "
-                "take it out of that sprint first",
-            )
         project_activity.record_project_deleted(
             conn,
             actor_id=actor_id,
@@ -195,6 +193,19 @@ def delete_project(conn: sqlite3.Connection, *, actor_id: int, project_id: int) 
             key=project["key"],
             commit=False,
         )
+        # An issue's sprint is one of its own project's, so with no issue in
+        # the project none should be in its sprints. A row from before a project
+        # move cleared the sprint can still be, from outside; nothing can take
+        # it out by hand any more, and the foreign key would refuse the sprint's
+        # delete, so it leaves the sprint here, on the trail like a move.
+        for stray in issues.take_out_of_sprints_of(conn, project_id):
+            issue_activity.record_sprint_cleared(
+                conn,
+                actor_id=actor_id,
+                issue_id=stray["id"],
+                sprint_id=stray["sprint_id"],
+                commit=False,
+            )
         # sprints.project_id is NOT NULL with no ON DELETE, so a sprint left in
         # the project would fail the DELETE below at the foreign key. No surface
         # removes a sprint any more, so they go with the project, each on the

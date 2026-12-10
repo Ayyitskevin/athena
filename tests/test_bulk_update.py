@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from athena.core import db
 from athena.main import create_app
-from support import legacy_sprint
 
 H1 = {"X-Athena-Actor": "1"}  # bootstrap admin
 H2 = {"X-Athena-Actor": "2"}  # a second member
@@ -52,15 +51,14 @@ def test_best_effort_multi_field_with_per_item_outcomes(tmp_path):
             _issue(client, pid, "b", headers=H2),
         )
         theirs = _issue(client, pid, "theirs")  # owned by the admin, not the member
-        sprint = legacy_sprint(client, pid, "S1")["id"]
 
         r = client.post(
             "/issues/bulk",
             json={
                 "ids": [a, b, theirs, 9999],
                 "status": "in_progress",
+                "priority": "high",
                 "assignee_id": 2,
-                "sprint_id": sprint,
             },
             headers=H2,
         )
@@ -79,66 +77,67 @@ def test_best_effort_multi_field_with_per_item_outcomes(tmp_path):
         # The owned issues actually moved on all three fields; the others didn't.
         assert (
             _get(client, a, "status"),
+            _get(client, a, "priority"),
             _get(client, a, "assignee_id"),
-            _get(client, a, "sprint_id"),
         ) == (
             "in_progress",
+            "high",
             2,
-            sprint,
         )
         assert _get(client, theirs, "status") == "open"
 
 
-def test_set_null_clears_assignee_and_sprint(tmp_path):
+def test_set_null_clears_assignee_and_project(tmp_path):
     with TestClient(create_app(tmp_path / "clear.db")) as client:
         _bootstrap(client)
         pid = _project(client)
         iid = _issue(client, pid)
-        sprint = legacy_sprint(client, pid, "S1")["id"]
-        client.post(
-            "/issues/bulk",
-            json={"ids": [iid], "assignee_id": 1, "sprint_id": sprint},
-            headers=H1,
-        )
+        client.post("/issues/bulk", json={"ids": [iid], "assignee_id": 1}, headers=H1)
         assert (
             _get(client, iid, "assignee_id") == 1
-            and _get(client, iid, "sprint_id") == sprint
+            and _get(client, iid, "project_id") == pid
         )
 
         # An explicit null unassigns / moves to the backlog (distinct from omitting).
         r = client.post(
             "/issues/bulk",
-            json={"ids": [iid], "assignee_id": None, "sprint_id": None},
+            json={"ids": [iid], "assignee_id": None, "project_id": None},
             headers=H1,
         )
         assert r.json()["updated"] == 1
         assert (
             _get(client, iid, "assignee_id") is None
-            and _get(client, iid, "sprint_id") is None
+            and _get(client, iid, "project_id") is None
         )
 
 
-def test_cross_project_sprint_is_atomic_per_item_and_batch_continues(tmp_path):
+def test_a_status_one_project_lacks_is_atomic_per_item_and_batch_continues(
+    tmp_path,
+):
     # WHY: bulk is best-effort between issues but atomic within one issue. The
-    # valid project-B item lands every requested field; the project-A item lands
-    # none of them when its sprint validation fails.
+    # project-B item lands every requested field; the project-A item lands none
+    # of them when its status validation fails.
     db_file = tmp_path / "cross.db"
     with TestClient(create_app(db_file)) as client:
         _bootstrap(client)
         pid_a = _project(client, "A", "AAA")
         pid_b = _project(client, "B", "BBB")
+        added = client.post(
+            f"/projects/{pid_b}/statuses",
+            json={"name": "review", "category": "doing"},
+            headers=H1,
+        )
+        assert added.status_code == 201, added.text
         issue_a = _issue(client, pid_a, "invalid item")
         issue_b = _issue(client, pid_b, "valid item")
-        sprint_b = legacy_sprint(client, pid_b, "S")["id"]
 
         response = client.post(
             "/issues/bulk",
             json={
                 "ids": [issue_b, issue_a],
-                "status": "done",
+                "status": "review",
                 "priority": "urgent",
                 "assignee_id": 1,
-                "sprint_id": sprint_b,
             },
             headers=H1,
         )
@@ -146,23 +145,18 @@ def test_cross_project_sprint_is_atomic_per_item_and_batch_continues(tmp_path):
         assert (body["updated"], body["failed"]) == (1, 1)
         outcomes = {result["id"]: result for result in body["results"]}
         assert outcomes[issue_b]["ok"] is True
-        assert outcomes[issue_a] == {
-            "id": issue_a,
-            "ok": False,
-            "error": "sprint belongs to a different project than the issue",
-        }
+        assert outcomes[issue_a]["ok"] is False
+        assert outcomes[issue_a]["error"] == "no such status for this project"
         assert (
             _get(client, issue_b, "status"),
             _get(client, issue_b, "priority"),
             _get(client, issue_b, "assignee_id"),
-            _get(client, issue_b, "sprint_id"),
-        ) == ("done", "urgent", 1, sprint_b)
+        ) == ("review", "urgent", 1)
         assert (
             _get(client, issue_a, "status"),
             _get(client, issue_a, "priority"),
             _get(client, issue_a, "assignee_id"),
-            _get(client, issue_a, "sprint_id"),
-        ) == ("open", "medium", None, None)
+        ) == ("open", "medium", None)
 
     conn = db.connect(db_file)
     assert [
@@ -173,16 +167,6 @@ def test_cross_project_sprint_is_atomic_per_item_and_batch_continues(tmp_path):
             (issue_a,),
         )
     ] == ["created"]
-    assert (
-        conn.execute(
-            "SELECT COUNT(*) FROM issues AS i "
-            "LEFT JOIN sprints AS s ON s.id = i.sprint_id "
-            "WHERE i.sprint_id IS NOT NULL "
-            "AND (s.id IS NULL OR i.project_id IS NULL "
-            "OR s.project_id <> i.project_id)"
-        ).fetchone()[0]
-        == 0
-    )
     conn.close()
 
 
