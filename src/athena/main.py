@@ -541,14 +541,14 @@ def _record_scope_denial(request: Request, exc: Exception) -> JSONResponse:
 # and Retry-After, and an agent hitting its ceiling always reaches the trail as
 # the decision the operator should see.
 #
-# Once per budget window (F13): the first refusal records the exhaustion and
+# Once per budget window: the first refusal records the exhaustion and
 # tells the accounts that answer for each issue the refused account holds; a
 # later one records nothing. Every refusal names those leases, so the seat
 # can yield them with reason `capacity`, which is not metered.
 def _coordination_exhausted(
     request: Request, exc: budgets.BudgetExhausted
 ) -> JSONResponse:
-    # The coordination counter (D6). The seat cannot comment, claim or
+    # The coordination counter. The seat cannot comment, claim or
     # delegate until the window ends, and it can still do, complete or
     # yield what it holds, so nobody is told on its behalf: the exhaustion
     # is recorded once per window for the operator, under its own verb.
@@ -653,7 +653,7 @@ def _approval_required(request: Request, exc: Exception) -> JSONResponse:
                 target_id=exc.target_id,
                 run_id=run_context.get_run_id(),
             ).public()
-            # The cursor the registered `next` waits from (F11): the newest
+            # The cursor the registered `next` waits from: the newest
             # event on the target the requester may read, its own request
             # among them, so the wait answers with the decision, not history.
             newest = activity.list_activity(
@@ -683,7 +683,7 @@ def _approval_required(request: Request, exc: Exception) -> JSONResponse:
 # retrying instead of waiting for a decision that already arrived.
 #
 # A request the operator sent back is answered the same way, once, under its
-# own code (Q3): the agent does what the note asks and makes the call again.
+# own code: the agent does what the note asks and makes the call again.
 # That delivery is recorded here, on a freed connection as an ask is, and
 # the 409 is marked non-final so the same Idempotency-Key runs again
 # instead of replaying "sent back" for ever. If recording fails the answer
@@ -789,7 +789,7 @@ async def _attach_session_user(request: Request, call_next):
                 # (web/nav.py). Only a page that renders the nav, or the
                 # attention card's live refresh, ever asks, so a JSON route, a
                 # health check or a 404 carrying an admin cookie pays nothing,
-                # and the dashboard reuses the badge's read for its card (U6).
+                # and the dashboard reuses the badge's read for its card.
                 #
                 # There is deliberately NO cache across requests. A cache would
                 # trade staleness in an attention badge — the signal whose whole

@@ -1823,7 +1823,7 @@ def _possession_to_complete(
             code=CLAIM_REQUIRED_CODE,
         )
     # An expired row that is not yours is not a possession a non-admin may
-    # complete. An admin may settle it (C8), with its generation, below.
+    # complete. An admin may settle it, with its generation, below.
     admin = identity.is_admin(actor)
     if existing is None or (not existing["active"] and not mine and not admin):
         raise IssueCommandError(
@@ -1864,7 +1864,7 @@ def _refuse_unsettled_possession(
     requires an active claim, so demanding it of a lapsed row would be a
     refusal whose remedy is unreachable. The handoff stays open either way and
     still gates whoever claims next. A handoff the holder wrote itself is
-    resumed first (D91): there is nothing in it its own author has not read.
+    resumed first: there is nothing in it its own author has not read.
     """
     open_handoff = claim_handoffs.get_open_handoff(conn, issue_id)
     if open_handoff is not None and (
@@ -1893,7 +1893,7 @@ def _release_possession(
 ) -> dict:
     """Delete the lease and record why it ended; return the event recorded."""
     if held.lapsed and not held.mine:
-        # The clock ended this possession before the admin settled it (C8).
+        # The clock ended this possession before the admin settled it.
         # Record that first, through the lapse's one writer: once per
         # generation, so a lapse an observer already recorded is not
         # recorded again. The release below then says only that the admin
@@ -1923,8 +1923,8 @@ def _release_possession(
             "releasing another account's lease carries no completion report",
         )
     # An admin ending another account's live lease, or settling its
-    # lapsed row, is a release, not a completion of that account's work
-    # (U3, C8): its own verb, naming the holder, told to the holder, and
+    # lapsed row, is a release, not a completion of that account's work:
+    # its own verb, naming the holder, told to the holder, and
     # read by nothing as finished work.
     return issue_activity.record_lease_released(
         conn,
@@ -1963,7 +1963,7 @@ def _completion_result(
     }
     if held.mine and still_open:
         # Finished and left open: say whose desk it is on now, or that it
-        # is on nobody's (habit E5.2). Ten completions of ten in the habit
+        # is on nobody's. Ten completions of ten in the habit
         # study said nothing of who checks the work.
         waits_on = accountable.checkers(conn, actor=actor, issue_id=issue_id)
         result["to_check_by"] = waits_on

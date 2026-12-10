@@ -975,7 +975,7 @@ def _check_edit_precondition(
                     current_etag=issue_etags.current_etag(conn, before),
                 )
         return
-    # D20: a bearer-token caller that sends a title or body must say which
+    # A bearer-token caller that sends a title or body must say which
     # revision it read: exactly one strong tag, as a claim takes, so `*` or a
     # list cannot stand in for a read. A browser form and the trusted actor
     # header carry no token; every other field keeps If-Match optional, with

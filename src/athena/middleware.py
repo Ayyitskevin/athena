@@ -803,7 +803,7 @@ def _claim_refusal(claim: idempotency.ClaimResult) -> dict | None:
             "code": "idempotency_authorization_changed",
         }
         # The issue the keyed write named, when its receipt was scoped to
-        # one (F6): the issue to read to learn whether the write applied.
+        # one: the issue to read to learn whether the write applied.
         # It comes from the caller's own request path, so it says nothing
         # the caller did not send.
         scope_issue_id = (claim.record or {}).get("scope_issue_id")
