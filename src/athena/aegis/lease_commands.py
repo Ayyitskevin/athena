@@ -1692,7 +1692,7 @@ def complete_claim(
     removes it, so it would otherwise sit on their desk forever). An admin may release
     anyone's ACTIVE lease, a moderation lever recorded as ``lease_released`` (not as a
     completion, and with no report). An admin may also settle another account's EXPIRED
-    row without claiming it (C8), naming its generation: the lapse is recorded first
+    row without claiming it, naming its generation: the lapse is recorded first
     (``lease_lapsed``, once per generation) and the settlement is ``lease_released``.
     Rejects with IssueCommandError('conflict') if there is no lease row, or a non-admin's
     row belongs to someone else; 404 for an unseeable issue. Completion releases the

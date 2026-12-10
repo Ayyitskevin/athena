@@ -872,8 +872,8 @@ def _lifespan(settings: _AppSettings):
             _logger.info("schema already current; no migrations to apply")
         app.state.db_path = resolved_db
         # A process that is the only one serving this database knows that any
-        # idempotency key still "executing" has no owner: its process is gone
-        # (H14). With another process serving, nothing is assumed.
+        # idempotency key still "executing" has no owner: its process is gone.
+        # With another process serving, nothing is assumed.
         serving_lock, alone = background.join_serving(resolved_db)
         if alone and serving_lock is not None:
             conn = db.connect(resolved_db)
@@ -898,8 +898,8 @@ def _lifespan(settings: _AppSettings):
         loops = background.Loops(
             resolved_db,
             {
-                # What blocks agents, pushed to the operator (O4.1), while a
-                # topic is configured.
+                # What blocks agents, pushed to the operator, while a topic
+                # is configured.
                 "operator push": (
                     aegis_operator_push.push_loop if config.NOTIFY_URL else None
                 ),
@@ -911,7 +911,7 @@ def _lifespan(settings: _AppSettings):
         if not loops_after_bind:
             await loops.start()
         # From here the file exists and is this release's: a connection that
-        # finds it gone refuses, where SQLite would create an empty one (H16).
+        # finds it gone refuses, where SQLite would create an empty one.
         db.begin_serving(resolved_db)
         try:
             yield
@@ -938,12 +938,12 @@ def _register_layer_hooks() -> None:
     aegis_issue_undo.register()
     mentor_page_undo.register()
     # The event feed observes, on entry, what the clock made and nobody wrote
-    # down: a lapsed lease its caller is accountable for (C4, D11). Same reason
-    # as above: core owns the feed and may not import aegis.
+    # down: a lapsed lease its caller is accountable for. Same reason as
+    # above: core owns the feed and may not import aegis.
     feed_observers.register("lease_lapses", aegis_lease_lapse_commands.observe_lapses)
     # Pausing, revoking or offboarding an account names its active leases and,
-    # when the operator asks, releases them through the lease command (C8,
-    # D12). Same reason again: core owns those acts and may not import aegis.
+    # when the operator asks, releases them through the lease command. Same
+    # reason again: core owns those acts and may not import aegis.
     account_leases.register(
         aegis_lease_commands.account_active_leases,
         aegis_lease_commands.release_account_lease,
@@ -1005,7 +1005,7 @@ def _install_middleware(app: FastAPI, settings: _AppSettings) -> None:
     expected_server = settings.expected_server
     # Registered first, therefore innermost: it sees each refusal as the routes
     # and their handlers answered it, before the idempotency middleware stores
-    # the response (F15).
+    # the response.
     app.add_middleware(RefusalTraceMiddleware, db_path=resolved_db)
     app.add_middleware(
         IdempotencyMiddleware,
@@ -1052,7 +1052,7 @@ def _install_middleware(app: FastAPI, settings: _AppSettings) -> None:
         expected_server=expected_server,
     )
     # Outside even the boundary: every request gets an id and one log line,
-    # a refused Host included (H15). It does no work but that.
+    # a refused Host included. It does no work but that.
     app.add_middleware(RequestLogMiddleware)
 
 
@@ -1149,7 +1149,7 @@ def _install_documents_and_probes(app: FastAPI) -> None:
                 conn.close()
         except (OSError, sqlite3.Error, db.MigrationIntegrityError) as exc:
             # The probe's caller is told only that it is unavailable; why goes
-            # to the operator's log, once per change of reason (H16).
+            # to the operator's log, once per change of reason.
             refusals.note_database(request.app, f"{type(exc).__name__}: {exc}")
             return JSONResponse(
                 {"status": "error", "database": "unavailable", "code": "unavailable"},
@@ -1159,7 +1159,7 @@ def _install_documents_and_probes(app: FastAPI) -> None:
         return {
             "status": "ok",
             "database": "ok",
-            # Whether this process runs the background loops (H13).
+            # Whether this process runs the background loops.
             "background_loops": request.app.state.background.state,
         }
 

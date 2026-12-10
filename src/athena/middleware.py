@@ -1247,8 +1247,9 @@ class IdempotencyMiddleware:
     async def _token_rate_limited(scope, send, token_id: int) -> bool:
         """Charge the token's rate limit once, here; True when it refused (429).
 
-        The request's state records the charge, so the route does not charge
-        the same request again.
+        The request's state records the token id, so the route does not charge
+        the same request again. Without a limiter nothing is charged, and the id
+        is still recorded.
         """
         limiter = getattr(scope["app"].state, "token_rate_limiter", None)
         if limiter is not None:
@@ -1363,8 +1364,9 @@ class IdempotencyMiddleware:
         """Settle the owned key from the route's response, before any byte is sent.
 
         A final 2xx is stored as the receipt; a 5xx leaves the outcome unknown
-        (indeterminate); a 4xx, or a 2xx the route marked non-final, applied
-        nothing, so the key is released for the same request to run again.
+        (indeterminate); any other answer (a 4xx, a 2xx the route marked
+        non-final, or a 1xx or 3xx) is taken to have applied nothing, so the
+        key is released for the same request to run again.
         """
         if 200 <= status_code < 300 and not non_final:
             try:
