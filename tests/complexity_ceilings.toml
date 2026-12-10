@@ -16,7 +16,6 @@ limit = 20
 "src/athena/aegis/issue_narrative.py::_build" = 29
 "src/athena/aegis/lease_commands.py::_normalize_completion_report" = 28
 "src/athena/aegis/lease_commands.py::claim_issue" = 21
-"src/athena/aegis/lease_commands.py::complete_claim" = 27
 "src/athena/agent_openapi.py::_agent_operation" = 22
 "src/athena/core/attachments.py::reconcile_storage" = 23
 "src/athena/core/etag.py::parse_if_match" = 23
