@@ -8,11 +8,12 @@ story: you get yours.
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.exceptions import ResponseValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from athena.aegis import (
     answer_glossary,
@@ -21,11 +22,11 @@ from athena.aegis import (
     operator_since,
     ready_queue,
 )
+from athena.aegis.desk_models import CursorOut, DeskOut, OfficeOut, ReadyLaneOut
 from athena.core import desk_cursors, packet_time
 from athena.core.deps import get_conn
 from athena.core.identity import current_actor, personal_write_actor
 from athena.core.ids import MAX_SQLITE_INTEGER
-from athena.core.packet_time import Timestamp
 from athena.core.refusals import Refusal
 
 router = APIRouter(tags=["core"])
@@ -55,14 +56,6 @@ def _refusal_response(exc: desk_commands.DeskCommandError) -> JSONResponse:
     )
 
 
-class CursorOut(BaseModel):
-    user_id: int
-    name: str
-    after_id: int
-    # The desk's `cursor` lane, as the advance answers it: one shape (A13).
-    updated_at: Timestamp
-
-
 class AdvanceCursorIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,7 +64,7 @@ class AdvanceCursorIn(BaseModel):
     after_id: int = Field(..., ge=1, le=MAX_SQLITE_INTEGER)
 
 
-@router.get("/office")
+@router.get("/office", response_model=OfficeOut)
 def read_office(
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
@@ -83,7 +76,15 @@ def read_office(
     return packet_time.stamp(office.build_office(conn, actor=actor, now=now), now=now)
 
 
-@router.get("/desk")
+#: The desk as the route serializes it, for the lean answer: lean is taken over
+#: exactly the values the full answer would have carried, and leaves through the
+#: same JSON encoder, so a lean answer differs from the full one only by what
+#: lean removes.
+_DESK: TypeAdapter[DeskOut] = TypeAdapter(DeskOut)
+_ANSWER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+
+
+@router.get("/desk", response_model=DeskOut)
 def read_desk(
     lean: bool = Query(False, description=answer_glossary.LEAN_QUERY),
     group: Literal["issue", "none"] = Query(
@@ -94,13 +95,12 @@ def read_desk(
     ),
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
-) -> dict:
-    # Deliberately un-modelled by a response_model: the desk composes other
-    # surfaces' projections verbatim, and re-declaring their shapes here would
-    # create a second place for them to drift. The schema field names the
-    # contract version instead. Every timestamp leaves in one shape and every
-    # expiry with its seconds, from the one clock read the lanes were built at
-    # (A13, core/packet_time.py).
+) -> dict | Response:
+    # Served through DeskOut (aegis/desk_models.py), which declares the desk's
+    # own parts and carries the rows other surfaces build as they built them,
+    # so no shape is declared twice. Every timestamp leaves in one shape and
+    # every expiry with its seconds, from the one clock read the lanes were
+    # built at (core/packet_time.py).
     now = packet_time.clock()
     desk = packet_time.stamp(
         desk_commands.read_desk(conn, actor=actor, now=now), now=now
@@ -112,7 +112,19 @@ def read_desk(
         signals["notifications"] = notification_groups.group_rows(
             signals["notifications"], compact=True
         )
-    return answer_glossary.lean(desk) if lean else desk
+    if lean:
+        try:
+            full = _DESK.dump_python(
+                _DESK.validate_python(desk), mode="json", by_alias=True
+            )
+        except ValidationError as exc:
+            # As the full answer fails when the desk is not what DeskOut declares.
+            raise ResponseValidationError(exc.errors(), body=desk) from exc
+        return Response(
+            _ANSWER.dump_json(answer_glossary.lean(full)),
+            media_type="application/json",
+        )
+    return desk
 
 
 @router.get(answer_glossary.ROUTE)
@@ -123,7 +135,7 @@ def read_answer_glossary(actor: dict = Depends(current_actor)) -> dict:
     return answer_glossary.document()
 
 
-@router.get("/desk/ready")
+@router.get("/desk/ready", response_model=ReadyLaneOut)
 def read_ready(
     limit: int = Query(ready_queue.READY_LIMIT, ge=1, le=ready_queue.MAX_READY_LIMIT),
     actor: dict = Depends(current_actor),

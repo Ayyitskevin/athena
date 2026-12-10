@@ -39,6 +39,18 @@ def test_agent_api_doc_matches_the_code():
     )
 
 
+def test_the_desk_field_reference_matches_the_model():
+    """docs/DESK.md's field reference is generated from DeskOut by the same
+    script: a field added, retyped or described in the model without
+    regenerating leaves the reference stale, and this fails."""
+    generator = _load_generator()
+    committed = (REPO / "docs" / "DESK.md").read_text()
+    assert committed == generator.render_desk_doc(), (
+        "docs/DESK.md's field reference is stale — regenerate with "
+        "`python scripts/generate_agent_api.py`"
+    )
+
+
 def test_agent_api_doc_is_not_vacuous():
     """Canaries: the doc must actually carry the surface it claims to map.
     A regression that empties a table (an AST pass silently matching nothing)
