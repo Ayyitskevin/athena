@@ -1,7 +1,7 @@
 # Athena
 
 [![CI](https://github.com/Ayyitskevin/athena/actions/workflows/ci.yml/badge.svg)](https://github.com/Ayyitskevin/athena/actions/workflows/ci.yml)
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Python 3.12 to 3.14](https://img.shields.io/badge/Python-3.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&logoColor=white)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-663399.svg)](LICENSE)
 ![Status: local alpha](https://img.shields.io/badge/Status-local_alpha-E6A700)
 
@@ -24,7 +24,8 @@ and an append-only activity trail live in one SQLite-backed FastAPI app.
 
 ## Try it in five minutes
 
-Athena supports Python 3.12 (`>=3.12,<3.13`), the only version verified in CI.
+Athena supports Python 3.12, 3.13 and 3.14 (`>=3.12,<3.15`), each run in CI; the
+commands below use `python3.12`, and either newer one works the same.
 The demo creates synthetic data in a new database, prints a disposable login,
 and serves only on `127.0.0.1`.
 
@@ -143,8 +144,9 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design of record and
 ## Evidence
 
 Every pull request runs the repository's
-[public GitHub Actions workflow](.github/workflows/ci.yml) on Linux/Python
-3.12. From a clean checkout, the local gate through the required full-suite
+[public GitHub Actions workflow](.github/workflows/ci.yml) on Linux: every check
+and the coverage shards on Python 3.12, and the whole suite on 3.13 and 3.14.
+From a clean checkout, the local gate through the required full-suite
 coverage run is:
 
 ```bash

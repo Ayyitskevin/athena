@@ -93,10 +93,47 @@ jobs:
           include-hidden-files: true
           retention-days: 14
 
+  # The other interpreters the package supports (pyproject.toml's
+  # requires-python). The coverage shards and every check above run on 3.12,
+  # the oldest; this runs the whole suite on each newer one. One pinned graph
+  # serves all three: the freeze must equal constraints/ci-py312.txt here too,
+  # so a dependency that resolves differently on one interpreter fails here.
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Create isolated test environment
+        run: python -m venv .venv
+      - name: Install hash-verified package installer
+        run: |
+          .venv/bin/python -I -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r constraints/bootstrap-py312.txt
+      - name: Install test extras (including MCP)
+        run: .venv/bin/python -I -m pip install -c constraints/ci-py312.txt -e ".[dev,mcp]"
+      - name: Verify pinned dependency set
+        run: |
+          .venv/bin/python -I -m pip check
+          .venv/bin/python -I -m pip freeze --exclude-editable | diff -u constraints/ci-py312.txt -
+      - name: Run the suite
+        run: .venv/bin/python -m pytest -q -n 4
+
   # Keep the required check name. always() + an explicit success guard refuses
-  # failed/cancelled/skipped shards instead of turning a skipped fan-in green.
+  # failed/cancelled/skipped shards instead of turning a skipped fan-in green,
+  # and the suite on every newer supported interpreter is part of it.
   test:
-    needs: [coverage]
+    needs: [coverage, suite]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -105,6 +142,10 @@ jobs:
         env:
           SHARD_RESULT: ${{ needs.coverage.result }}
         run: test "$SHARD_RESULT" = success
+      - name: Require the suite to pass on every newer supported interpreter
+        env:
+          SUITE_RESULT: ${{ needs.suite.result }}
+        run: test "$SUITE_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

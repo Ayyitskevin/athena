@@ -52,7 +52,7 @@ one database. That is the whole value of running notes and tasks in one workspac
 
 ## Stack
 
-- **Python 3.12** (exact supported range `>=3.12,<3.13`), **FastAPI** (web
+- **Python 3.12 to 3.14** (exact supported range `>=3.12,<3.15`), **FastAPI** (web
   framework), **Jinja2** (HTML templating), **HTMX** (interactivity without a
   JS build step).
 - **SQLite** in WAL mode — one file, trivially backed up, plenty for one

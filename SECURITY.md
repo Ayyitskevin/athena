@@ -15,9 +15,9 @@ lines.
 
 ## Deployment boundary
 
-The supported shape is Python 3.12, one `athena-serve` process and uvicorn worker,
-one SQLite database and attachment directory on local storage, and direct clients
-on a trusted local machine or explicitly configured tailnet. The launcher has no
+The supported shape is Python 3.12 to 3.14, one `athena-serve` process and
+uvicorn worker, one SQLite database and attachment directory on local storage,
+and direct clients on a trusted local machine or explicitly configured tailnet. The launcher has no
 public mode: it accepts only exact loopback/Tailscale numeric binds, validates an
 exact Host-authority allowlist before body/session/database work, disables proxy
 headers, and preflights durable recovery state before Athena/Uvicorn accepts

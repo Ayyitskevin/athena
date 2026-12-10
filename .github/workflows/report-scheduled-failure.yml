@@ -16,7 +16,7 @@ name: Report scheduled failure
 # the default branch's own.
 on:
   workflow_run:
-    workflows: ["CI", "CodeQL", "Newer Python", "Pins", "Test map"]
+    workflows: ["CI", "CodeQL", "Pins", "Test map"]
     types: [completed]
 
 permissions:

@@ -6,9 +6,10 @@ they do not make Athena ready for direct public-internet exposure.
 
 ## Supported Runtime and Deployment Shape
 
-Athena currently supports Python 3.12 only: package metadata requires
-`>=3.12,<3.13`, and CI runs on Python 3.12. Do not deploy it under Python 3.11,
-3.13, or an untested alternate interpreter.
+Athena supports Python 3.12, 3.13 and 3.14: package metadata requires
+`>=3.12,<3.15`, and CI runs the suite on each, from one pinned dependency set.
+Do not deploy it under Python 3.11, 3.15, or an untested alternate
+interpreter.
 
 The supported deployment starts through `athena-serve`: one Athena application
 process with one uvicorn worker, one SQLite database on local storage, and one
@@ -1305,7 +1306,7 @@ procedure above.
 
 Before leaving laptop-only development:
 
-- Use Python 3.12 and one Athena process/uvicorn worker.
+- Use Python 3.12, 3.13 or 3.14 and one Athena process/uvicorn worker.
 - Start long-running instances through `athena-serve`, never raw Uvicorn.
 - Set `ATHENA_DB` to an absolute path owned by the service user.
 - Set `ATHENA_ATTACH_DIR` to an absolute local-storage path owned by the service

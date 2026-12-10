@@ -30,9 +30,18 @@ if ! git rev-parse --verify --quiet origin/main >/dev/null; then
 fi
 
 # --- the virtual environment ---------------------------------------------------
-# Athena supports Python 3.12 only (pyproject.toml: >=3.12,<3.13).
-if ! command -v python3.12 >/dev/null 2>&1; then
-  say "ERROR: python3.12 not found on PATH. Athena needs Python 3.12; install it first."
+# Athena supports Python 3.12, 3.13 and 3.14 (pyproject.toml: >=3.12,<3.15),
+# and one pinned set serves all three. The oldest one on PATH builds .venv: the
+# lint and type checks target 3.12, and CI runs them there.
+python=
+for candidate in python3.12 python3.13 python3.14; do
+  if command -v "$candidate" >/dev/null 2>&1; then
+    python=$candidate
+    break
+  fi
+done
+if [ -z "$python" ]; then
+  say "ERROR: no python3.12, python3.13 or python3.14 on PATH. Athena needs one of them; install it first."
   exit 1
 fi
 
@@ -47,8 +56,8 @@ if [ -x .venv/bin/python ] && sha256sum --check --status "$hashes" 2>/dev/null; 
 else
   # Delete the old hashes first, so a failed install runs again next time.
   rm -f "$hashes"
-  say "building .venv as CONTRIBUTING.md does"
-  python3.12 -m venv .venv
+  say "building .venv with $python as CONTRIBUTING.md does"
+  "$python" -m venv .venv
   .venv/bin/python -I -m pip install --quiet \
     --only-binary :all: \
     --require-hashes -r constraints/bootstrap-py312.txt
