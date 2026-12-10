@@ -47,6 +47,7 @@ most of the story.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 import sqlite3
 
@@ -335,8 +336,101 @@ def _build(
         return None
     observed_now = datetime.now(UTC) if now is None else now
     observed_at = run_controls.stamp(observed_now)
+    window = _event_window(conn, issue_id, actor=actor, before=before)
+    # --- the handoff lane: the owning record for yields that carried one ----
+    handoff_history = claim_handoffs.list_handoffs(
+        conn, issue_id, limit=HANDOFF_WINDOW, before_event_id=before
+    )
+    handoffs = handoff_history["items"]
+    # The runs whose controls and check-ins a page may tell: every run on the
+    # visible trail (a page keeps those told with its own events).
+    run_ids = _trail_runs(conn, issue_id, actor=actor)
+    run_ids.update(str(event["run_id"]) for event in window.events if event["run_id"])
 
-    # --- the issue's own trail, gated exactly like the history page ---------
+    items, unclassified = _event_items(
+        conn, issue, issue_id, window.events, handoffs, actor=actor
+    )
+    items.extend(_handoff_items(handoffs, issue_id))
+    # --- run controls, through the owning surface's visibility --------------
+    can_see_controls = actor is not None and (
+        identity.is_admin(actor) or bool(actor.get("is_agent"))
+    )
+    controls_clipped = False
+    if actor is not None and can_see_controls:
+        control_items, controls_clipped = _run_control_items(
+            conn, actor, sorted(run_ids), window, now=observed_now
+        )
+        items.extend(control_items)
+    # --- check-ins: the admin cockpit's lane, shown to no one else ----------
+    can_see_checkins = actor is not None and identity.is_admin(actor)
+    if can_see_checkins:
+        items.extend(_checkin_items(conn, sorted(run_ids), window, now=observed_now))
+
+    page, clipped, next_before = _paged(
+        items, limit=limit, collapse=collapse, floor=window.floor
+    )
+    return {
+        "schema": SCHEMA,
+        "issue_id": issue_id,
+        # The single clock every derived freshness in this response used.
+        "observed_at": observed_at,
+        "items": page,
+        "limit": limit,
+        "clipped": clipped,
+        "next_before": next_before,
+        "window": {
+            "event_limit": EVENT_WINDOW,
+            "events_clipped": window.clipped,
+            "handoff_limit": HANDOFF_WINDOW,
+            "handoffs_clipped": bool(handoff_history["clipped"]),
+            "controls_per_run_limit": CONTROLS_PER_RUN_LIMIT,
+            "controls_clipped": controls_clipped,
+            # Visible events the narrative deliberately did not type — the
+            # fail-closed count that keeps unknown signals out of the story.
+            "unclassified_events": unclassified,
+        },
+        "visibility": {
+            # Which lanes this actor may see at all, per the owning surfaces.
+            "run_controls": can_see_controls,
+            "checkins": can_see_checkins,
+        },
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _EventWindow:
+    """The part of the issue's trail one page reads, and where lane items sit in it."""
+
+    events: list[dict]
+    clipped: bool
+    # The oldest event this page reads, when older ones are left for the next
+    # (0: the window reaches the first visible event).
+    floor: int
+    stamps: list[tuple[str, int]]
+    # The newest visible event below the window: a lane item at or before its
+    # moment is told with an older event, on an older page.
+    below_at: str | None
+    # A lane item newer than every event leads the newest page, just above its
+    # newest event; a page below `before` tells none (a newer page did).
+    top: int
+    before: int | None
+
+    def lane_anchor(self, at: object) -> int | None:
+        """The event a run control or check-in is told with: the first of this
+        page at or after its moment. None: another page tells it."""
+        moment = str(at)
+        later = [eid for when, eid in self.stamps if when >= moment]
+        if not later:
+            return self.top if self.before is None else None
+        if self.below_at is not None and moment <= self.below_at:
+            return None
+        return min(later)
+
+
+def _event_window(
+    conn: sqlite3.Connection, issue_id: int, *, actor: dict | None, before: int | None
+) -> _EventWindow:
+    """The issue's own trail below ``before``, gated exactly like the history page."""
     rows = activity.list_activity(
         conn,
         target_kind="issue",
@@ -345,141 +439,148 @@ def _build(
         limit=EVENT_WINDOW + 1,
         actor=actor,
     )
-    events_clipped = len(rows) > EVENT_WINDOW
+    clipped = len(rows) > EVENT_WINDOW
     events = rows[:EVENT_WINDOW]
-    # The oldest event this page reads, when older ones are left for the next
-    # (0: the window reaches the first visible event).
-    floor = int(events[-1]["id"]) if events_clipped else 0
     stamps = [(str(event["created_at"]), int(event["id"])) for event in events]
-    # The newest visible event below the window: a lane item at or before its
-    # moment is told with an older event, on an older page.
-    below_at = str(rows[EVENT_WINDOW]["created_at"]) if events_clipped else None
-    # A lane item newer than every event leads the newest page, just above its
-    # newest event; a page below `before` tells none (a newer page did).
-    top = max((eid for _, eid in stamps), default=0) + 1
-
-    def lane_anchor(at: object) -> int | None:
-        """The event a run control or check-in is told with: the first of this
-        page at or after its moment. None: another page tells it."""
-        moment = str(at)
-        later = [eid for when, eid in stamps if when >= moment]
-        if not later:
-            return top if before is None else None
-        if below_at is not None and moment <= below_at:
-            return None
-        return min(later)
-
-    # --- the handoff lane: the owning record for yields that carried one ----
-    handoff_history = claim_handoffs.list_handoffs(
-        conn, issue_id, limit=HANDOFF_WINDOW, before_event_id=before
+    return _EventWindow(
+        events=events,
+        clipped=clipped,
+        floor=int(events[-1]["id"]) if clipped else 0,
+        stamps=stamps,
+        below_at=str(rows[EVENT_WINDOW]["created_at"]) if clipped else None,
+        top=max((eid for _, eid in stamps), default=0) + 1,
+        before=before,
     )
-    handoffs = handoff_history["items"]
-    handoff_by_yield_event = {h["yielded"]["event_id"]: h for h in handoffs}
-    handoff_by_resume_event = {
-        h["resumed"]["event_id"]: h for h in handoffs if h["resumed"] is not None
-    }
 
+
+def _event_items(
+    conn: sqlite3.Connection,
+    issue: dict,
+    issue_id: int,
+    events: list[dict],
+    handoffs: list[dict],
+    *,
+    actor: dict | None,
+) -> tuple[list[dict], int]:
+    """The items the issue's own events tell, and how many events none tells."""
+    told_yields = {h["yielded"]["event_id"] for h in handoffs}
+    told_resumes = {
+        h["resumed"]["event_id"] for h in handoffs if h["resumed"] is not None
+    }
     items: list[dict] = []
     unclassified = 0
-    # The runs whose controls and check-ins a page may tell: every run on the
-    # visible trail (a page keeps those told with its own events).
-    run_ids = _trail_runs(conn, issue_id, actor=actor)
     for event in events:
-        if event["run_id"]:
-            run_ids.add(str(event["run_id"]))
-        verb = event["verb"]
-        base = {
-            "at": event["created_at"],
-            "actor": _actor_ref(event["actor_id"], event["actor_name"]),
-            "run_id": event["run_id"],
-            "source": {"kind": "activity", "id": event["id"]},
-            "via": f"GET /activity?target_kind=issue&target_id={issue_id}",
-        }
-        if verb in _CLAIM_VERBS:
-            items.append(
-                {
-                    **base,
-                    "signal": SIGNAL_CLAIM,
-                    "state": None,
-                    "summary": f"{event['actor_name']} {verb.replace('_', ' ')} "
-                    f"({event['detail']})",
-                    _VERB: verb,
-                    _DETAIL: event["detail"],
-                }
-            )
-        elif verb == _RELEASE_VERB:
-            items.append(
-                {
-                    **base,
-                    "signal": SIGNAL_CLAIM,
-                    "state": None,
-                    "summary": f"{event['actor_name']} released another account's "
-                    f"lease ({event['detail']})",
-                }
-            )
-        elif verb == _COMPLETE_VERB:
-            report = lease_commands.reported_completion(event)
-            items.append(
-                {
-                    **base,
-                    "signal": SIGNAL_OUTCOME,
-                    "state": "claim_completed",
-                    "summary": (
-                        _reported_completion_summary(event["actor_name"], report)
-                        if report is not None
-                        else f"{event['actor_name']} completed the claim ({event['detail']})"
-                    ),
-                    **({"reported_completion": report} if report is not None else {}),
-                    **(
-                        {"evidence_checks": checks}
-                        if (
-                            checks := completion_evidence.evidence_checks(
-                                conn, issue_id, report
-                            )
-                        )
-                        is not None
-                        else {}
-                    ),
-                    **(
-                        {"checklist_coverage": covered}
-                        if (
-                            covered := definition_of_done.coverage(
-                                conn, issue["project_id"], actor=actor, report=report
-                            )
-                        )
-                        is not None
-                        else {}
-                    ),
-                }
-            )
-        elif verb == _YIELD_VERB and event["id"] not in handoff_by_yield_event:
-            # A yield with no handoff ends the run's involvement — an outcome.
-            # A yield WITH one is told by the handoff lane below.
-            items.append(
-                {
-                    **base,
-                    "signal": SIGNAL_OUTCOME,
-                    "state": "claim_yielded",
-                    "summary": f"{event['actor_name']} yielded the claim "
-                    f"without a handoff ({event['detail']})",
-                }
-            )
-        elif verb == _EDIT_VERB:
-            items.append(_edit_item(conn, base, event, issue_id))
-        elif verb == _YIELD_VERB or verb == _RESUME_VERB:
-            # Classified, but narrated by the handoff lane's own record.
-            if verb == _RESUME_VERB and event["id"] not in handoff_by_resume_event:
-                # A resume event whose handoff fell outside the handoff window:
-                # fail closed to the plain event rather than invent the link.
+        item = _event_item(
+            conn, issue, issue_id, event, actor=actor, told_yields=told_yields
+        )
+        if item is not None:
+            # Every item so far is its event's own.
+            item[_ANCHOR] = item[_FLOOR] = int(item["source"]["id"])
+            item[_KIND] = _OWN
+            items.append(item)
+        elif event["verb"] == _RESUME_VERB:
+            # Classified, but narrated by the handoff lane's own record. A resume
+            # event whose handoff fell outside the handoff window fails closed to
+            # the plain event rather than invent the link.
+            if event["id"] not in told_resumes:
                 unclassified += 1
-        else:
+        elif event["verb"] != _YIELD_VERB:
+            # A yield with a handoff is told by the handoff lane; anything
+            # else the narrative does not type.
             unclassified += 1
+    return items, unclassified
 
-    for item in items:
-        # Every item so far is its event's own.
-        item[_ANCHOR] = item[_FLOOR] = int(item["source"]["id"])
-        item[_KIND] = _OWN
 
+def _event_item(
+    conn: sqlite3.Connection,
+    issue: dict,
+    issue_id: int,
+    event: dict,
+    *,
+    actor: dict | None,
+    told_yields: set,
+) -> dict | None:
+    """The item one event of the trail tells, or None when it tells none itself."""
+    verb = event["verb"]
+    base = {
+        "at": event["created_at"],
+        "actor": _actor_ref(event["actor_id"], event["actor_name"]),
+        "run_id": event["run_id"],
+        "source": {"kind": "activity", "id": event["id"]},
+        "via": f"GET /activity?target_kind=issue&target_id={issue_id}",
+    }
+    if verb in _CLAIM_VERBS:
+        return {
+            **base,
+            "signal": SIGNAL_CLAIM,
+            "state": None,
+            "summary": f"{event['actor_name']} {verb.replace('_', ' ')} "
+            f"({event['detail']})",
+            _VERB: verb,
+            _DETAIL: event["detail"],
+        }
+    if verb == _RELEASE_VERB:
+        return {
+            **base,
+            "signal": SIGNAL_CLAIM,
+            "state": None,
+            "summary": f"{event['actor_name']} released another account's "
+            f"lease ({event['detail']})",
+        }
+    if verb == _COMPLETE_VERB:
+        return _completion_item(conn, issue, issue_id, event, base, actor=actor)
+    if verb == _YIELD_VERB and event["id"] not in told_yields:
+        # A yield with no handoff ends the run's involvement — an outcome.
+        # A yield WITH one is told by the handoff lane.
+        return {
+            **base,
+            "signal": SIGNAL_OUTCOME,
+            "state": "claim_yielded",
+            "summary": f"{event['actor_name']} yielded the claim "
+            f"without a handoff ({event['detail']})",
+        }
+    if verb == _EDIT_VERB:
+        return _edit_item(conn, base, event, issue_id)
+    return None
+
+
+def _completion_item(
+    conn: sqlite3.Connection,
+    issue: dict,
+    issue_id: int,
+    event: dict,
+    base: dict,
+    *,
+    actor: dict | None,
+) -> dict:
+    """A completed claim: its report, the evidence checks and the checklist."""
+    report = lease_commands.reported_completion(event)
+    item = {
+        **base,
+        "signal": SIGNAL_OUTCOME,
+        "state": "claim_completed",
+        "summary": (
+            _reported_completion_summary(event["actor_name"], report)
+            if report is not None
+            else f"{event['actor_name']} completed the claim ({event['detail']})"
+        ),
+    }
+    if report is not None:
+        item["reported_completion"] = report
+    checks = completion_evidence.evidence_checks(conn, issue_id, report)
+    if checks is not None:
+        item["evidence_checks"] = checks
+    covered = definition_of_done.coverage(
+        conn, issue["project_id"], actor=actor, report=report
+    )
+    if covered is not None:
+        item["checklist_coverage"] = covered
+    return item
+
+
+def _handoff_items(handoffs: list[dict], issue_id: int) -> list[dict]:
+    """Each handoff, told at its yield, and the evidence it carried."""
+    items: list[dict] = []
     for handoff in handoffs:
         yielded = handoff["yielded"]
         at_yield = {
@@ -529,85 +630,103 @@ def _build(
                     _KIND: _EVIDENCE,
                 }
             )
+    return items
 
-    # --- run controls, through the owning surface's visibility --------------
-    can_see_controls = actor is not None and (
-        identity.is_admin(actor) or bool(actor.get("is_agent"))
-    )
-    controls_clipped = False
-    if actor is not None and can_see_controls:
-        for run_id in sorted(run_ids):
-            controls = run_control_commands.readable_controls(
-                conn,
-                actor=actor,
-                run_id=run_id,
-                limit=CONTROLS_PER_RUN_LIMIT + 1,
-                now=observed_now,
-            )
-            controls_clipped = controls_clipped or (
-                len(controls) > CONTROLS_PER_RUN_LIMIT
-            )
-            for control in controls[:CONTROLS_PER_RUN_LIMIT]:
-                anchor = lane_anchor(control["created_at"])
-                if anchor is None:
-                    continue
-                open_ask = control["state"] in _ASK_STATES
-                items.append(
-                    {
-                        "signal": SIGNAL_ASK if open_ask else SIGNAL_RUN_CONTROL,
-                        "at": control["created_at"],
-                        "actor": _actor_ref(
-                            control["requested_by"], control["requested_by_name"]
-                        ),
-                        "run_id": control["run_id"],
-                        "state": control["state"],
-                        "summary": (
-                            f"{control['kind']} for run {control['run_id']} — "
-                            f"{control['state']}"
-                        ),
-                        "source": {"kind": "run_control", "id": control["id"]},
-                        "via": f"GET /run-controls/{control['id']}",
-                        _ANCHOR: anchor,
-                        _FLOOR: anchor,
-                        _KIND: _LANE,
-                    }
-                )
 
-    # --- check-ins: the admin cockpit's lane, shown to no one else ----------
-    can_see_checkins = actor is not None and identity.is_admin(actor)
-    if can_see_checkins:
-        checkins = agent_run_checkins.list_checkins_for_runs(
-            conn, run_ids=sorted(run_ids), now=observed_now
+def _run_control_items(
+    conn: sqlite3.Connection,
+    actor: dict,
+    run_ids: list[str],
+    window: _EventWindow,
+    *,
+    now: datetime,
+) -> tuple[list[dict], bool]:
+    """The run controls of these runs this page tells, and whether any run had
+    more than the per-run limit."""
+    items: list[dict] = []
+    clipped = False
+    for run_id in run_ids:
+        controls = run_control_commands.readable_controls(
+            conn,
+            actor=actor,
+            run_id=run_id,
+            limit=CONTROLS_PER_RUN_LIMIT + 1,
+            now=now,
         )
-        for run_id in sorted(checkins):
-            for checkin in checkins[run_id]:
-                anchor = lane_anchor(checkin["last_seen_at"])
-                if anchor is None:
-                    continue
-                items.append(
-                    {
-                        "signal": SIGNAL_CHECKIN,
-                        "at": checkin["last_seen_at"],
-                        "actor": _actor_ref(checkin["agent_id"], None),
-                        "run_id": checkin["run_id"],
-                        "state": checkin["reporting_state"],
-                        "summary": (
-                            f"run {checkin['run_id']} last reported "
-                            f"{checkin['age_seconds']}s before observed_at "
-                            f"({checkin['reporting_state']})"
-                        ),
-                        "source": {
-                            "kind": "agent_run_checkin",
-                            "id": checkin["run_id"],
-                            "agent_id": checkin["agent_id"],
-                        },
-                        "via": "GET /activity/agent-runs",
-                        _ANCHOR: anchor,
-                        _FLOOR: anchor,
-                        _KIND: _LANE,
-                    }
-                )
+        clipped = clipped or (len(controls) > CONTROLS_PER_RUN_LIMIT)
+        for control in controls[:CONTROLS_PER_RUN_LIMIT]:
+            anchor = window.lane_anchor(control["created_at"])
+            if anchor is None:
+                continue
+            open_ask = control["state"] in _ASK_STATES
+            items.append(
+                {
+                    "signal": SIGNAL_ASK if open_ask else SIGNAL_RUN_CONTROL,
+                    "at": control["created_at"],
+                    "actor": _actor_ref(
+                        control["requested_by"], control["requested_by_name"]
+                    ),
+                    "run_id": control["run_id"],
+                    "state": control["state"],
+                    "summary": (
+                        f"{control['kind']} for run {control['run_id']} — "
+                        f"{control['state']}"
+                    ),
+                    "source": {"kind": "run_control", "id": control["id"]},
+                    "via": f"GET /run-controls/{control['id']}",
+                    _ANCHOR: anchor,
+                    _FLOOR: anchor,
+                    _KIND: _LANE,
+                }
+            )
+    return items, clipped
 
+
+def _checkin_items(
+    conn: sqlite3.Connection,
+    run_ids: list[str],
+    window: _EventWindow,
+    *,
+    now: datetime,
+) -> list[dict]:
+    """The check-ins of these runs this page tells."""
+    items: list[dict] = []
+    checkins = agent_run_checkins.list_checkins_for_runs(conn, run_ids=run_ids, now=now)
+    for run_id in sorted(checkins):
+        for checkin in checkins[run_id]:
+            anchor = window.lane_anchor(checkin["last_seen_at"])
+            if anchor is None:
+                continue
+            items.append(
+                {
+                    "signal": SIGNAL_CHECKIN,
+                    "at": checkin["last_seen_at"],
+                    "actor": _actor_ref(checkin["agent_id"], None),
+                    "run_id": checkin["run_id"],
+                    "state": checkin["reporting_state"],
+                    "summary": (
+                        f"run {checkin['run_id']} last reported "
+                        f"{checkin['age_seconds']}s before observed_at "
+                        f"({checkin['reporting_state']})"
+                    ),
+                    "source": {
+                        "kind": "agent_run_checkin",
+                        "id": checkin["run_id"],
+                        "agent_id": checkin["agent_id"],
+                    },
+                    "via": "GET /activity/agent-runs",
+                    _ANCHOR: anchor,
+                    _FLOOR: anchor,
+                    _KIND: _LANE,
+                }
+            )
+    return items
+
+
+def _paged(
+    items: list[dict], *, limit: int, collapse: bool, floor: int
+) -> tuple[list[dict], bool, int | None]:
+    """The page of items, whether more follow, and the event to read on below."""
     # Newest first, in the order of the events the items belong to; within one
     # event its own item, then evidence, then the lane items up to it, each by
     # moment, then the fixed signal rank, then the source.
@@ -636,29 +755,4 @@ def _build(
     for item in items:
         for key in _PRIVATE:
             item.pop(key, None)
-    return {
-        "schema": SCHEMA,
-        "issue_id": issue_id,
-        # The single clock every derived freshness in this response used.
-        "observed_at": observed_at,
-        "items": page,
-        "limit": limit,
-        "clipped": bool(rest),
-        "next_before": next_before,
-        "window": {
-            "event_limit": EVENT_WINDOW,
-            "events_clipped": events_clipped,
-            "handoff_limit": HANDOFF_WINDOW,
-            "handoffs_clipped": bool(handoff_history["clipped"]),
-            "controls_per_run_limit": CONTROLS_PER_RUN_LIMIT,
-            "controls_clipped": controls_clipped,
-            # Visible events the narrative deliberately did not type — the
-            # fail-closed count that keeps unknown signals out of the story.
-            "unclassified_events": unclassified,
-        },
-        "visibility": {
-            # Which lanes this actor may see at all, per the owning surfaces.
-            "run_controls": can_see_controls,
-            "checkins": can_see_checkins,
-        },
-    }
+    return page, bool(rest), next_before
