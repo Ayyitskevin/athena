@@ -1,7 +1,12 @@
 # Python dependency constraints and advisory evidence
 
 `ci-py312.txt` pins the external runtime, development, and MCP dependency set
-used by Athena's Linux/Python 3.12 CI job, including the PyPA build frontend.
+used by Athena's Linux CI, including the PyPA build frontend. It is one graph
+for every supported interpreter, 3.12, 3.13 and 3.14: CI installs it on each and
+fails when `pip freeze` there differs from it, so a package that resolves
+differently on one interpreter is found on the pull request that brings it. The
+file keeps its name; the day the graphs diverge, each interpreter gets a file of
+its own. `bootstrap-py312.txt` hash-pins `pip`, whose one wheel serves all three.
 `pyproject.toml` remains the source of package requirements; the constraints file
 limits which versions pip may choose without causing every listed package to be
 installed.
@@ -12,7 +17,9 @@ installs the graph. Setuptools is not an application/runtime constraint: its
 exact `pyproject.toml` build-system pin is mirrored in the separate
 hash-verified evidence-tool lock described below.
 
-To refresh the CI graph, use a clean Python 3.12 virtual environment on Linux:
+To refresh the CI graph, use a clean Python 3.12 virtual environment on Linux
+(the oldest supported, so a package that has dropped 3.12 cannot be chosen), then
+check the result installs and freezes the same on 3.13 and 3.14:
 
 ```bash
 constraint_env=$(mktemp -d /tmp/athena-constraints.XXXXXX)

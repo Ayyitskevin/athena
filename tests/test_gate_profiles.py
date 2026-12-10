@@ -117,7 +117,7 @@ def _assert_ci_check_inventory(workflow_text):
         step.get("name") == "Verify exact test inventory and combined coverage floors"
         for step in combine
     )
-    assert set(workflow["jobs"]) == {"coverage", "test", "container", "audit"}
+    assert set(workflow["jobs"]) == {"coverage", "suite", "test", "container", "audit"}
 
 
 def test_missing_executable_is_not_reported_as_run(capsys):
@@ -282,6 +282,7 @@ jobs:
       - uses: actions/checkout@1111111111111111111111111111111111111111
       - name: Lint
         run: .venv/bin/python -m ruff check .
+  suite: {}
   test:
     steps:
       - name: Verify exact test inventory and combined coverage floors

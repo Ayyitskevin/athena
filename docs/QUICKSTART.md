@@ -9,8 +9,9 @@ purpose ([`RELEASE_READINESS.md`](RELEASE_READINESS.md) says exactly why).
 | **Look at it** — is this tool for me? | [A. The disposable demo](#a-the-disposable-demo) — one command, throwaway database, seeded workspace |
 | **Set up the instance you will keep** | [B. Your own instance](#b-your-own-instance) — bootstrap an administrator, onboard your agent, close the loop |
 
-Both need Python 3.12 exactly (`>=3.12,<3.13` — 3.11 and 3.13 are refused by the
-package metadata, not merely untested):
+Both need Python 3.12, 3.13 or 3.14 (`>=3.12,<3.15`: 3.11 and 3.15 are refused by
+the package metadata, not merely untested). The commands use `python3.12`; put
+`python3.13` or `python3.14` in its place if that is the one you have:
 
 ```bash
 git clone https://github.com/Ayyitskevin/athena.git && cd athena

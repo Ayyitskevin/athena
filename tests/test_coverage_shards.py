@@ -25,7 +25,9 @@ def test_required_test_gate_requires_every_coverage_shard():
     assert "coverage" in jobs, "instrumented suites need isolated, bounded workers"
     assert jobs["coverage"]["strategy"]["matrix"]["shard"] == [0, 1, 2, 3]
     assert jobs["coverage"]["strategy"]["fail-fast"] is False
-    assert jobs["test"]["needs"] == ["coverage"]
+    # The required check also waits for the suite on the newer supported
+    # interpreters (tests/test_scheduled_failure_report.py holds that job).
+    assert jobs["test"]["needs"] == ["coverage", "suite"]
     assert jobs["test"]["if"] == "${{ always() }}"
     steps = jobs["test"]["steps"]
     assert steps[0]["env"]["SHARD_RESULT"] == "${{ needs.coverage.result }}"

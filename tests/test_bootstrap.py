@@ -17,6 +17,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tomllib
+
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.sh"
@@ -53,11 +56,31 @@ def test_the_bootstrap_installs_exactly_as_contributing_documents():
     documented = _documented_setup()
     assert documented[0] == "python3.12 -m venv .venv"
     assert documented[-1].endswith("| diff -u constraints/ci-py312.txt -")
-    script = _commands(BOOTSTRAP.read_text())
+    # The script builds .venv with the oldest supported interpreter it finds,
+    # which is the documented python3.12 wherever that is installed.
+    script = [
+        command.replace('"$python" -m venv', "python3.12 -m venv")
+        for command in _commands(BOOTSTRAP.read_text())
+    ]
     positions = [script.index(command) for command in documented]
     assert positions == sorted(positions), "the bootstrap runs the steps out of order"
     # Nothing else installs: every pip command in the script is a documented one.
     assert [c for c in script if " -m pip " in c] == documented[1:]
+
+
+def test_the_bootstrap_tries_every_supported_interpreter_oldest_first():
+    """A checkout on a machine with only a newer supported Python still
+    bootstraps, and one with several builds .venv on the oldest, the version
+    the lint and type checks target. The list is the package's own range."""
+    requires = SpecifierSet(
+        tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+            "requires-python"
+        ]
+    )
+    supported = [f"python3.{m}" for m in range(10, 20) if requires.contains(f"3.{m}")]
+    loop = re.search(r"^for candidate in (.*); do$", BOOTSTRAP.read_text(), re.M)
+    assert loop, "the bootstrap no longer chooses its interpreter"
+    assert loop.group(1).split() == supported
 
 
 def test_the_bootstrap_hashes_every_file_that_decides_the_install():

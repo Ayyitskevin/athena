@@ -5,12 +5,14 @@ description = "Self-hosted operator workspace: docs, tasks, and cross-links — 
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Web Environment",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Office/Business :: Groupware",
 ]
 # Upper bounds are load-bearing, for exactly the reason recorded under [mcp] below:
@@ -124,6 +126,8 @@ athena = [
 ]
 
 [tool.ruff]
+# The oldest supported interpreter: code that 3.12 cannot run fails here, on
+# every version CI tests.
 target-version = "py312"
 
 [tool.ruff.lint]

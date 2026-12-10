@@ -181,63 +181,55 @@ def test_pins_runs_cis_own_audit_steps_every_day_and_writes_nothing():
     ]
 
 
-# --- the daily run on interpreters Athena does not yet support ---------------
+# --- every supported interpreter, on every pull request -----------------------
 
 
-def test_newer_python_runs_the_suite_daily_on_versions_the_package_excludes():
-    """WHY (Z25): only Python 3.12 was ever run. The suite now runs daily on
-    the next two, from the same pinned set, so an incompatibility is known
-    when it arrives. It tests; it does not widen what is supported."""
-    newer = _workflow("newer-python.yml")
-    assert set(newer[True]) == {"schedule", "workflow_dispatch"}
-    (schedule,) = newer[True]["schedule"]
-    assert schedule["cron"].split()[2:] == ["*", "*", "*"], "it runs every day"
-    assert newer["permissions"] == {"contents": "read"}
-    (job,) = newer["jobs"].values()
-    assert "permissions" not in job
-    assert job["strategy"]["fail-fast"] is False
-    versions = job["strategy"]["matrix"]["python-version"]
-    assert versions == ["3.13", "3.14"]
-
-    # None of them is a version the package accepts. When one becomes
-    # supported it leaves this job for CI, with a pinned set of its own.
-    requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"][
-        "requires-python"
+def test_ci_runs_the_suite_on_every_supported_interpreter():
+    """WHY: the package declares the interpreters it supports
+    (requires-python), and a version is supported because CI runs it. The
+    coverage shards and the checks run on the oldest, 3.12; the suite job runs
+    the whole suite on every newer one the package accepts, from the same
+    pinned set, and the required `test` check fails unless both pass."""
+    requires = SpecifierSet(
+        tomllib.loads((REPO / "pyproject.toml").read_text())["project"][
+            "requires-python"
+        ]
+    )
+    supported = [
+        f"3.{minor}" for minor in range(10, 20) if requires.contains(f"3.{minor}")
     ]
-    accepted = SpecifierSet(requires)
-    assert not [version for version in versions if accepted.contains(version)]
+    assert supported[0] == "3.12", supported
 
-    # The install is CI's, step for step, on the pinned set CI uses.
-    ci = {
-        step["name"]: step
-        for step in _workflow("ci.yml")["jobs"]["coverage"]["steps"]
-        if "name" in step
+    jobs = _workflow("ci.yml")["jobs"]
+    coverage = {
+        step["name"]: step for step in jobs["coverage"]["steps"] if "name" in step
     }
-    steps = {step["name"]: step for step in job["steps"] if "name" in step}
+    suite = jobs["suite"]
+    assert suite["strategy"]["fail-fast"] is False
+    assert suite["strategy"]["matrix"]["python-version"] == supported[1:]
+
+    # The install is the coverage job's, step for step, on the pinned set
+    # it uses, and the freeze must match that set on each interpreter.
+    steps = {step["name"]: step for step in suite["steps"] if "name" in step}
     for shared in (
         "Create isolated test environment",
         "Install hash-verified package installer",
+        "Install test extras (including MCP)",
         "Verify pinned dependency set",
     ):
-        assert steps[shared] == ci[shared], shared
-    install = " ".join(
-        steps["Install the pinned set on an interpreter the package excludes"][
-            "run"
-        ].split()
-    )
-    assert install == ci["Install test extras (including MCP)"]["run"].replace(
-        "pip install ", "pip install --ignore-requires-python "
-    )
-    # The whole suite but the one file that builds release evidence, which
-    # refuses an interpreter the wheel excludes.
-    assert steps["Run the suite"]["run"] == (
-        ".venv/bin/python -m pytest -q -n 4 --deselect tests/test_wheel_evidence.py"
-    )
+        assert steps[shared] == coverage[shared], shared
+    # The whole suite, nothing deselected.
+    assert steps["Run the suite"]["run"] == ".venv/bin/python -m pytest -q -n 4"
+
+    # The required check waits for the suite and refuses anything but success.
+    test = jobs["test"]
+    assert set(test["needs"]) == {"coverage", "suite"}
+    (guard,) = [step for step in test["steps"] if "SUITE_RESULT" in step.get("env", {})]
+    assert guard["env"]["SUITE_RESULT"] == "${{ needs.suite.result }}"
+    assert guard["run"] == 'test "$SUITE_RESULT" = success'
 
 
-@pytest.mark.parametrize(
-    "name", ["newer-python.yml", "pins.yml", "report-scheduled-failure.yml"]
-)
+@pytest.mark.parametrize("name", ["pins.yml", "report-scheduled-failure.yml"])
 def test_the_new_workflows_take_no_secret_but_the_runs_own_token(name):
     text = (WORKFLOWS / name).read_text()
     assert "secrets." not in text

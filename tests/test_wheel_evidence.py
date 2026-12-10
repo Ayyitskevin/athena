@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tomllib
 from types import SimpleNamespace
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -23,6 +24,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check_wheel_evidence.py"
+#: The interpreters the package supports, as it declares them: every synthetic
+#: wheel and sdist below carries this range, so the evidence checks accept the
+#: interpreter the suite runs on, whichever supported one that is.
+SUPPORTED_PYTHON = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+    "requires-python"
+]
+#: A range that excludes the running interpreter, whichever it is.
+NEWER_THAN_RUNNING = f">={sys.version_info.major}.{sys.version_info.minor + 1}"
 SPEC = importlib.util.spec_from_file_location("athena_check_wheel_evidence", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 check_wheel_evidence = importlib.util.module_from_spec(SPEC)
@@ -40,7 +49,7 @@ def _write_wheel(
     *,
     name: str = "athena",
     version: str = "0.1.0a1",
-    requires_python: str = ">=3.12,<3.13",
+    requires_python: str = SUPPORTED_PYTHON,
     requires: tuple[str, ...] = (),
     extras: tuple[str, ...] = ("mcp",),
     extra_members: tuple[tuple[str, bytes, int | None], ...] = (),
@@ -215,7 +224,7 @@ def test_valid_sdist_is_bound_to_wheel_metadata(tmp_path):
     [
         ({"name": "other"}, "does not identify Athena"),
         ({"version": "9"}, "versions differ"),
-        ({"requires_python": ">=3.13"}, "excludes"),
+        ({"requires_python": NEWER_THAN_RUNNING}, "excludes"),
         ({"bad_record_hash": True}, "hash mismatch"),
         (
             {"extra_members": (("../escape", b"x", None),)},
@@ -401,8 +410,7 @@ def test_sdist_rejects_hidden_oversized_pax_metadata(tmp_path):
     metadata = (
         b"Metadata-Version: 2.4\n"
         b"Name: athena\n"
-        b"Version: 0.1.0a1\n"
-        b"Requires-Python: >=3.12,<3.13\n\n"
+        b"Version: 0.1.0a1\n" + f"Requires-Python: {SUPPORTED_PYTHON}\n\n".encode()
     )
     sdist = tmp_path / "athena-0.1.0a1.tar.gz"
     with tarfile.open(sdist, "w:gz", format=tarfile.PAX_FORMAT) as archive:
@@ -449,7 +457,7 @@ def _runtime_fixture(
         path=wheel_path,
         name="athena",
         version="0.1.0a1",
-        requires_python=">=3.12,<3.13",
+        requires_python=SUPPORTED_PYTHON,
         requires=(
             "dep[feature]>=1",
             "base-only; extra != 'mcp'",
@@ -814,7 +822,7 @@ def test_candidate_interpreter_binds_cpython_version_platform_and_site(
     assert (
         check_wheel_evidence._site_packages_from_python(
             python,
-            requires_python=">=3.12,<3.13",
+            requires_python=SUPPORTED_PYTHON,
         )
         == site_packages
     )
@@ -864,7 +872,7 @@ def test_candidate_interpreter_rejects_identity_drift(tmp_path, monkeypatch, def
     with pytest.raises(ValueError):
         check_wheel_evidence._site_packages_from_python(
             python,
-            requires_python=">=3.12,<3.13",
+            requires_python=SUPPORTED_PYTHON,
         )
 
 
@@ -901,7 +909,7 @@ def test_candidate_interpreter_rejects_non_cpython_verifier(tmp_path, monkeypatc
     with pytest.raises(ValueError, match="verifier is not CPython"):
         check_wheel_evidence._site_packages_from_python(
             python,
-            requires_python=">=3.12,<3.13",
+            requires_python=SUPPORTED_PYTHON,
         )
 
 
