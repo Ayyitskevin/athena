@@ -1,1 +1,0 @@
-- The desk has `work.sub_issues_done`: open issues the reader created or is assigned whose every sub-issue is done, each a first move ("check it and close it").

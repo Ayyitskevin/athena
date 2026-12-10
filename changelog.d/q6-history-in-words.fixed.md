@@ -1,1 +1,0 @@
-- An issue's history says its verbs in words ("asked for approval", "set parent") and a completion without its generation hash; a claim fenced with no root named reads "paths fenced as written, root unknown".

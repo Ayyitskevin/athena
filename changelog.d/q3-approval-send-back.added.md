@@ -1,1 +1,0 @@
-- An operator can send an approval request back ("not yet", with a note) as well as approve or reject it. The requester's next attempt answers 409 `approval_sent_back` with the note once; the attempt after it asks again. A plain rejection stays permanent.
