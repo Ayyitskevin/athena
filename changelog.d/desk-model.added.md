@@ -8,5 +8,5 @@
   reader gets the same bytes as before, key for key; a test holds that, and
   the response-field guard fails the suite if the model ever drops a key.
   `docs/DESK.md` gains "Every field, as served", a field reference generated
-  from the model by `scripts/generate_agent_api.py`, whose `--check` fails
-  when the two disagree.
+  from the model by `scripts/generate_agent_api.py`; the suite fails when the
+  two disagree.

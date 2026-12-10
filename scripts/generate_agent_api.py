@@ -405,15 +405,14 @@ def render_answer_glossary() -> str:
     return answer_glossary.render()
 
 
-def render_desk_doc(text: str | None = None) -> str:
+def render_desk_doc() -> str:
     """docs/DESK.md with its field reference regenerated from the desk's model."""
     sys.path.insert(0, str(REPO / "src"))
     from athena.aegis import desk_models  # after sys.path
 
-    current = DESK_DOC.read_text() if text is None else text
     try:
         return generated_blocks.splice(
-            current,
+            DESK_DOC.read_text(),
             {DESK_FIELDS: desk_models.render_fields()},
             prefix="desk:",
             source=SOURCE,

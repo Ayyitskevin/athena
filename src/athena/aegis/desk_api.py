@@ -8,11 +8,12 @@ story: you get yours.
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from fastapi.exceptions import ResponseValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from athena.aegis import (
     answer_glossary,
@@ -76,8 +77,11 @@ def read_office(
 
 
 #: The desk as the route serializes it, for the lean answer: lean is taken over
-#: exactly the bytes the full answer would have been.
+#: exactly the values the full answer would have carried, and leaves through the
+#: same JSON encoder, so a lean answer differs from the full one only by what
+#: lean removes.
 _DESK: TypeAdapter[DeskOut] = TypeAdapter(DeskOut)
+_ANSWER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 @router.get("/desk", response_model=DeskOut)
@@ -91,7 +95,7 @@ def read_desk(
     ),
     actor: dict = Depends(current_actor),
     conn: sqlite3.Connection = Depends(get_conn),
-) -> dict | JSONResponse:
+) -> dict | Response:
     # Served through DeskOut (aegis/desk_models.py), which declares the desk's
     # own parts and carries the rows other surfaces build as they built them,
     # so no shape is declared twice. Every timestamp leaves in one shape and
@@ -109,10 +113,17 @@ def read_desk(
             signals["notifications"], compact=True
         )
     if lean:
-        full = _DESK.dump_python(
-            _DESK.validate_python(desk), mode="json", by_alias=True
+        try:
+            full = _DESK.dump_python(
+                _DESK.validate_python(desk), mode="json", by_alias=True
+            )
+        except ValidationError as exc:
+            # As the full answer fails when the desk is not what DeskOut declares.
+            raise ResponseValidationError(exc.errors(), body=desk) from exc
+        return Response(
+            _ANSWER.dump_json(answer_glossary.lean(full)),
+            media_type="application/json",
         )
-        return JSONResponse(answer_glossary.lean(full))
     return desk
 
 

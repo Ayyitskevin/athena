@@ -30,9 +30,19 @@ from athena.core.users_api import BudgetOut
 Open = dict[str, Any]
 
 
-def _absent_when_unset() -> Any:
-    """A key the builder sets only sometimes: left out of the answer when unset."""
-    return Field(default=None, exclude_if=lambda value: value is None)
+def _absent_when_unset(description: str) -> Any:
+    """A key the builder sets only sometimes: left out of the answer when
+    unset. It is never null, so its schema declares no null default either."""
+    return Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=description,
+        json_schema_extra=_without_default,
+    )
+
+
+def _without_default(schema: dict[str, Any]) -> None:
+    schema.pop("default", None)
 
 
 class NextMoveOut(BaseModel):
@@ -41,7 +51,7 @@ class NextMoveOut(BaseModel):
 
     why: str
     tool: str | None
-    arguments: Open
+    arguments: Open = Field(description="the call's arguments, by the tool's names")
 
 
 class LastRunOut(BaseModel):
@@ -61,7 +71,7 @@ class NotebookLaneOut(BaseModel):
     total_lines: int
     excerpt_truncated: bool
     meaning: str
-    authored_by: AuthoredBy | None = None
+    authored_by: AuthoredBy
 
 
 class DeskBudgetOut(BudgetOut):
@@ -69,6 +79,11 @@ class DeskBudgetOut(BudgetOut):
     start leaves stamped, like every timestamp a packet carries."""
 
     window_started_at: Timestamp
+    # The desk's budget always carries the coordination counter, so no default
+    # stands in for a key the builder dropped.
+    coordination_limit: int | None
+    coordination_used: int
+    coordination_remaining: int | None
 
 
 class IdentityOut(BaseModel):
@@ -181,11 +196,9 @@ class AsksOut(BaseModel):
         description="open blocking questions another account asked on an issue "
         "you created, are assigned or delegated, and do not hold"
     )
-    approvals: ApprovalsLaneOut | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="the approval queue's pending requests, oldest first: on an "
-        "administrator's desk only",
+    approvals: ApprovalsLaneOut = _absent_when_unset(
+        "the approval queue's pending requests, oldest first: on an "
+        "administrator's desk only"
     )
 
 
@@ -373,6 +386,7 @@ def _field_rows(model: type[BaseModel], prefix: str, rows: list[str]) -> None:
         if info.exclude_if is not None:
             kind += ", absent when not set"
         doc = info.description or (_summary(nested) if nested is not None else "")
+        doc = doc.replace("``", "`").replace("|", "\\|")
         rows.append(f"| `{path}` | {kind} | {doc} |")
         if nested is not None:
             items = "[]" if kind.startswith("list") else ""
@@ -386,13 +400,10 @@ def _kind(annotation: Any) -> tuple[str, type[BaseModel] | None]:
         kind, nested = _kind(args[0])
         return f"{kind} or null", nested
     if get_origin(annotation) is list:
-        item = get_args(annotation)[0]
-        if item == Open:
-            return "list of objects as their surface builds them", None
-        kind, nested = _kind(item)
+        kind, nested = _kind(get_args(annotation)[0])
         return f"list of {kind}s", nested
     if annotation == Open:
-        return "object as its surface builds it", None
+        return "object", None
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return "object", annotation
     if annotation == Timestamp:
