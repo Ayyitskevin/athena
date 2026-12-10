@@ -10,6 +10,15 @@ the newest one and for what tagging still requires.
 
 ## [Unreleased]
 
+## [0.1.0a1] - 2026-12-10
+
+The first tagged release: `v0.1.0a1`, published on GitHub only and installed
+from source. It is everything on `main` at the tag, so it includes the three
+untagged milestones below it as well as the entries in this section, which are
+what changed after the 2026-07-26 candidate.
+[`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md) holds its evidence and
+the risks accepted for it.
+
 ### Removed
 
 - **Five settings are removed.** `ATHENA_UNPARK`, `ATHENA_AUTOMATION`,
@@ -3350,7 +3359,7 @@ the newest one and for what tagging still requires.
   instead of leaving the copies to drift — the failure mode Stage I spent a whole
   slice fixing.
 
-## 0.1.0a1 — 2026-07-26
+## 0.1.0a1 release candidate (untagged) — 2026-07-26
 
 The release candidate of the `0.1.0a1` line. The complete documented release gate
 — dependency freeze, lint, formatting, whole-runtime typing, import contracts,
@@ -3359,7 +3368,8 @@ exercise, and the sdist → wheel → external-boot packaging recipe — was run
 exact tree and is recorded in
 [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md). Applying the tag is the
 release owner's decision, and until one exists this stays an untagged milestone
-like the two below it.
+like the two below it. (The tag was applied on 2026-12-10, to a later tree: the
+section above is the release, and this one stays the candidate's record.)
 
 ### Added
 

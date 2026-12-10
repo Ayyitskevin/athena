@@ -61,6 +61,15 @@ image is published (decided 2026-11-26, [DOCKER.md](DOCKER.md)); Athena installs
 from source at the tag. The `pypi` environment requires the owner's review, so
 the tag's Publish run stops before any upload, and the owner rejects it.
 
+Tagged 2026-12-10: the owner published the pre-release
+[`v0.1.0a1`](https://github.com/Ayyitskevin/athena/releases/tag/v0.1.0a1) at
+`f27e900` (the #540 merge, whose evidence is this entry), where hosted CI
+passed every check. The tag's Publish run
+([48662634131](https://github.com/Ayyitskevin/athena/actions/runs/48662634131))
+passed its guard (version, ancestry of `main`, and test, audit and container
+green at the commit), and the owner rejected its `pypi` deployment: nothing
+was built for PyPI or uploaded.
+
 The owner accepted the residual risks below, as they stand at `90bcaee`, on
 [issue #324](https://github.com/Ayyitskevin/athena/issues/324#issuecomment-7590323736)
 (written by Claude Code and posted at the owner's instruction). The repository
@@ -470,8 +479,8 @@ resolved by a green test run.
 - [x] Distribution artifacts built, verified from both trees, and booted outside
       the checkout.
 - [x] Draft PR opened without merging.
-- [ ] Hosted CI succeeds at the exact final PR head.
-- [ ] A human release owner explicitly accepts the residual risk above and applies
+- [x] Hosted CI succeeds at the exact final PR head.
+- [x] A human release owner explicitly accepts the residual risk above and applies
       the tag:
 
       ```bash
