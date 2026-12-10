@@ -416,11 +416,13 @@ def test_the_scheduled_job_sets_up_exactly_as_ci_does():
     # extras and their verification: the coverage shards' first six steps.
     assert record[:6] == ci["coverage"]["steps"][:6]
     assert record[5]["name"] == "Verify pinned dependency set"
-    setup = [
-        s
-        for s in ci["test"]["steps"]
-        if s.get("name") != "Require every shard to succeed"
-    ]
+    # The test job's setup, without the guards that refuse a failed shard or
+    # a failed suite on a newer interpreter: the map job has nothing to guard.
+    guards = {
+        "Require every shard to succeed",
+        "Require the suite to pass on every newer supported interpreter",
+    }
+    setup = [s for s in ci["test"]["steps"] if s.get("name") not in guards]
     assert _steps("map")[:5] == setup[:5]
 
 
