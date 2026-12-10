@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 import functools
 import hashlib
 import os
@@ -16,7 +17,7 @@ import logging
 import secrets
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.openapi.docs import (
@@ -489,79 +490,368 @@ def _site_router() -> APIRouter:
     return site
 
 
-def create_app(
-    db_path: str | Path | None = None,
-    *,
-    network_mode: str | None = None,
-    allowed_authorities: tuple[str, ...] | None = None,
-    expected_server: tuple[str, int] | None = None,
-    loops_after_bind: bool = False,
-    max_request_body_bytes: int | None = None,
-    token_rate_limit_per_minute: int | None = None,
-    anon_rate_limit_per_minute: int | None = None,
-    login_rate_limit_per_minute: int | None = None,
-    login_account_rate_limit_per_minute: int | None = None,
-    idempotency_wait_seconds: float | None = None,
-    idempotency_lease_seconds: int | None = None,
-    idempotency_ttl_seconds: int | None = None,
-    idempotency_max_response_bytes: int | None = None,
-) -> FastAPI:
-    _configure_logging()
-    resolved_db = Path(db_path) if db_path is not None else config.DB_PATH
-    resolved_network_mode = (
-        config.NETWORK_MODE if network_mode is None else network_mode
+# A tagged write that tries to continue ANOTHER actor's run is refused deep
+# in activity.record (transport-neutral, transaction-rolled-back); this maps
+# the refusal to the same 403 shape every authorization failure uses.
+def _run_binding_conflict(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, activity.RunBindingError):
+        raise exc
+    return JSONResponse(
+        status_code=403,
+        content={"detail": str(exc), "code": activity.RUN_BINDING_CONFLICT_CODE},
     )
-    resolved_authorities = deployment.normalize_runtime_authorities(
-        config.ALLOWED_AUTHORITIES
-        if allowed_authorities is None
-        else allowed_authorities,
-        network_mode=resolved_network_mode,
+
+
+# A scope denial is a probe worth remembering: put it on the trail (its own
+# connection — the request's is dependency-scoped), then answer exactly as
+# the plain 403 always did. Registered on the subclass, so every other
+# HTTPException keeps the shared refusal handling.
+def _record_scope_denial(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, identity.ScopeDenied):
+        raise exc
+    # Best-effort in full: opening the connection is INSIDE the guard too, so
+    # a connect failure can never turn this deliberate 403 into a 500.
+    if exc.actor_id is not None:
+        try:
+            conn = db.connect(request.app.state.db_path)
+            try:
+                security_event_commands.record_failure(
+                    conn,
+                    actor_id=exc.actor_id,
+                    verb=security_events.VERB_SCOPE_DENIED,
+                    target_kind="user",
+                    target_id=exc.actor_id,
+                    detail=f"{exc.scope} on {request.method} {request.url.path}",
+                )
+            finally:
+                conn.close()
+        except Exception:  # the 403 must go out regardless
+            _logger.exception("could not record scope denial")
+    return JSONResponse(
+        status_code=403,
+        content={"detail": exc.detail, "code": exc.code},
+        headers=exc.headers,
     )
-    body_limit = (
-        config.MAX_REQUEST_BODY_BYTES
-        if max_request_body_bytes is None
-        else max_request_body_bytes
+
+
+# A budget refusal is raised inside the metered command's transaction, so that
+# write has already rolled back whole by the time this runs. Recording it here
+# — one app-level owner, its own connection — means every transport (REST, the
+# browser, and MCP through REST) reports the same 429 with the same stable code
+# and Retry-After, and an agent hitting its ceiling always reaches the trail as
+# the decision the operator should see.
+#
+# Once per budget window (F13): the first refusal records the exhaustion and
+# tells the accounts that answer for each issue the refused account holds; a
+# later one records nothing. Every refusal names those leases, so the seat
+# can yield them with reason `capacity`, which is not metered.
+def _coordination_exhausted(
+    request: Request, exc: budgets.BudgetExhausted
+) -> JSONResponse:
+    # The coordination counter (D6). The seat cannot comment, claim or
+    # delegate until the window ends, and it can still do, complete or
+    # yield what it holds, so nobody is told on its behalf: the exhaustion
+    # is recorded once per window for the operator, under its own verb.
+    try:
+        conn = db.connect(request.app.state.db_path)
+        try:
+            budget_commands.record_exhaustion(
+                conn,
+                actor_id=exc.budget.user_id,
+                counter=budgets.COORDINATION,
+                detail=(
+                    f"{exc.budget.coordination_used}/"
+                    f"{exc.budget.coordination_limit} coordination writes "
+                    f"this {exc.budget.window}; first refused: "
+                    f"{request.method} {request.url.path}"
+                ),
+            )
+        finally:
+            conn.close()
+    except Exception:  # the 429 must go out regardless
+        _logger.exception("could not record coordination budget exhaustion")
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": str(exc),
+            "code": budgets.COORDINATION_EXHAUSTED_CODE,
+            "budget": exc.budget.public(),
+            "retry_after_seconds": exc.retry_after_seconds,
+        },
+        headers={"Retry-After": str(exc.retry_after_seconds)},
     )
-    token_limit = (
-        config.TOKEN_RATE_LIMIT_PER_MINUTE
-        if token_rate_limit_per_minute is None
-        else token_rate_limit_per_minute
+
+
+def _budget_exhausted(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, budgets.BudgetExhausted):
+        raise exc
+    holder_id = exc.budget.user_id
+    if exc.counter == budgets.COORDINATION:
+        return _coordination_exhausted(request, exc)
+    held: list[dict] = []
+    try:
+        conn = db.connect(request.app.state.db_path)
+        try:
+            held = budget_exhaustion_commands.held_leases(conn, holder_id)
+            leases_held = "1 lease" if len(held) == 1 else f"{len(held)} leases"
+            first = budget_commands.record_exhaustion(
+                conn,
+                actor_id=holder_id,
+                detail=(
+                    f"{exc.budget.action_used}/{exc.budget.action_limit} "
+                    f"metered actions this {exc.budget.window}; holding "
+                    f"{leases_held}; first refused: {request.method} "
+                    f"{request.url.path}"
+                ),
+            )
+            if first is not None:
+                budget_exhaustion_commands.tell_accountable(
+                    conn,
+                    holder_id=holder_id,
+                    retry_after_seconds=exc.retry_after_seconds,
+                )
+        finally:
+            conn.close()
+    except Exception:  # the 429 must go out regardless
+        _logger.exception("could not record budget exhaustion")
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": str(exc),
+            "code": budgets.BUDGET_EXHAUSTED_CODE,
+            "budget": exc.budget.public(),
+            "held_leases": held,
+            "retry_after_seconds": exc.retry_after_seconds,
+        },
+        headers={"Retry-After": str(exc.retry_after_seconds)},
     )
-    anon_limit = (
-        config.ANON_RATE_LIMIT_PER_MINUTE
-        if anon_rate_limit_per_minute is None
-        else anon_rate_limit_per_minute
+
+
+# A gated action refuses inside the command's transaction, so that write has
+# rolled back whole by the time this runs — which is exactly why the pending
+# request is recorded HERE, on its own connection: a row written inside that
+# transaction would have rolled back with the refusal. Recording is idempotent,
+# so an agent retrying while it waits re-reads its existing ask rather than
+# flooding the operator's queue. 202: the ask was accepted, the action was not.
+# Because the action was not applied, the 202 is marked non-final: it never
+# becomes the Idempotency-Key's receipt, so after the operator decides, the
+# same request under the same key runs again and gets the real outcome.
+def _approval_required(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, approvals.ApprovalRequired):
+        raise exc
+    mark_response_non_final(request)
+    recorded = None
+    events_after = None
+    try:
+        conn = db.connect(request.app.state.db_path)
+        try:
+            recorded = approval_commands.open_request(
+                conn,
+                actor_id=exc.actor_id,
+                action_kind=exc.action_kind,
+                target_kind=exc.target_kind,
+                target_id=exc.target_id,
+                run_id=run_context.get_run_id(),
+            ).public()
+            # The cursor the registered `next` waits from (F11): the newest
+            # event on the target the requester may read, its own request
+            # among them, so the wait answers with the decision, not history.
+            newest = activity.list_activity(
+                conn,
+                target_kind=exc.target_kind,
+                target_id=exc.target_id,
+                limit=1,
+                actor=users.get_user(conn, exc.actor_id),
+            )
+            events_after = int(newest[0]["id"]) if newest else 0
+        finally:
+            conn.close()
+    except Exception:  # the 202 must go out regardless
+        _logger.exception("could not record approval request")
+    return JSONResponse(
+        status_code=202,
+        content={
+            "detail": str(exc),
+            "code": approvals.APPROVAL_REQUIRED_CODE,
+            "approval": recorded,
+            "events_after": events_after,
+        },
     )
-    login_limit = (
-        config.LOGIN_RATE_LIMIT_PER_MINUTE
-        if login_rate_limit_per_minute is None
-        else login_rate_limit_per_minute
+
+
+# A rejection is an ANSWER, not a delay: 409 rather than 202, so an agent stops
+# retrying instead of waiting for a decision that already arrived.
+#
+# A request the operator sent back is answered the same way, once, under its
+# own code (Q3): the agent does what the note asks and makes the call again.
+# That delivery is recorded here, on a freed connection as an ask is, and
+# the 409 is marked non-final so the same Idempotency-Key runs again
+# instead of replaying "sent back" for ever. If recording fails the answer
+# still goes out, and the next attempt delivers it again.
+def _approval_rejected(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, approvals.ApprovalRejected):
+        raise exc
+    if exc.request.sent_back:
+        mark_response_non_final(request)
+        try:
+            conn = db.connect(request.app.state.db_path)
+            try:
+                approval_commands.deliver_sent_back(conn, exc.request)
+            finally:
+                conn.close()
+        except Exception:  # the 409 must go out regardless
+            _logger.exception("could not record a sent-back approval as read")
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": str(exc),
+            "code": exc.code,
+            "approval": exc.request.public(),
+        },
     )
-    login_account_limit = (
-        config.LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE
-        if login_account_rate_limit_per_minute is None
-        else login_account_rate_limit_per_minute
+
+
+# Undo refusals are raised transport-neutrally from core/undo.py and from the
+# compensators, so one handler answers identically for REST, the browser, and
+# MCP-through-REST. The status code travels on the exception because the
+# reasons genuinely differ (404 invisible, 409 already reversed or nothing
+# left to reverse, 422 not reversible); `code` is the stable contract.
+def _undo_refused(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, undo.UndoRefused):
+        raise exc
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc), "code": exc.code},
     )
-    idempotency_wait = (
-        config.IDEMPOTENCY_WAIT_SECONDS
-        if idempotency_wait_seconds is None
-        else idempotency_wait_seconds
+
+
+async def _browser_session_required(
+    request: Request, exc: Exception
+) -> RedirectResponse:
+    if not isinstance(exc, _BrowserSessionRequired):
+        raise exc
+    del request
+    return RedirectResponse("/login", status_code=303)
+
+
+async def _attach_session_user(request: Request, call_next):
+    # Packaged static assets are identical for everyone and identify nobody, so
+    # they skip session resolution entirely. This is not a micro-optimization:
+    # the cookie a signed-in browser sends on EVERY asset request was opening a
+    # SQLite connection, resolving the session, and — for an admin — building
+    # the whole fleet-attention rollup, once per stylesheet and once per script.
+    # A page load therefore paid for the rollup several times over, and
+    # `private, no-store` (below) guaranteed the browser asked again next time.
+    if _path_matches_root(request.url.path, "/static"):
+        request.state.user = None
+        request.state.csrf_token = None
+        request.state.nav = NavCounts(None, None)
+        request.state.oidc_enabled = False
+        return await call_next(request)
+    # Resolve the browser session once per request onto request.state.user,
+    # so every page (and the nav) knows who is logged in without each route
+    # re-doing it. The session's CSRF token rides alongside on
+    # request.state.csrf_token, so forms can embed it and verify_csrf can
+    # check it. No cookie → no DB hit; both stay None.
+    request.state.user = None
+    request.state.csrf_token = None
+    # The Intervene nav's counts (unread inbox; the admin-only "needs you"
+    # rollup). Nothing when logged out; see below for a session.
+    request.state.nav = NavCounts(None, None)
+    # Whether SSO is configured, so the nav can show the linked-identities link
+    # only when it's relevant. Evaluated per request so tests/config see it live.
+    request.state.oidc_enabled = config.oidc_enabled()
+    # Machine callbacks authenticate their raw body, not a browser cookie.
+    # Ignoring cookies here keeps an attacker-controlled cookie from opening
+    # SQLite before the endpoint's HMAC gate.
+    signed_inbound = _is_signed_inbound(request.method, get_route_path(request.scope))
+    raw = None if signed_inbound else request.cookies.get(config.SESSION_COOKIE)
+    if raw:
+        # The request's one connection (see RequestConnectionMiddleware) rather
+        # than a second one opened and thrown away here — resolving a cookie used
+        # to cost a full ~2.2 ms attach on top of the route's own.
+        conn = deps.request_connection(request).get()
+        try:
+            request.state.user = sessions.resolve_session(conn, raw)
+            # The pause lever reaches browser sessions too: a paused user is
+            # treated as signed out (no writes, no personal surfaces) until
+            # an admin resumes them — without burning their session.
+            if request.state.user is not None and request.state.user.get("paused_at"):
+                request.state.user = None
+            if request.state.user is not None:
+                request.state.csrf_token = sessions.csrf_token_for(conn, raw)
+                # The number that decides whether you need to look must not
+                # live only on the dashboard: the Intervene badge shows the
+                # "needs you" rollup (admins only: it aggregates admin-scoped
+                # reads) and the unread inbox beside it.
+                #
+                # Both are read lazily, on first use and once per request
+                # (web/nav.py). Only a page that renders the nav, or the
+                # attention card's live refresh, ever asks, so a JSON route, a
+                # health check or a 404 carrying an admin cookie pays nothing,
+                # and the dashboard reuses the badge's read for its card (U6).
+                #
+                # There is deliberately NO cache across requests. A cache would
+                # trade staleness in an attention badge — the signal whose whole
+                # job is to be current — for read time that scales with fleet
+                # size, not trail size (the 0075 verb-window index removed the
+                # activity scans). If a large fleet makes the rollup itself
+                # hurt, the fix is in the rollup, measured, not a cache.
+                request.state.nav = NavCounts(conn, request.state.user)
+        finally:
+            # Not closed here: the route, the idempotency publish and any
+            # exception handler still need it. The middleware that opened it
+            # closes it once, at the end of the request.
+            deps.RequestConnection._ensure_clean(conn)
+    return await call_next(request)
+
+
+async def _harden_http(request: Request, call_next):
+    # Minted BEFORE the routes run, because the templates have to embed it, and
+    # spent in this response's own CSP below. One per response, unguessable, so
+    # injected markup cannot carry a matching one.
+    request.state.csp_nonce = secrets.token_urlsafe(16)
+    response = await call_next(request)
+    _apply_private_cache_policy(request, response)
+    return _attach_security_headers(
+        response,
+        nonce=request.state.csp_nonce,
+        is_https=request.url.scheme == "https",
     )
-    idempotency_lease = (
-        config.IDEMPOTENCY_LEASE_SECONDS
-        if idempotency_lease_seconds is None
-        else idempotency_lease_seconds
-    )
-    idempotency_ttl = (
-        config.IDEMPOTENCY_TTL_SECONDS
-        if idempotency_ttl_seconds is None
-        else idempotency_ttl_seconds
-    )
-    idempotency_response_limit = (
-        config.IDEMPOTENCY_MAX_RESPONSE_BYTES
-        if idempotency_max_response_bytes is None
-        else idempotency_max_response_bytes
-    )
+
+
+_T = TypeVar("_T")
+
+
+def _given(value: _T | None, default: _T) -> _T:
+    return default if value is None else value
+
+
+@dataclass(frozen=True, slots=True)
+class _AppSettings:
+    """What create_app was given, with every value not given taken from config."""
+
+    db_path: Path
+    network_mode: str
+    allowed_authorities: tuple[deployment.Authority, ...]
+    expected_server: tuple[str, int] | None
+    loops_after_bind: bool
+    max_request_body_bytes: int
+    token_rate_limit_per_minute: int
+    anon_rate_limit_per_minute: int
+    login_rate_limit_per_minute: int
+    login_account_rate_limit_per_minute: int
+    idempotency_wait_seconds: float
+    idempotency_lease_seconds: int
+    idempotency_ttl_seconds: int
+    idempotency_max_response_bytes: int
+
+
+def _lifespan(settings: _AppSettings):
+    """Startup and shutdown for an app serving ``settings.db_path``."""
+    resolved_db = settings.db_path
+    expected_server = settings.expected_server
+    loops_after_bind = settings.loops_after_bind
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -635,16 +925,11 @@ def create_app(
                 if serving_lock is not None:
                     os.close(serving_lock)
 
-    app = FastAPI(title="Athena", lifespan=lifespan, docs_url=None, redoc_url=None)
-    # The footer states which build rendered the page. Not decoration: a
-    # long-running process serves old Python under live-reloaded templates
-    # (this exact skew broke every htmx button on 2026-08-08), and a visible
-    # version that disagrees with the checkout is the ten-second diagnosis.
-    # athena.__version__ is the same source guide.py and recovery bundles
-    # stamp, so every surface names one version.
-    app.state.version = athena_version
-    app.state.build_provenance = provenance.CURRENT_BUILD
+    return lifespan
 
+
+def _register_layer_hooks() -> None:
+    """Teach core the aegis and mentor behaviour it may not import itself."""
     # Teach the undo engine each layer's inverses. core/undo.py owns the mechanism
     # and may not import aegis/mentor (the import contract), so the composition
     # root is the only place that may know both — the same reason the routers are
@@ -664,252 +949,28 @@ def create_app(
         aegis_lease_commands.release_account_lease,
     )
 
+
+def _install_exception_handlers(app: FastAPI) -> None:
     # Every JSON refusal carries a registered `code` beside its unchanged
     # `detail` (core/refusal_codes.py owns the codes): the HTTPException and
     # validation handlers, and a JSON 500 for an unhandled exception. The
     # handlers below are registered on narrower types, so they take precedence
     # and name their own codes.
     refusals.install(app)
-
-    # A tagged write that tries to continue ANOTHER actor's run is refused deep
-    # in activity.record (transport-neutral, transaction-rolled-back); this maps
-    # the refusal to the same 403 shape every authorization failure uses.
-    def _run_binding_conflict(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, activity.RunBindingError):
-            raise exc
-        return JSONResponse(
-            status_code=403,
-            content={"detail": str(exc), "code": activity.RUN_BINDING_CONFLICT_CODE},
-        )
-
     app.add_exception_handler(activity.RunBindingError, _run_binding_conflict)
-
-    # A scope denial is a probe worth remembering: put it on the trail (its own
-    # connection — the request's is dependency-scoped), then answer exactly as
-    # the plain 403 always did. Registered on the subclass, so every other
-    # HTTPException keeps the shared refusal handling.
-    def _record_scope_denial(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, identity.ScopeDenied):
-            raise exc
-        # Best-effort in full: opening the connection is INSIDE the guard too, so
-        # a connect failure can never turn this deliberate 403 into a 500.
-        if exc.actor_id is not None:
-            try:
-                conn = db.connect(request.app.state.db_path)
-                try:
-                    security_event_commands.record_failure(
-                        conn,
-                        actor_id=exc.actor_id,
-                        verb=security_events.VERB_SCOPE_DENIED,
-                        target_kind="user",
-                        target_id=exc.actor_id,
-                        detail=f"{exc.scope} on {request.method} {request.url.path}",
-                    )
-                finally:
-                    conn.close()
-            except Exception:  # the 403 must go out regardless
-                _logger.exception("could not record scope denial")
-        return JSONResponse(
-            status_code=403,
-            content={"detail": exc.detail, "code": exc.code},
-            headers=exc.headers,
-        )
-
     app.add_exception_handler(identity.ScopeDenied, _record_scope_denial)
-
-    # A budget refusal is raised inside the metered command's transaction, so that
-    # write has already rolled back whole by the time this runs. Recording it here
-    # — one app-level owner, its own connection — means every transport (REST, the
-    # browser, and MCP through REST) reports the same 429 with the same stable code
-    # and Retry-After, and an agent hitting its ceiling always reaches the trail as
-    # the decision the operator should see.
-    #
-    # Once per budget window (F13): the first refusal records the exhaustion and
-    # tells the accounts that answer for each issue the refused account holds; a
-    # later one records nothing. Every refusal names those leases, so the seat
-    # can yield them with reason `capacity`, which is not metered.
-    def _coordination_exhausted(
-        request: Request, exc: budgets.BudgetExhausted
-    ) -> JSONResponse:
-        # The coordination counter (D6). The seat cannot comment, claim or
-        # delegate until the window ends, and it can still do, complete or
-        # yield what it holds, so nobody is told on its behalf: the exhaustion
-        # is recorded once per window for the operator, under its own verb.
-        try:
-            conn = db.connect(request.app.state.db_path)
-            try:
-                budget_commands.record_exhaustion(
-                    conn,
-                    actor_id=exc.budget.user_id,
-                    counter=budgets.COORDINATION,
-                    detail=(
-                        f"{exc.budget.coordination_used}/"
-                        f"{exc.budget.coordination_limit} coordination writes "
-                        f"this {exc.budget.window}; first refused: "
-                        f"{request.method} {request.url.path}"
-                    ),
-                )
-            finally:
-                conn.close()
-        except Exception:  # the 429 must go out regardless
-            _logger.exception("could not record coordination budget exhaustion")
-        return JSONResponse(
-            status_code=429,
-            content={
-                "detail": str(exc),
-                "code": budgets.COORDINATION_EXHAUSTED_CODE,
-                "budget": exc.budget.public(),
-                "retry_after_seconds": exc.retry_after_seconds,
-            },
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        )
-
-    def _budget_exhausted(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, budgets.BudgetExhausted):
-            raise exc
-        holder_id = exc.budget.user_id
-        if exc.counter == budgets.COORDINATION:
-            return _coordination_exhausted(request, exc)
-        held: list[dict] = []
-        try:
-            conn = db.connect(request.app.state.db_path)
-            try:
-                held = budget_exhaustion_commands.held_leases(conn, holder_id)
-                leases_held = "1 lease" if len(held) == 1 else f"{len(held)} leases"
-                first = budget_commands.record_exhaustion(
-                    conn,
-                    actor_id=holder_id,
-                    detail=(
-                        f"{exc.budget.action_used}/{exc.budget.action_limit} "
-                        f"metered actions this {exc.budget.window}; holding "
-                        f"{leases_held}; first refused: {request.method} "
-                        f"{request.url.path}"
-                    ),
-                )
-                if first is not None:
-                    budget_exhaustion_commands.tell_accountable(
-                        conn,
-                        holder_id=holder_id,
-                        retry_after_seconds=exc.retry_after_seconds,
-                    )
-            finally:
-                conn.close()
-        except Exception:  # the 429 must go out regardless
-            _logger.exception("could not record budget exhaustion")
-        return JSONResponse(
-            status_code=429,
-            content={
-                "detail": str(exc),
-                "code": budgets.BUDGET_EXHAUSTED_CODE,
-                "budget": exc.budget.public(),
-                "held_leases": held,
-                "retry_after_seconds": exc.retry_after_seconds,
-            },
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        )
-
     app.add_exception_handler(budgets.BudgetExhausted, _budget_exhausted)
-
-    # A gated action refuses inside the command's transaction, so that write has
-    # rolled back whole by the time this runs — which is exactly why the pending
-    # request is recorded HERE, on its own connection: a row written inside that
-    # transaction would have rolled back with the refusal. Recording is idempotent,
-    # so an agent retrying while it waits re-reads its existing ask rather than
-    # flooding the operator's queue. 202: the ask was accepted, the action was not.
-    # Because the action was not applied, the 202 is marked non-final: it never
-    # becomes the Idempotency-Key's receipt, so after the operator decides, the
-    # same request under the same key runs again and gets the real outcome.
-    def _approval_required(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, approvals.ApprovalRequired):
-            raise exc
-        mark_response_non_final(request)
-        recorded = None
-        events_after = None
-        try:
-            conn = db.connect(request.app.state.db_path)
-            try:
-                recorded = approval_commands.open_request(
-                    conn,
-                    actor_id=exc.actor_id,
-                    action_kind=exc.action_kind,
-                    target_kind=exc.target_kind,
-                    target_id=exc.target_id,
-                    run_id=run_context.get_run_id(),
-                ).public()
-                # The cursor the registered `next` waits from (F11): the newest
-                # event on the target the requester may read, its own request
-                # among them, so the wait answers with the decision, not history.
-                newest = activity.list_activity(
-                    conn,
-                    target_kind=exc.target_kind,
-                    target_id=exc.target_id,
-                    limit=1,
-                    actor=users.get_user(conn, exc.actor_id),
-                )
-                events_after = int(newest[0]["id"]) if newest else 0
-            finally:
-                conn.close()
-        except Exception:  # the 202 must go out regardless
-            _logger.exception("could not record approval request")
-        return JSONResponse(
-            status_code=202,
-            content={
-                "detail": str(exc),
-                "code": approvals.APPROVAL_REQUIRED_CODE,
-                "approval": recorded,
-                "events_after": events_after,
-            },
-        )
-
     app.add_exception_handler(approvals.ApprovalRequired, _approval_required)
-
-    # A rejection is an ANSWER, not a delay: 409 rather than 202, so an agent stops
-    # retrying instead of waiting for a decision that already arrived.
-    #
-    # A request the operator sent back is answered the same way, once, under its
-    # own code (Q3): the agent does what the note asks and makes the call again.
-    # That delivery is recorded here, on a freed connection as an ask is, and
-    # the 409 is marked non-final so the same Idempotency-Key runs again
-    # instead of replaying "sent back" for ever. If recording fails the answer
-    # still goes out, and the next attempt delivers it again.
-    def _approval_rejected(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, approvals.ApprovalRejected):
-            raise exc
-        if exc.request.sent_back:
-            mark_response_non_final(request)
-            try:
-                conn = db.connect(request.app.state.db_path)
-                try:
-                    approval_commands.deliver_sent_back(conn, exc.request)
-                finally:
-                    conn.close()
-            except Exception:  # the 409 must go out regardless
-                _logger.exception("could not record a sent-back approval as read")
-        return JSONResponse(
-            status_code=409,
-            content={
-                "detail": str(exc),
-                "code": exc.code,
-                "approval": exc.request.public(),
-            },
-        )
-
     app.add_exception_handler(approvals.ApprovalRejected, _approval_rejected)
-
-    # Undo refusals are raised transport-neutrally from core/undo.py and from the
-    # compensators, so one handler answers identically for REST, the browser, and
-    # MCP-through-REST. The status code travels on the exception because the
-    # reasons genuinely differ (404 invisible, 409 already reversed or nothing
-    # left to reverse, 422 not reversible); `code` is the stable contract.
-    def _undo_refused(request: Request, exc: Exception) -> JSONResponse:
-        if not isinstance(exc, undo.UndoRefused):
-            raise exc
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"detail": str(exc), "code": exc.code},
-        )
-
     app.add_exception_handler(undo.UndoRefused, _undo_refused)
+    app.add_exception_handler(_BrowserSessionRequired, _browser_session_required)
+
+
+def _install_rate_limiters(app: FastAPI, settings: _AppSettings) -> None:
+    token_limit = settings.token_rate_limit_per_minute
+    anon_limit = settings.anon_rate_limit_per_minute
+    login_limit = settings.login_rate_limit_per_minute
+    login_account_limit = settings.login_account_rate_limit_per_minute
     app.state.token_rate_limiter = rate_limits.FixedWindowRateLimiter(token_limit)
     # Throttles optional-identity REST reads and signed-inbound attempts by
     # direct client IP. It is not a global browser-request ceiling.
@@ -923,21 +984,25 @@ def create_app(
         login_account_limit
     )
 
-    # Middleware is registered inside-out. Among the general request stack,
-    # idempotency wraps the routes and run context wraps idempotency. The body
-    # cap is added after session middleware below, so oversized requests are
-    # bounded before cookie-controlled SQLite work. The deployment boundary is
-    # registered last and sits outside this entire stack.
-    async def _browser_session_required(
-        request: Request, exc: Exception
-    ) -> RedirectResponse:
-        if not isinstance(exc, _BrowserSessionRequired):
-            raise exc
-        del request
-        return RedirectResponse("/login", status_code=303)
 
-    app.add_exception_handler(_BrowserSessionRequired, _browser_session_required)
+def _install_middleware(app: FastAPI, settings: _AppSettings) -> None:
+    """The request stack, registered inside-out: what is added last runs first.
 
+    Among the general request stack, idempotency wraps the routes and run
+    context wraps idempotency. The body cap is added after session middleware
+    below, so oversized requests are bounded before cookie-controlled SQLite
+    work. The deployment boundary is registered last but one and sits outside
+    this entire stack; only the request log is outside it.
+    """
+    resolved_db = settings.db_path
+    idempotency_wait = settings.idempotency_wait_seconds
+    idempotency_lease = settings.idempotency_lease_seconds
+    idempotency_ttl = settings.idempotency_ttl_seconds
+    idempotency_response_limit = settings.idempotency_max_response_bytes
+    body_limit = settings.max_request_body_bytes
+    resolved_network_mode = settings.network_mode
+    resolved_authorities = settings.allowed_authorities
+    expected_server = settings.expected_server
     # Registered first, therefore innermost: it sees each refusal as the routes
     # and their handlers answered it, before the idempotency middleware stores
     # the response (F15).
@@ -951,82 +1016,7 @@ def create_app(
         max_response_bytes=idempotency_response_limit,
     )
     app.add_middleware(RunContextMiddleware)
-
-    @app.middleware("http")
-    async def attach_session_user(request: Request, call_next):
-        # Packaged static assets are identical for everyone and identify nobody, so
-        # they skip session resolution entirely. This is not a micro-optimization:
-        # the cookie a signed-in browser sends on EVERY asset request was opening a
-        # SQLite connection, resolving the session, and — for an admin — building
-        # the whole fleet-attention rollup, once per stylesheet and once per script.
-        # A page load therefore paid for the rollup several times over, and
-        # `private, no-store` (below) guaranteed the browser asked again next time.
-        if _path_matches_root(request.url.path, "/static"):
-            request.state.user = None
-            request.state.csrf_token = None
-            request.state.nav = NavCounts(None, None)
-            request.state.oidc_enabled = False
-            return await call_next(request)
-        # Resolve the browser session once per request onto request.state.user,
-        # so every page (and the nav) knows who is logged in without each route
-        # re-doing it. The session's CSRF token rides alongside on
-        # request.state.csrf_token, so forms can embed it and verify_csrf can
-        # check it. No cookie → no DB hit; both stay None.
-        request.state.user = None
-        request.state.csrf_token = None
-        # The Intervene nav's counts (unread inbox; the admin-only "needs you"
-        # rollup). Nothing when logged out; see below for a session.
-        request.state.nav = NavCounts(None, None)
-        # Whether SSO is configured, so the nav can show the linked-identities link
-        # only when it's relevant. Evaluated per request so tests/config see it live.
-        request.state.oidc_enabled = config.oidc_enabled()
-        # Machine callbacks authenticate their raw body, not a browser cookie.
-        # Ignoring cookies here keeps an attacker-controlled cookie from opening
-        # SQLite before the endpoint's HMAC gate.
-        signed_inbound = _is_signed_inbound(
-            request.method, get_route_path(request.scope)
-        )
-        raw = None if signed_inbound else request.cookies.get(config.SESSION_COOKIE)
-        if raw:
-            # The request's one connection (see RequestConnectionMiddleware) rather
-            # than a second one opened and thrown away here — resolving a cookie used
-            # to cost a full ~2.2 ms attach on top of the route's own.
-            conn = deps.request_connection(request).get()
-            try:
-                request.state.user = sessions.resolve_session(conn, raw)
-                # The pause lever reaches browser sessions too: a paused user is
-                # treated as signed out (no writes, no personal surfaces) until
-                # an admin resumes them — without burning their session.
-                if request.state.user is not None and request.state.user.get(
-                    "paused_at"
-                ):
-                    request.state.user = None
-                if request.state.user is not None:
-                    request.state.csrf_token = sessions.csrf_token_for(conn, raw)
-                    # The number that decides whether you need to look must not
-                    # live only on the dashboard: the Intervene badge shows the
-                    # "needs you" rollup (admins only: it aggregates admin-scoped
-                    # reads) and the unread inbox beside it.
-                    #
-                    # Both are read lazily, on first use and once per request
-                    # (web/nav.py). Only a page that renders the nav, or the
-                    # attention card's live refresh, ever asks, so a JSON route, a
-                    # health check or a 404 carrying an admin cookie pays nothing,
-                    # and the dashboard reuses the badge's read for its card (U6).
-                    #
-                    # There is deliberately NO cache across requests. A cache would
-                    # trade staleness in an attention badge — the signal whose whole
-                    # job is to be current — for read time that scales with fleet
-                    # size, not trail size (the 0075 verb-window index removed the
-                    # activity scans). If a large fleet makes the rollup itself
-                    # hurt, the fix is in the rollup, measured, not a cache.
-                    request.state.nav = NavCounts(conn, request.state.user)
-            finally:
-                # Not closed here: the route, the idempotency publish and any
-                # exception handler still need it. The middleware that opened it
-                # closes it once, at the end of the request.
-                deps.RequestConnection._ensure_clean(conn)
-        return await call_next(request)
+    app.middleware("http")(_attach_session_user)
 
     # Outside the session middleware, so the one connection also spans the layers
     # that run AFTER the route returns (the idempotency publish, an exception
@@ -1034,20 +1024,7 @@ def create_app(
     # request that never reaches the database nothing at all.
     app.add_middleware(RequestConnectionMiddleware)
     app.add_middleware(RequestBodyLimitMiddleware, max_bytes=body_limit)
-
-    @app.middleware("http")
-    async def harden_http(request: Request, call_next):
-        # Minted BEFORE the routes run, because the templates have to embed it, and
-        # spent in this response's own CSP below. One per response, unguessable, so
-        # injected markup cannot carry a matching one.
-        request.state.csp_nonce = secrets.token_urlsafe(16)
-        response = await call_next(request)
-        _apply_private_cache_policy(request, response)
-        return _attach_security_headers(
-            response,
-            nonce=request.state.csp_nonce,
-            is_https=request.url.scheme == "https",
-        )
+    app.middleware("http")(_harden_http)
 
     # A saturated signed-inbound peer is refused before the body cap buffers bytes
     # or browser/session middleware runs.
@@ -1078,6 +1055,8 @@ def create_app(
     # a refused Host included (H15). It does no work but that.
     app.add_middleware(RequestLogMiddleware)
 
+
+def _mount_site(app: FastAPI) -> None:
     # Mount web foundation (static + Jinja templates + page router).
     # This is the only place the web layer is wired. Do not change /healthz or lifespan.
     # Resolve package-owned assets from the installed module, not the process cwd.
@@ -1099,6 +1078,8 @@ def create_app(
     app.router.routes.extend(_site_router().routes)
     app.dependency_overrides = _OverridesAreSiteWide()
 
+
+def _install_documents_and_probes(app: FastAPI) -> None:
     # The agent-facing OpenAPI document (agent_openapi.py): the operations an
     # agent's token can call, with the headers and refusal body the middleware
     # and handlers enforce. Registered exactly as FastAPI registers
@@ -1182,6 +1163,88 @@ def create_app(
             "background_loops": request.app.state.background.state,
         }
 
+
+def create_app(
+    db_path: str | Path | None = None,
+    *,
+    network_mode: str | None = None,
+    allowed_authorities: tuple[str, ...] | None = None,
+    expected_server: tuple[str, int] | None = None,
+    loops_after_bind: bool = False,
+    max_request_body_bytes: int | None = None,
+    token_rate_limit_per_minute: int | None = None,
+    anon_rate_limit_per_minute: int | None = None,
+    login_rate_limit_per_minute: int | None = None,
+    login_account_rate_limit_per_minute: int | None = None,
+    idempotency_wait_seconds: float | None = None,
+    idempotency_lease_seconds: int | None = None,
+    idempotency_ttl_seconds: int | None = None,
+    idempotency_max_response_bytes: int | None = None,
+) -> FastAPI:
+    """Build the Athena app. A value not given is taken from config.
+
+    The phases run in this order, and the order within each is load-bearing:
+    middleware is registered inside-out, and routes match in the order they
+    are added.
+    """
+    _configure_logging()
+    resolved_network_mode = _given(network_mode, config.NETWORK_MODE)
+    settings = _AppSettings(
+        db_path=Path(db_path) if db_path is not None else config.DB_PATH,
+        network_mode=resolved_network_mode,
+        allowed_authorities=deployment.normalize_runtime_authorities(
+            _given(allowed_authorities, config.ALLOWED_AUTHORITIES),
+            network_mode=resolved_network_mode,
+        ),
+        expected_server=expected_server,
+        loops_after_bind=loops_after_bind,
+        max_request_body_bytes=_given(
+            max_request_body_bytes, config.MAX_REQUEST_BODY_BYTES
+        ),
+        token_rate_limit_per_minute=_given(
+            token_rate_limit_per_minute, config.TOKEN_RATE_LIMIT_PER_MINUTE
+        ),
+        anon_rate_limit_per_minute=_given(
+            anon_rate_limit_per_minute, config.ANON_RATE_LIMIT_PER_MINUTE
+        ),
+        login_rate_limit_per_minute=_given(
+            login_rate_limit_per_minute, config.LOGIN_RATE_LIMIT_PER_MINUTE
+        ),
+        login_account_rate_limit_per_minute=_given(
+            login_account_rate_limit_per_minute,
+            config.LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE,
+        ),
+        idempotency_wait_seconds=_given(
+            idempotency_wait_seconds, config.IDEMPOTENCY_WAIT_SECONDS
+        ),
+        idempotency_lease_seconds=_given(
+            idempotency_lease_seconds, config.IDEMPOTENCY_LEASE_SECONDS
+        ),
+        idempotency_ttl_seconds=_given(
+            idempotency_ttl_seconds, config.IDEMPOTENCY_TTL_SECONDS
+        ),
+        idempotency_max_response_bytes=_given(
+            idempotency_max_response_bytes, config.IDEMPOTENCY_MAX_RESPONSE_BYTES
+        ),
+    )
+
+    app = FastAPI(
+        title="Athena", lifespan=_lifespan(settings), docs_url=None, redoc_url=None
+    )
+    # The footer states which build rendered the page. Not decoration: a
+    # long-running process serves old Python under live-reloaded templates
+    # (this exact skew broke every htmx button on 2026-08-08), and a visible
+    # version that disagrees with the checkout is the ten-second diagnosis.
+    # athena.__version__ is the same source guide.py and recovery bundles
+    # stamp, so every surface names one version.
+    app.state.version = athena_version
+    app.state.build_provenance = provenance.CURRENT_BUILD
+    _register_layer_hooks()
+    _install_exception_handlers(app)
+    _install_rate_limiters(app, settings)
+    _install_middleware(app, settings)
+    _mount_site(app)
+    _install_documents_and_probes(app)
     return app
 
 

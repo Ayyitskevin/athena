@@ -19,7 +19,6 @@ limit = 20
 "src/athena/core/attachments.py::reconcile_storage" = 23
 "src/athena/core/etag.py::parse_if_match" = 23
 "src/athena/core/forge_events.py::parse_github" = 22
-"src/athena/main.py::create_app" = 45
 "src/athena/mcp/server.py::declare" = 22
 "src/athena/mcp/tools_admin.py::register_admin_tools" = 39
 "src/athena/mcp/tools_read.py::register_read_tools" = 47
