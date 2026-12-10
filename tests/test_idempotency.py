@@ -50,7 +50,7 @@ def test_same_key_replays_one_create(tmp_path):
         assert first.headers.get("idempotent-replay") is None
         # Exactly ONE issue was created.
         assert _ids(client) == [first.json()["id"]]
-        # The replay still carries the security headers (it's inside harden_http).
+        # The replay still carries the security headers (it's inside _harden_http).
         assert second.headers.get("x-content-type-options") == "nosniff"
 
 

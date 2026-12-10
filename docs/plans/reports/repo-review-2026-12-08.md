@@ -392,6 +392,14 @@ Size: S is hours, M is a day or two, L is several days. "Owner" needs Kevin;
   counts in D1 came from another measure and run higher). None may grow and no
   new function may pass 20. The splits themselves wait: each adds lines, and
   the budget of Z16 has no room until something is cut.
+- **Z21, the splits, built on 2026-12-10** once the cuts had made room. The
+  five functions in D1 are each a short sequence of named steps, in the
+  order they ran, and none is over a complexity of 9: `create_app` (was
+  45), the idempotency middleware's `__call__` (43), the narrative's
+  `_build` (29), `_update_issue` (27) and `complete_claim` (27). Their lines
+  leave `tests/complexity_ceilings.toml`, which now lists 11 functions. No
+  behaviour changed; the code grew by 296 lines, to 69,828 of the 74,500
+  budget.
 - **Z22 and Z23 are not started,** for the same reason and because this
   section's heading means it: they are done where other work touches the code.
 - **Z24:** `B`, `RUF100` and, for the runtime, `S310` are on. `S608` is held

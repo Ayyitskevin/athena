@@ -750,6 +750,85 @@ def mark_response_non_final(request: Request) -> None:
     setattr(request.state, _NON_FINAL_STATE_KEY, True)
 
 
+class _ResponseCapture:
+    """Buffers one downstream response so it is stored before any byte is sent."""
+
+    def __init__(self, max_bytes: int):
+        self.max_bytes = max_bytes
+        self.status: int | None = None
+        self.headers: list[tuple[bytes, bytes]] = []
+        self.body: list[bytes] = []
+        self.size = 0
+        self.finished = False
+
+    async def send(self, message) -> None:
+        if message["type"] == "http.response.start":
+            if self.status is not None:
+                raise _IdempotencyCaptureError("duplicate response start")
+            self.status = int(message["status"])
+            self.headers = list(message.get("headers", []))
+            return
+        if message["type"] != "http.response.body":
+            raise _IdempotencyCaptureError("unsupported ASGI response message")
+        if self.status is None:
+            raise _IdempotencyCaptureError("response body preceded response start")
+        chunk = message.get("body", b"")
+        self.size += len(chunk)
+        if self.size > self.max_bytes:
+            raise _IdempotencyCaptureError("response body is too large to replay")
+        self.body.append(chunk)
+        if not message.get("more_body", False):
+            self.finished = True
+
+    def result(self) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        """The whole response: status, headers and body. Refuses a partial one."""
+        if self.status is None or not self.finished:
+            raise _IdempotencyCaptureError("incomplete ASGI response")
+        return self.status, self.headers, b"".join(self.body)
+
+
+def _claim_refusal(claim: idempotency.ClaimResult) -> dict | None:
+    """The 409 a key's state refuses this request with, or None to wait on it."""
+    if claim.kind == "mismatch":
+        return {
+            "detail": "Idempotency-Key reused for a different request",
+            "code": "idempotency_mismatch",
+        }
+    if claim.kind == "authorization_changed":
+        refusal: dict = {
+            "detail": (
+                "Authorization changed after this Idempotency-Key "
+                "was claimed; its stored response cannot be replayed"
+            ),
+            "code": "idempotency_authorization_changed",
+        }
+        # The issue the keyed write named, when its receipt was scoped to
+        # one: the issue to read to learn whether the write applied.
+        # It comes from the caller's own request path, so it says nothing
+        # the caller did not send.
+        scope_issue_id = (claim.record or {}).get("scope_issue_id")
+        if scope_issue_id is not None:
+            refusal["issue_id"] = int(scope_issue_id)
+        return refusal
+    if claim.kind == "applied":
+        return {
+            "detail": (
+                "An operator confirmed the earlier request under "
+                "this Idempotency-Key was applied; do not send it again"
+            ),
+            "code": "idempotency_applied",
+        }
+    if claim.kind == "indeterminate":
+        return {
+            "detail": (
+                "The earlier request outcome is indeterminate; "
+                "reconcile it before reusing this Idempotency-Key"
+            ),
+            "code": "idempotency_indeterminate",
+        }
+    return None
+
+
 class IdempotencyMiddleware:
     """Durably single-flight mutating API retries across workers and restarts.
 
@@ -1013,79 +1092,125 @@ class IdempotencyMiddleware:
         # Signed machine callbacks own retry semantics in their authenticated
         # command. An attacker-supplied Idempotency-Key must not intercept the
         # request before its HMAC gate or trigger credential/database work.
-        if _is_signed_inbound(method, path):
+        if _is_signed_inbound(method, path) or not self._header_values(
+            scope, b"idempotency-key"
+        ):
             await self.app(scope, receive, send)
             return
+        key = self._keyed_request(scope, method, path)
+        if isinstance(key, dict):
+            await _send_json_response(send, key, status_code=400)
+            return
+        identity, answered = await self._admitted_identity(scope, send)
+        if answered:
+            return
+        if identity is None:
+            await self.app(scope, receive, send)
+            return
+
+        body, replay_receive, disconnected = await self._read_body(receive)
+        if disconnected:
+            await self.app(scope, replay_receive, send)
+            return
+        owner_token = await self._own_key(
+            scope, send, key=key, identity=identity, method=method, path=path, body=body
+        )
+        if owner_token is None:
+            return
+        # The route and its exception handlers write their non-final flag into this
+        # dict. Create it before the app runs so every layer shares one object.
+        request_state = scope.setdefault("state", {})
+        request_state.pop(_NON_FINAL_STATE_KEY, None)
+        capture = _ResponseCapture(self.max_response_bytes)
+        try:
+            await self.app(scope, replay_receive, capture.send)
+            status_code, response_headers, response_body = capture.result()
+        except BaseException:
+            await self._mark_indeterminate(
+                scope,
+                key=key,
+                identity=identity,
+                owner_token=owner_token,
+                failure_code="execution_failed",
+            )
+            raise
+        non_final = request_state.pop(_NON_FINAL_STATE_KEY, False) is True
+        await self._settle_key(
+            scope,
+            key=key,
+            identity=identity,
+            owner_token=owner_token,
+            status_code=status_code,
+            response_headers=response_headers,
+            response_body=response_body,
+            non_final=non_final,
+        )
+        await self._send_captured(
+            send,
+            status_code=status_code,
+            headers=response_headers,
+            body=response_body,
+        )
+
+    def _keyed_request(self, scope, method: str, path: str) -> str | dict:
+        """The request's one valid Idempotency-Key, or the body of the 400 that
+        refuses it.
+
+        A key is refused off the API, more than once, malformed, on an endpoint
+        that returns a one-time secret (a replay would hand it out again), or
+        beside ambiguous credentials, in that order.
+        """
         is_secret_create = _is_secret_create(method, path)
         key_values = self._header_values(scope, b"idempotency-key")
-        if not key_values:
-            await self.app(scope, receive, send)
-            return
         if not self._is_api_path(path) and not is_secret_create:
-            await _send_json_response(
-                send,
-                {
-                    "detail": "Idempotency-Key is not supported for this endpoint",
-                    "code": "idempotency_key_unsupported",
-                },
-                status_code=400,
-            )
-            return
+            return {
+                "detail": "Idempotency-Key is not supported for this endpoint",
+                "code": "idempotency_key_unsupported",
+            }
         if len(key_values) != 1:
-            await _send_json_response(
-                send,
-                {
-                    "detail": "exactly one Idempotency-Key header is required",
-                    "code": "idempotency_key_invalid",
-                },
-                status_code=400,
-            )
-            return
+            return {
+                "detail": "exactly one Idempotency-Key header is required",
+                "code": "idempotency_key_invalid",
+            }
         key_bytes = key_values[0]
         if (
             not key_bytes
             or len(key_bytes) > _MAX_IDEMPOTENCY_KEY_BYTES
             or any(value < 0x21 or value > 0x7E for value in key_bytes)
         ):
-            await _send_json_response(
-                send,
-                {
-                    "detail": (
-                        "Idempotency-Key must be 1-255 visible ASCII characters"
-                    ),
-                    "code": "idempotency_key_invalid",
-                },
-                status_code=400,
-            )
-            return
-        key = key_bytes.decode("ascii")
+            return {
+                "detail": "Idempotency-Key must be 1-255 visible ASCII characters",
+                "code": "idempotency_key_invalid",
+            }
         if is_secret_create:
-            await _send_json_response(
-                send,
-                {
-                    "detail": (
-                        "Idempotency-Key is not supported for endpoints that "
-                        "return a one-time secret"
-                    ),
-                    "code": "idempotency_key_unsupported",
-                },
-                status_code=400,
-            )
-            return
-        headers = self._headers(scope)
+            return {
+                "detail": (
+                    "Idempotency-Key is not supported for endpoints that "
+                    "return a one-time secret"
+                ),
+                "code": "idempotency_key_unsupported",
+            }
         if (
             len(self._header_values(scope, b"authorization")) > 1
             or len(self._header_values(scope, b"x-athena-actor")) > 1
         ):
-            await _send_json_response(
-                send,
-                {"detail": "ambiguous authentication headers", "code": "bad_request"},
-                status_code=400,
-            )
-            return
+            return {
+                "detail": "ambiguous authentication headers",
+                "code": "bad_request",
+            }
+        return key_bytes.decode("ascii")
 
+    async def _admitted_identity(self, scope, send) -> tuple[str | None, bool]:
+        """The credential identity a key is held under, once its caller is admitted.
+
+        Returns ``(identity, answered)``. ``answered``: this middleware has
+        already sent the refusal. No identity and not answered: the request goes
+        to the route unkeyed.
+        """
         try:
-            identity, token_id, paused = await self._authenticate(scope, headers)
+            identity, token_id, paused = await self._authenticate(
+                scope, self._headers(scope)
+            )
         except sqlite3.Error:
             _logger.exception("could not authenticate idempotent request")
             await _send_json_response(
@@ -1094,7 +1219,7 @@ class IdempotencyMiddleware:
                 status_code=503,
                 extra_headers={"Retry-After": "1"},
             )
-            return
+            return None, True
         if paused:
             # A paused account is authenticated but deliberately frozen: pause
             # "refuses every authenticated action", and reading a stored receipt
@@ -1105,47 +1230,70 @@ class IdempotencyMiddleware:
             # responses are additionally revision-fenced when the pause state
             # flips (migration 0061), so a later resume cannot replay a body
             # committed under pre-pause authorization.
-            await self.app(scope, receive, send)
-            return
+            return None, False
         if identity is None:
             # The route itself rejects a key on credentialed first-user bootstrap
             # before inspecting database state. Let it also charge the anonymous
             # limiter and produce that state-independent response. Ordinary
             # protected routes likewise reach their canonical identity gate.
-            await self.app(scope, receive, send)
-            return
+            return None, False
+        if token_id is not None and await self._token_rate_limited(
+            scope, send, token_id
+        ):
+            return None, True
+        return identity, False
 
-        if token_id is not None:
-            limiter = getattr(scope["app"].state, "token_rate_limiter", None)
-            if limiter is not None:
-                decision = limiter.check(token_id)
-                if not decision.allowed:
-                    await _send_json_response(
-                        send,
-                        {
-                            "detail": "token rate limit exceeded",
-                            "code": "rate_limited",
-                            "rate_limit": rate_limits.public(decision),
-                        },
-                        status_code=429,
-                        extra_headers={
-                            "Retry-After": str(decision.retry_after_seconds),
-                            "X-RateLimit-Limit": str(decision.limit),
-                            "X-RateLimit-Remaining": str(decision.remaining),
-                        },
-                    )
-                    return
-            scope.setdefault("state", {})[
-                "_athena_idempotency_rate_limited_token_id"
-            ] = token_id
+    @staticmethod
+    async def _token_rate_limited(scope, send, token_id: int) -> bool:
+        """Charge the token's rate limit once, here; True when it refused (429).
 
-        body, replay_receive, disconnected = await self._read_body(receive)
-        if disconnected:
-            await self.app(scope, replay_receive, send)
-            return
+        The request's state records the token id, so the route does not charge
+        the same request again. Without a limiter nothing is charged, and the id
+        is still recorded.
+        """
+        limiter = getattr(scope["app"].state, "token_rate_limiter", None)
+        if limiter is not None:
+            decision = limiter.check(token_id)
+            if not decision.allowed:
+                await _send_json_response(
+                    send,
+                    {
+                        "detail": "token rate limit exceeded",
+                        "code": "rate_limited",
+                        "rate_limit": rate_limits.public(decision),
+                    },
+                    status_code=429,
+                    extra_headers={
+                        "Retry-After": str(decision.retry_after_seconds),
+                        "X-RateLimit-Limit": str(decision.limit),
+                        "X-RateLimit-Remaining": str(decision.remaining),
+                    },
+                )
+                return True
+        scope.setdefault("state", {})["_athena_idempotency_rate_limited_token_id"] = (
+            token_id
+        )
+        return False
+
+    async def _own_key(
+        self,
+        scope,
+        send,
+        *,
+        key: str,
+        identity: str,
+        method: str,
+        path: str,
+        body: bytes,
+    ) -> str | None:
+        """Claim the key for this request and return the owner token, or answer.
+
+        An identical request already completed is replayed; one still running
+        is waited for, up to ``wait_seconds``. None: this middleware has sent
+        the answer (a replay, a refusal, or "still in progress").
+        """
         fingerprint = self._fingerprint(scope, body)
         earlier_fingerprint = self._earlier_fingerprint(scope, body)
-
         deadline = asyncio.get_running_loop().time() + self.wait_seconds
         poll_delay = 0.025
         while True:
@@ -1170,72 +1318,20 @@ class IdempotencyMiddleware:
                     status_code=503,
                     extra_headers={"Retry-After": "1"},
                 )
-                return
-
+                return None
             if claim.kind == "owner":
                 if claim.record is None:
                     raise RuntimeError("idempotency owner claim is missing its record")
-                owner_token = claim.record["owner_token"]
-                break
+                return claim.record["owner_token"]
             if claim.kind == "replay":
                 if claim.record is None:
                     raise RuntimeError("idempotency replay claim is missing its record")
                 await self._replay(send, claim.record)
-                return
-            if claim.kind == "mismatch":
-                await _send_json_response(
-                    send,
-                    {
-                        "detail": "Idempotency-Key reused for a different request",
-                        "code": "idempotency_mismatch",
-                    },
-                    status_code=409,
-                )
-                return
-            if claim.kind == "authorization_changed":
-                refusal: dict = {
-                    "detail": (
-                        "Authorization changed after this Idempotency-Key "
-                        "was claimed; its stored response cannot be replayed"
-                    ),
-                    "code": "idempotency_authorization_changed",
-                }
-                # The issue the keyed write named, when its receipt was scoped to
-                # one (F6): the issue to read to learn whether the write applied.
-                # It comes from the caller's own request path, so it says nothing
-                # the caller did not send.
-                scope_issue_id = (claim.record or {}).get("scope_issue_id")
-                if scope_issue_id is not None:
-                    refusal["issue_id"] = int(scope_issue_id)
+                return None
+            refusal = _claim_refusal(claim)
+            if refusal is not None:
                 await _send_json_response(send, refusal, status_code=409)
-                return
-            if claim.kind == "applied":
-                await _send_json_response(
-                    send,
-                    {
-                        "detail": (
-                            "An operator confirmed the earlier request under "
-                            "this Idempotency-Key was applied; do not send it again"
-                        ),
-                        "code": "idempotency_applied",
-                    },
-                    status_code=409,
-                )
-                return
-            if claim.kind == "indeterminate":
-                await _send_json_response(
-                    send,
-                    {
-                        "detail": (
-                            "The earlier request outcome is indeterminate; "
-                            "reconcile it before reusing this Idempotency-Key"
-                        ),
-                        "code": "idempotency_indeterminate",
-                    },
-                    status_code=409,
-                )
-                return
-
+                return None
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 await _send_json_response(
@@ -1249,90 +1345,40 @@ class IdempotencyMiddleware:
                     status_code=409,
                     extra_headers={"Retry-After": "1"},
                 )
-                return
+                return None
             await asyncio.sleep(min(poll_delay, remaining))
             poll_delay = min(0.25, poll_delay * 2)
 
-        captured: dict = {
-            "status": None,
-            "headers": [],
-            "body": [],
-            "size": 0,
-            "finished": False,
-        }
+    async def _settle_key(
+        self,
+        scope,
+        *,
+        key: str,
+        identity: str,
+        owner_token: str,
+        status_code: int,
+        response_headers: list[tuple[bytes, bytes]],
+        response_body: bytes,
+        non_final: bool,
+    ) -> None:
+        """Settle the owned key from the route's response, before any byte is sent.
 
-        async def capture_send(message):
-            if message["type"] == "http.response.start":
-                if captured["status"] is not None:
-                    raise _IdempotencyCaptureError("duplicate response start")
-                captured["status"] = int(message["status"])
-                captured["headers"] = list(message.get("headers", []))
-                return
-            if message["type"] != "http.response.body":
-                raise _IdempotencyCaptureError("unsupported ASGI response message")
-            if captured["status"] is None:
-                raise _IdempotencyCaptureError("response body preceded response start")
-            chunk = message.get("body", b"")
-            captured["size"] += len(chunk)
-            if captured["size"] > self.max_response_bytes:
-                raise _IdempotencyCaptureError("response body is too large to replay")
-            captured["body"].append(chunk)
-            if not message.get("more_body", False):
-                captured["finished"] = True
-
-        # The route and its exception handlers write their non-final flag into this
-        # dict. Create it before the app runs so every layer shares one object.
-        request_state = scope.setdefault("state", {})
-        request_state.pop(_NON_FINAL_STATE_KEY, None)
-        try:
-            await self.app(scope, replay_receive, capture_send)
-            if captured["status"] is None or not captured["finished"]:
-                raise _IdempotencyCaptureError("incomplete ASGI response")
-        except BaseException:
-            await self._mark_indeterminate(
-                scope,
-                key=key,
-                identity=identity,
-                owner_token=owner_token,
-                failure_code="execution_failed",
-            )
-            raise
-
-        status_code = captured["status"]
-        response_body = b"".join(captured["body"])
-        response_headers = captured["headers"]
-        non_final = request_state.pop(_NON_FINAL_STATE_KEY, False) is True
-
+        A final 2xx is stored as the receipt; a 5xx leaves the outcome unknown
+        (indeterminate); any other answer (a 4xx, a 2xx the route marked
+        non-final, or a 1xx or 3xx) is taken to have applied nothing, so the
+        key is released for the same request to run again.
+        """
         if 200 <= status_code < 300 and not non_final:
             try:
-                serialized_headers = self._serialize_headers(response_headers)
-                content_type = next(
-                    (
-                        value.decode("latin-1")
-                        for name, value in response_headers
-                        if name.lower() == b"content-type"
-                    ),
-                    None,
-                )
-                completion = await asyncio.to_thread(
-                    self._run_db,
-                    self._source(scope),
-                    idempotency.complete,
+                await self._store_receipt(
+                    scope,
                     key=key,
                     identity=identity,
                     owner_token=owner_token,
                     status_code=status_code,
-                    content_type=content_type,
-                    response_headers=serialized_headers,
+                    response_headers=response_headers,
                     response_body=response_body,
-                    ttl_seconds=self.ttl_seconds,
                 )
-                if completion == "lost":
-                    raise RuntimeError(
-                        "idempotency ownership was lost before completion"
-                    )
-                if completion not in {"completed", "authorization_changed"}:
-                    raise RuntimeError("invalid idempotency completion state")
             except BaseException:
                 await self._mark_indeterminate(
                     scope,
@@ -1342,14 +1388,7 @@ class IdempotencyMiddleware:
                     failure_code="finalization_failed",
                 )
                 raise
-            await self._send_captured(
-                send,
-                status_code=status_code,
-                headers=response_headers,
-                body=response_body,
-            )
             return
-
         if status_code >= 500:
             await self._mark_indeterminate(
                 scope,
@@ -1358,29 +1397,59 @@ class IdempotencyMiddleware:
                 owner_token=owner_token,
                 failure_code="server_error_response",
             )
-        else:
-            # A 4xx, or a 2xx the route marked non-final: nothing was applied, so
-            # the same request under the same key may run again.
-            try:
-                await asyncio.to_thread(
-                    self._run_db,
-                    self._source(scope),
-                    idempotency.release,
-                    key=key,
-                    identity=identity,
-                    owner_token=owner_token,
-                )
-            except sqlite3.Error:
-                # The response itself is still valid. A stranded claim fails closed
-                # after its lease instead of allowing a duplicate.
-                _logger.exception("could not release failed idempotency claim")
+            return
+        try:
+            await asyncio.to_thread(
+                self._run_db,
+                self._source(scope),
+                idempotency.release,
+                key=key,
+                identity=identity,
+                owner_token=owner_token,
+            )
+        except sqlite3.Error:
+            # The response itself is still valid. A stranded claim fails closed
+            # after its lease instead of allowing a duplicate.
+            _logger.exception("could not release failed idempotency claim")
 
-        await self._send_captured(
-            send,
-            status_code=status_code,
-            headers=response_headers,
-            body=response_body,
+    async def _store_receipt(
+        self,
+        scope,
+        *,
+        key: str,
+        identity: str,
+        owner_token: str,
+        status_code: int,
+        response_headers: list[tuple[bytes, bytes]],
+        response_body: bytes,
+    ) -> None:
+        """Commit the response as the key's receipt; raise if ownership was lost."""
+        serialized_headers = self._serialize_headers(response_headers)
+        content_type = next(
+            (
+                value.decode("latin-1")
+                for name, value in response_headers
+                if name.lower() == b"content-type"
+            ),
+            None,
         )
+        completion = await asyncio.to_thread(
+            self._run_db,
+            self._source(scope),
+            idempotency.complete,
+            key=key,
+            identity=identity,
+            owner_token=owner_token,
+            status_code=status_code,
+            content_type=content_type,
+            response_headers=serialized_headers,
+            response_body=response_body,
+            ttl_seconds=self.ttl_seconds,
+        )
+        if completion == "lost":
+            raise RuntimeError("idempotency ownership was lost before completion")
+        if completion not in {"completed", "authorization_changed"}:
+            raise RuntimeError("invalid idempotency completion state")
 
     @staticmethod
     async def _send_captured(

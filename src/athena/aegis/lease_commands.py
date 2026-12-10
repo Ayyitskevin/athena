@@ -19,6 +19,8 @@ import json
 import re
 import secrets
 import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Literal
 
 from athena import config
@@ -1690,7 +1692,7 @@ def complete_claim(
     removes it, so it would otherwise sit on their desk forever). An admin may release
     anyone's ACTIVE lease, a moderation lever recorded as ``lease_released`` (not as a
     completion, and with no report). An admin may also settle another account's EXPIRED
-    row without claiming it (C8), naming its generation: the lapse is recorded first
+    row without claiming it, naming its generation: the lapse is recorded first
     (``lease_lapsed``, once per generation) and the settlement is ``lease_released``.
     Rejects with IssueCommandError('conflict') if there is no lease row, or a non-admin's
     row belongs to someone else; 404 for an unseeable issue. Completion releases the
@@ -1715,174 +1717,23 @@ def complete_claim(
         findings=findings,
         usage=usage,
     )
-    if report and "usage" in report:
-        try:
-            reported_usage.refuse_credentials(report["usage"])
-        except ValueError as exc:
-            raise IssueCommandError("invalid", str(exc)) from exc
-    for name, items in (report or {}).items():
-        if name in {"verdict", "findings", "usage"}:
-            continue  # closed words and integers: nothing free-form to scan
-        for index, item in enumerate(items):
-            fields = item.items() if isinstance(item, dict) else [(None, item)]
-            for field, value in fields:
-                if field in {"state", "kind", "scope", "digest", "bytes"}:
-                    continue
-                # ``subject`` is a list of text; everything else scanned is one string.
-                texts = (
-                    [(f".{field}[{n}]", t) for n, t in enumerate(value)]
-                    if field == "subject"
-                    else [(f".{field}" if field else "", value)]
-                )
-                for suffix, text in texts:
-                    kind = report_credentials.credential_kind(text)
-                    if kind is not None:
-                        raise IssueCommandError(
-                            "invalid",
-                            f"{name}[{index}]{suffix} contains {kind}; "
-                            "remove the credential and retry",
-                        )
+    _refuse_report_credentials(report)
     with db.transaction(conn, immediate=True):
-        # Only extensions strengthen possession authority. The clock is sampled
-        # after the writer reservation, never before a competing writer's wait.
-        extension_stamp = leases.clock_stamp(clock.now()) if extended else None
-        issue = _visible_issue(conn, actor, issue_id)
-        _claimant_or_reject(conn, issue, actor)
-        existing = leases.get_lease(conn, issue_id)
-        if existing is not None and extension_stamp is not None:
-            existing["active"] = existing["expires_at"] > extension_stamp
-        mine = existing is not None and existing["holder_id"] == actor["id"]
-        if extended and (not mine or existing is None or not existing["active"]):
-            raise IssueCommandError(
-                "conflict",
-                "candidate completion requires your own active claim",
-                code=CLAIM_REQUIRED_CODE,
-            )
-        # An expired row that is not yours is not a possession a non-admin may
-        # complete. An admin may settle it (C8), with its generation, below.
-        admin = identity.is_admin(actor)
-        if existing is None or (not existing["active"] and not mine and not admin):
-            raise IssueCommandError(
-                "conflict", "no active claim to complete", code=CLAIM_REQUIRED_CODE
-            )
-        if not mine and not admin:
-            raise _claim_held(
-                conn,
-                actor,
-                existing,
-                f"issue is claimed by {existing['holder_name']}, not you",
-            )
-        lapsed = not existing["active"]
-        if lapsed and mine and generation is None:
-            # The immediate writer lock makes the server-observed expired
-            # generation an exact fence: no replacement can appear between this
-            # read and the deletion. Same reasoning as decline's expired branch.
-            current_generation = existing["generation"]
-        else:
-            current_generation = _matching_lease_generation(
-                existing, generation, actor=actor
-            )
-        open_handoff = (
-            claim_handoffs.get_open_handoff(conn, issue_id)
-            if mine and not lapsed
-            else None
+        held = _possession_to_complete(
+            conn, actor, issue_id, generation, extended=extended
         )
-        # Only an ACTIVE possession owes the handshake. resume_claim_handoff
-        # itself requires an active claim, so demanding it of a lapsed row
-        # would be a refusal whose remedy is unreachable. The handoff stays
-        # open either way and still gates whoever claims next. A handoff the
-        # holder wrote itself is resumed first (D91): there is nothing in it
-        # its own author has not read.
-        if open_handoff is not None and (
-            _resume_own_handoff(
-                conn,
-                actor=actor,
-                issue_id=issue_id,
-                generation=current_generation,
-                handoff=open_handoff,
-            )
-            is None
-        ):
-            raise IssueCommandError(
-                "conflict",
-                "resume the open claim handoff before completing this possession",
-            )
-        if mine and not lapsed:
-            _refuse_over_unread_control(conn, actor)
+        if held.mine and not held.lapsed:
+            _refuse_unsettled_possession(conn, actor, issue_id, held.generation)
         if submission is not None:
             review_commands.prepare_submission(
-                conn, issue=issue, actor=actor, submission=submission
+                conn, issue=held.issue, actor=actor, submission=submission
             )
         elif review_id is not None:
             review_commands.prepare_review(
-                conn, issue=issue, actor=actor, candidate_id=review_id
+                conn, issue=held.issue, actor=actor, candidate_id=review_id
             )
-        if lapsed and not mine:
-            # The clock ended this possession before the admin settled it (C8).
-            # Record that first, through the lapse's one writer: once per
-            # generation, so a lapse an observer already recorded is not
-            # recorded again. The release below then says only that the admin
-            # cleared the row, never that it ended live work.
-            lease_lapse_commands.record_lease_lapse(
-                conn, actor=actor, issue_id=issue_id, generation=current_generation
-            )
-        if not leases.delete_lease(conn, issue_id, current_generation, commit=False):
-            raise IssueCommandError(
-                "lease_generation_mismatch",
-                "lease generation changed before release",
-            )
-        if mine:
-            event = issue_activity.record_claim_completed(
-                conn,
-                actor_id=actor["id"],
-                issue_id=issue_id,
-                generation=current_generation,
-                reported=report,
-                commit=False,
-            )
-            notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
-        elif report:
-            raise IssueCommandError(
-                "invalid",
-                "releasing another account's lease carries no completion report",
-            )
-        else:
-            # An admin ending another account's live lease, or settling its
-            # lapsed row, is a release, not a completion of that account's work
-            # (U3, C8): its own verb, naming the holder, told to the holder, and
-            # read by nothing as finished work.
-            event = issue_activity.record_lease_released(
-                conn,
-                actor_id=actor["id"],
-                issue_id=issue_id,
-                generation=current_generation,
-                holder_id=int(existing["holder_id"]),
-                holder_name=str(existing["holder_name"]),
-                commit=False,
-            )
-        still_open = (
-            statuses.category_of(conn, issue.get("project_id"), issue["status"])
-            != "done"
-        )
-        result = {
-            "released": True,
-            "issue_id": issue_id,
-            "issue_status": issue["status"],
-            "issue_still_open": still_open,
-            # Always present on both branches: an absent field would make
-            # "the clock had already released this" a defaulted meaning.
-            "lapsed": lapsed,
-            "next": _completion_next(
-                report, issue_id, cleared_open=mine and lapsed and still_open
-            ),
-        }
-        if mine and still_open:
-            # Finished and left open: say whose desk it is on now, or that it
-            # is on nobody's (habit E5.2). Ten completions of ten in the habit
-            # study said nothing of who checks the work.
-            waits_on = accountable.checkers(conn, actor=actor, issue_id=issue_id)
-            result["to_check_by"] = waits_on
-            result["next"] = _left_open_next(result["next"], waits_on)
+        event = _release_possession(conn, actor, issue_id, held, report)
+        result = _completion_result(conn, actor, issue_id, held, report)
         if submission is not None:
             result["candidate_submission"] = review_commands.insert_submission(
                 conn, issue_id=issue_id, event_id=event["id"], submission=submission
@@ -1892,6 +1743,232 @@ def complete_claim(
                 conn, issue_id=issue_id, event_id=event["id"], candidate_id=review_id
             )
         return result
+
+
+@dataclass(frozen=True, slots=True)
+class _Possession:
+    """The lease a completion ends, as read under the write lock."""
+
+    issue: dict
+    lease: dict
+    # The actor holds this lease; otherwise it is an admin acting on another's.
+    mine: bool
+    # The clock had already ended it.
+    lapsed: bool
+    generation: str
+
+
+def _refuse_report_credentials(report: dict | None) -> None:
+    """Refuse a completion report that carries a credential anywhere it holds text."""
+    if report and "usage" in report:
+        try:
+            reported_usage.refuse_credentials(report["usage"])
+        except ValueError as exc:
+            raise IssueCommandError("invalid", str(exc)) from exc
+    for where, text in _report_texts(report):
+        kind = report_credentials.credential_kind(text)
+        if kind is not None:
+            raise IssueCommandError(
+                "invalid",
+                f"{where} contains {kind}; remove the credential and retry",
+            )
+
+
+def _report_texts(report: dict | None) -> Iterator[tuple[str, str]]:
+    """Each free-form text in a completion report, with where it sits in it."""
+    for name, items in (report or {}).items():
+        if name in {"verdict", "findings", "usage"}:
+            continue  # closed words and integers: nothing free-form to scan
+        for index, item in enumerate(items):
+            fields = item.items() if isinstance(item, dict) else [(None, item)]
+            for field, value in fields:
+                if field in {"state", "kind", "scope", "digest", "bytes"}:
+                    continue
+                # ``subject`` is a list of text; everything else scanned is one string.
+                if field == "subject":
+                    for n, text in enumerate(value):
+                        yield f"{name}[{index}].{field}[{n}]", text
+                else:
+                    yield f"{name}[{index}]" + (f".{field}" if field else ""), value
+
+
+def _possession_to_complete(
+    conn: sqlite3.Connection,
+    actor: dict,
+    issue_id: int,
+    generation: object | None,
+    *,
+    extended: bool,
+) -> _Possession:
+    """The lease this actor may complete or release, with its generation.
+
+    The holder completes its own lease, active or lapsed; an admin releases
+    another account's active lease, or settles its lapsed row by naming the
+    generation. A candidate submission or review needs the actor's own active
+    claim.
+    """
+    # Only extensions strengthen possession authority. The clock is sampled
+    # after the writer reservation, never before a competing writer's wait.
+    extension_stamp = leases.clock_stamp(clock.now()) if extended else None
+    issue = _visible_issue(conn, actor, issue_id)
+    _claimant_or_reject(conn, issue, actor)
+    existing = leases.get_lease(conn, issue_id)
+    if existing is not None and extension_stamp is not None:
+        existing["active"] = existing["expires_at"] > extension_stamp
+    mine = existing is not None and existing["holder_id"] == actor["id"]
+    if extended and (not mine or existing is None or not existing["active"]):
+        raise IssueCommandError(
+            "conflict",
+            "candidate completion requires your own active claim",
+            code=CLAIM_REQUIRED_CODE,
+        )
+    # An expired row that is not yours is not a possession a non-admin may
+    # complete. An admin may settle it, with its generation, below.
+    admin = identity.is_admin(actor)
+    if existing is None or (not existing["active"] and not mine and not admin):
+        raise IssueCommandError(
+            "conflict", "no active claim to complete", code=CLAIM_REQUIRED_CODE
+        )
+    if not mine and not admin:
+        raise _claim_held(
+            conn,
+            actor,
+            existing,
+            f"issue is claimed by {existing['holder_name']}, not you",
+        )
+    lapsed = not existing["active"]
+    if lapsed and mine and generation is None:
+        # The immediate writer lock makes the server-observed expired
+        # generation an exact fence: no replacement can appear between this
+        # read and the deletion. Same reasoning as decline's expired branch.
+        current_generation = existing["generation"]
+    else:
+        current_generation = _matching_lease_generation(
+            existing, generation, actor=actor
+        )
+    return _Possession(
+        issue=issue,
+        lease=existing,
+        mine=mine,
+        lapsed=lapsed,
+        generation=current_generation,
+    )
+
+
+def _refuse_unsettled_possession(
+    conn: sqlite3.Connection, actor: dict, issue_id: int, generation: str
+) -> None:
+    """Refuse to complete an active possession its holder has not caught up on.
+
+    Only an ACTIVE possession owes the handshake. resume_claim_handoff itself
+    requires an active claim, so demanding it of a lapsed row would be a
+    refusal whose remedy is unreachable. The handoff stays open either way and
+    still gates whoever claims next. A handoff the holder wrote itself is
+    resumed first: there is nothing in it its own author has not read.
+    """
+    open_handoff = claim_handoffs.get_open_handoff(conn, issue_id)
+    if open_handoff is not None and (
+        _resume_own_handoff(
+            conn,
+            actor=actor,
+            issue_id=issue_id,
+            generation=generation,
+            handoff=open_handoff,
+        )
+        is None
+    ):
+        raise IssueCommandError(
+            "conflict",
+            "resume the open claim handoff before completing this possession",
+        )
+    _refuse_over_unread_control(conn, actor)
+
+
+def _release_possession(
+    conn: sqlite3.Connection,
+    actor: dict,
+    issue_id: int,
+    held: _Possession,
+    report: dict | None,
+) -> dict:
+    """Delete the lease and record why it ended; return the event recorded."""
+    if held.lapsed and not held.mine:
+        # The clock ended this possession before the admin settled it.
+        # Record that first, through the lapse's one writer: once per
+        # generation, so a lapse an observer already recorded is not
+        # recorded again. The release below then says only that the admin
+        # cleared the row, never that it ended live work.
+        lease_lapse_commands.record_lease_lapse(
+            conn, actor=actor, issue_id=issue_id, generation=held.generation
+        )
+    if not leases.delete_lease(conn, issue_id, held.generation, commit=False):
+        raise IssueCommandError(
+            "lease_generation_mismatch",
+            "lease generation changed before release",
+        )
+    if held.mine:
+        event = issue_activity.record_claim_completed(
+            conn,
+            actor_id=actor["id"],
+            issue_id=issue_id,
+            generation=held.generation,
+            reported=report,
+            commit=False,
+        )
+        notification_commands.read_on_act(conn, actor=actor, issue_id=issue_id)
+        return event
+    if report:
+        raise IssueCommandError(
+            "invalid",
+            "releasing another account's lease carries no completion report",
+        )
+    # An admin ending another account's live lease, or settling its
+    # lapsed row, is a release, not a completion of that account's work:
+    # its own verb, naming the holder, told to the holder, and
+    # read by nothing as finished work.
+    return issue_activity.record_lease_released(
+        conn,
+        actor_id=actor["id"],
+        issue_id=issue_id,
+        generation=held.generation,
+        holder_id=int(held.lease["holder_id"]),
+        holder_name=str(held.lease["holder_name"]),
+        commit=False,
+    )
+
+
+def _completion_result(
+    conn: sqlite3.Connection,
+    actor: dict,
+    issue_id: int,
+    held: _Possession,
+    report: dict | None,
+) -> dict:
+    """What a completion answers: the release, the issue's state, and what next."""
+    issue = held.issue
+    still_open = (
+        statuses.category_of(conn, issue.get("project_id"), issue["status"]) != "done"
+    )
+    result = {
+        "released": True,
+        "issue_id": issue_id,
+        "issue_status": issue["status"],
+        "issue_still_open": still_open,
+        # Always present on both branches: an absent field would make
+        # "the clock had already released this" a defaulted meaning.
+        "lapsed": held.lapsed,
+        "next": _completion_next(
+            report, issue_id, cleared_open=held.mine and held.lapsed and still_open
+        ),
+    }
+    if held.mine and still_open:
+        # Finished and left open: say whose desk it is on now, or that it
+        # is on nobody's. Ten completions of ten in the habit
+        # study said nothing of who checks the work.
+        waits_on = accountable.checkers(conn, actor=actor, issue_id=issue_id)
+        result["to_check_by"] = waits_on
+        result["next"] = _left_open_next(result["next"], waits_on)
+    return result
 
 
 def decline_delegation(
