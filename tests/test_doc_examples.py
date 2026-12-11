@@ -498,7 +498,7 @@ def test_the_desk_loop_prompt_runs_where_the_recipe_leaves_its_agent(
     ):
         assert step in ran, (step, report.calls_validated)
     # ...on the issue the recipe delegated, which the desk offered.
-    assert ws.issue_id == int(ws.env["ATHENA_ISSUE_ID"])
+    assert ws.issue_id == int(ws.env["NEW_ISSUE_ID"])
     created = ws.client.get(f"/issues/{ws.issue_id}", headers=admin).json()
     assert created["key"] == "MYAPP-1"
     assert ws.client.get(old_issue, headers=admin).json() == original

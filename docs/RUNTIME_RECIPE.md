@@ -52,7 +52,7 @@ Use your instance address, a new agent email, and an unused project key.
 set -eo pipefail
 export ATHENA_URL="${ATHENA_URL:-http://127.0.0.1:8000}"   # your host and port
 # As an admin, over HTTP (or use the web UI: Admin → Agents → Onboard)
-ATHENA_ONBOARDING=$(curl -fsS -X POST "$ATHENA_URL/users/onboard_agent" \
+ONBOARDING_REPLY=$(curl -fsS -X POST "$ATHENA_URL/users/onboard_agent" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{
@@ -61,10 +61,10 @@ ATHENA_ONBOARDING=$(curl -fsS -X POST "$ATHENA_URL/users/onboard_agent" \
         "token_name": "desk-loop",
         "scopes": ["read", "issue:write", "docs:write"]
       }')
-ATHENA_AGENT_ID=$(jq -er .user.id <<<"$ATHENA_ONBOARDING")
+NEW_AGENT_ID=$(jq -er .user.id <<<"$ONBOARDING_REPLY")
 ```
 
-Keep `ATHENA_ONBOARDING` in this operator shell. It carries `user`, the agent's
+Keep `ONBOARDING_REPLY` in this operator shell. It carries `user`, the agent's
 one-time `token`, and
 `mcp_config` — a ready-to-paste MCP client config already wired to this
 deployment and this token, so step 3 is a copy rather than an assembly job.
@@ -83,19 +83,19 @@ An agent works what it is *given*. Issues live in projects; make one (its
 delegate it:
 
 ```bash
-ATHENA_PROJECT_ID=$(curl -fsS -X POST "$ATHENA_URL/projects" \
+NEW_PROJECT_ID=$(curl -fsS -X POST "$ATHENA_URL/projects" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"name": "myapp", "key": "MYAPP"}' | jq -er .id)
 
-ATHENA_ISSUE_ID=$(curl -fsS -X POST "$ATHENA_URL/issues" \
+NEW_ISSUE_ID=$(curl -fsS -X POST "$ATHENA_URL/issues" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"title": "Tidy the release checklist", "body": "Trim the stale steps.",
-       "priority": "medium", "project_id": '"${ATHENA_PROJECT_ID}"'}' | jq -er .id)
+       "priority": "medium", "project_id": '"${NEW_PROJECT_ID}"'}' | jq -er .id)
 
 # then delegate it to the agent (Admin → Issue → Delegate, or the API)
-curl -fsS -X POST "$ATHENA_URL/issues/$ATHENA_ISSUE_ID/delegate" \
+curl -fsS -X POST "$ATHENA_URL/issues/$NEW_ISSUE_ID/delegate" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
-  -d '{"user_id": '"${ATHENA_AGENT_ID}"'}'
+  -d '{"user_id": '"${NEW_AGENT_ID}"'}'
 ```
 
 Delegation is what makes the issue appear on the agent's desk; so does
@@ -126,7 +126,7 @@ Guide's `GUIDE` space counts: with it seeded, the agent sees two and names
 
 Athena hands you this config already filled in — it is the `mcp_config` field of
 the onboarding response above. Display it privately with
-`jq .mcp_config <<<"$ATHENA_ONBOARDING"`. The demo prints the equivalent config.
+`jq .mcp_config <<<"$ONBOARDING_REPLY"`. The demo prints the equivalent config.
 Copy the scoped agent config into your Claude Code MCP settings:
 
 ```json
@@ -211,8 +211,8 @@ say), end both hook commands with `--config` and that file's absolute path
 hooks find no token and quietly do nothing.
 
 To read this issue’s history, use the ID from step 2. On the demo path, set
-`ATHENA_ISSUE_ID` to the numeric ID on the issue page first.
-`curl -fsS "$ATHENA_URL/issues/$ATHENA_ISSUE_ID/history" -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN"`.
+`NEW_ISSUE_ID` to the numeric ID on the issue page first.
+`curl -fsS "$ATHENA_URL/issues/$NEW_ISSUE_ID/history" -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN"`.
 
 Each `athena-mcp` process tags its writes with a new run unless the env sets
 `ATHENA_RUN_ID`. To keep one slice on one run when the client restarts the
