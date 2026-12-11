@@ -440,6 +440,25 @@ def test_the_desk_loop_prompt_runs_where_the_recipe_leaves_its_agent(
     identity of its own as athena-mcp gives every session): every call each
     step shows is made in order, writes included, and must succeed."""
     ws = workspace("bootstrapped")
+    admin = ws.as_admin()
+    existing_agent = ws.client.post(
+        "/users/onboard_agent",
+        headers=admin,
+        json={"email": "other@example.org", "name": "Other agent", "scopes": ["read"]},
+    )
+    assert existing_agent.status_code == 201
+    project = ws.client.post(
+        "/projects", headers=admin, json={"key": "OLD", "name": "Existing"}
+    )
+    assert project.status_code == 201
+    existing = ws.client.post(
+        "/issues",
+        headers=admin,
+        json={"title": "Existing work", "project_id": project.json()["id"]},
+    )
+    assert existing.status_code == 201
+    old_issue = f"/issues/{existing.json()['id']}"
+    original = ws.client.get(old_issue, headers=admin).json()
     recipe = harness.run_document(
         "RUNTIME_RECIPE.md", _read("RUNTIME_RECIPE.md"), ws, TABLES, schemas
     )
@@ -479,7 +498,11 @@ def test_the_desk_loop_prompt_runs_where_the_recipe_leaves_its_agent(
     ):
         assert step in ran, (step, report.calls_validated)
     # ...on the issue the recipe delegated, which the desk offered.
-    assert ws.issue_id == 1
+    assert ws.issue_id == int(ws.env["ATHENA_ISSUE_ID"])
+    created = ws.client.get(f"/issues/{ws.issue_id}", headers=admin).json()
+    assert created["key"] == "MYAPP-1"
+    assert ws.client.get(old_issue, headers=admin).json() == original
+    assert ws.client.get(old_issue + "/contributors", headers=admin).json() == []
 
     # The lanes the prompt names are lanes of the desk it read.
     desk = next(answer for tool, answer in ws.facts["answers"] if tool == "my_desk")
@@ -497,8 +520,10 @@ def test_the_desk_loop_prompt_runs_where_the_recipe_leaves_its_agent(
     assert [path for path in fields if _lane(context, path) is None] == []
 
     # What the trail now holds is what the recipe says the operator will see.
-    admin = ws.as_admin()
-    assert ws.client.get("/issues/1/lease", headers=admin).json() in (None, {})
+    assert ws.client.get(f"/issues/{ws.issue_id}/lease", headers=admin).json() in (
+        None,
+        {},
+    )
     controls = ws.client.get(
         "/run-controls", params={"run_id": ws.facts["run_id"]}, headers=admin
     ).json()

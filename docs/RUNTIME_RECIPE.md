@@ -45,23 +45,27 @@ done. Without a browser, mint it on the host instead:
 `export ATHENA_ADMIN_TOKEN="$(.venv/bin/athena-token "$ATHENA_DB" you@example.com --name setup --scope admin)"`
 (`admin` includes every other scope, so the confirmation lists only `admin`).
 
-The commands below use `ATHENA_URL` for your instance's address.
+Run the following blocks in the same Bash session with `curl` and `jq` installed.
+Use your instance address, a new agent email, and an unused project key.
 
 ```bash
-export ATHENA_URL=http://127.0.0.1:8000   # your host and port
+set -eo pipefail
+export ATHENA_URL="${ATHENA_URL:-http://127.0.0.1:8000}"   # your host and port
 # As an admin, over HTTP (or use the web UI: Admin → Agents → Onboard)
-curl -sS -X POST "$ATHENA_URL/users/onboard_agent" \
+ATHENA_ONBOARDING=$(curl -fsS -X POST "$ATHENA_URL/users/onboard_agent" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{
-        "email": "sol@athena.local",
+        "email": "desk-loop@athena.local",
         "name": "Sol Builder",
         "token_name": "desk-loop",
         "scopes": ["read", "issue:write", "docs:write"]
-      }'
+      }')
+ATHENA_AGENT_ID=$(jq -er .user.id <<<"$ATHENA_ONBOARDING")
 ```
 
-The response carries `user`, `token` (the raw secret, shown **once**), and
+Keep `ATHENA_ONBOARDING` in this operator shell. It carries `user`, the agent's
+one-time `token`, and
 `mcp_config` — a ready-to-paste MCP client config already wired to this
 deployment and this token, so step 3 is a copy rather than an assembly job.
 Athena stores only the token's hash, and the mint itself is already on the
@@ -79,19 +83,19 @@ An agent works what it is *given*. Issues live in projects; make one (its
 delegate it:
 
 ```bash
-curl -sS -X POST "$ATHENA_URL/projects" \
+ATHENA_PROJECT_ID=$(curl -fsS -X POST "$ATHENA_URL/projects" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
-  -d '{"name": "myapp", "key": "MYAPP"}'
+  -d '{"name": "myapp", "key": "MYAPP"}' | jq -er .id)
 
-curl -sS -X POST "$ATHENA_URL/issues" \
+ATHENA_ISSUE_ID=$(curl -fsS -X POST "$ATHENA_URL/issues" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"title": "Tidy the release checklist", "body": "Trim the stale steps.",
-       "priority": "medium", "project_id": 1}'
+       "priority": "medium", "project_id": '"${ATHENA_PROJECT_ID}"'}' | jq -er .id)
 
 # then delegate it to the agent (Admin → Issue → Delegate, or the API)
-curl -sS -X POST "$ATHENA_URL/issues/1/delegate" \
+curl -fsS -X POST "$ATHENA_URL/issues/$ATHENA_ISSUE_ID/delegate" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
-  -d '{"user_id": 2}'
+  -d '{"user_id": '"${ATHENA_AGENT_ID}"'}'
 ```
 
 Delegation is what makes the issue appear on the agent's desk; so does
@@ -108,7 +112,7 @@ Athena has no default space and will not choose one, so a new instance needs a
 space the agent can see before its first learning can land:
 
 ```bash
-curl -sS -X POST "$ATHENA_URL/spaces" \
+curl -fsS -X POST "$ATHENA_URL/spaces" \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN" \
   -d '{"key": "RUN", "name": "Runbooks"}'
 ```
@@ -121,8 +125,9 @@ Guide's `GUIDE` space counts: with it seeded, the agent sees two and names
 ## 3. Point Claude Code at Athena
 
 Athena hands you this config already filled in — it is the `mcp_config` field of
-the onboarding response above, and `athena-demo` prints the same thing. Drop it
-in your Claude Code MCP settings:
+the onboarding response above. Display it privately with
+`jq .mcp_config <<<"$ATHENA_ONBOARDING"`. The demo prints the equivalent config.
+Copy the scoped agent config into your Claude Code MCP settings:
 
 ```json
 {
@@ -205,8 +210,9 @@ say), end both hook commands with `--config` and that file's absolute path
 (`athena-mcp hook session-start --config /abs/path/to/agent/mcp.json`), or the
 hooks find no token and quietly do nothing.
 
-To read what an agent did on an issue from the shell, ask for its history:
-`curl -sS "$ATHENA_URL/issues/1/history" -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN"`.
+To read this issue’s history, use the ID from step 2. On the demo path, set
+`ATHENA_ISSUE_ID` to the numeric ID on the issue page first.
+`curl -fsS "$ATHENA_URL/issues/$ATHENA_ISSUE_ID/history" -H "Authorization: Bearer $ATHENA_ADMIN_TOKEN"`.
 
 Each `athena-mcp` process tags its writes with a new run unless the env sets
 `ATHENA_RUN_ID`. To keep one slice on one run when the client restarts the
@@ -296,9 +302,10 @@ If you gated the agent (`set_approval_policy` on `issue.close`, which
 `athena-demo` does for you), its attempt to close the issue is **refused** and
 recorded as a pending ask instead. Answer it from **Admin → Agents**.
 
-The trail now holds the ask, your decision, and the close as three separate
-facts, each with its own actor and timestamp. Nobody has to remember who let it
-land.
+Approving gives the requesting agent one retry. Have that agent retry the
+close with the current issue ETag. After a successful retry, the trail shows
+the ask, your decision and the close, each with its own actor and timestamp.
+If you reject the request, the issue stays open and the agent is told to stop.
 
 ---
 

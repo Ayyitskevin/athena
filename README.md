@@ -39,15 +39,15 @@ python3.12 -m venv .venv
 ```
 
 Sign in with the printed credentials. The workspace is seeded mid-flight: Sol is
-holding a claim, working under run `demo-sol-run-001`, and waiting on you for two
-answers. Then follow:
+holding a claim, working under run `demo-sol-run-001`, and waiting for your
+approval to close an issue. A steer you sent Sol is also awaiting its reply.
+Follow these links:
 
 1. the dashboard's **fleet attention** card — three non-zero counts, each naming
    the surface it lives on;
 2. **Approvals waiting on you** → Sol asked to close the issue it just finished,
-   and the gate you set is holding the close. Approve or reject it, then look at
-   the issue's activity: the ask, your answer, and the close are three separate
-   recorded facts;
+   and the gate you set is holding the close. Approve it and inspect the issue.
+   It stays open until Sol retries. Rejecting tells Sol to stop;
 3. **Run controls awaiting an agent** → you steered Sol's live run and Sol has
    not answered. Athena records the ask and the reply; it cannot signal a
    process, so an unanswered control reads as expired, never as obeyed;
@@ -55,9 +55,9 @@ answers. Then follow:
    budget with real consumption against it; and
 5. **Operator Playbook → Fleet operating guide** into its linked issues.
 
-Answering (2) and (3) is the whole product in ninety seconds: an agent did real
-work, you kept the authority to let it land, and every step is on a trail you
-can replay. To drive it from the other side — as the agent — follow
+The demo seeds Sol's work and the outstanding steer. You can decide the
+approval in the browser. To see an agent retry an approved action or answer a
+steer, connect an agent runtime. For the agent's side of the loop, follow
 [docs/RUNTIME_RECIPE.md](docs/RUNTIME_RECIPE.md).
 
 The command refuses to overwrite an existing database or attachment path

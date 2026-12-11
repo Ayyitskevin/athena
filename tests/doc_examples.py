@@ -37,7 +37,7 @@ it (after its response block, before the next block or heading); with none, any
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -182,7 +182,7 @@ def shell_commands(body: str) -> list[list[str]]:
                 if current:
                     commands.append(current)
                 current, piped = [], False
-            elif word == "|":
+            elif word == "|" and not (current and "=$(curl" in current[0]):
                 piped = True
             elif not piped:
                 current.append(word)
@@ -781,18 +781,7 @@ def _run_block(run: _Run, block: Block) -> None:
     if block.lang == "http":
         _run_requests(run, block, [parse_http(block.body)])
     elif block.lang in {"bash", "sh"}:
-        requests = []
-        for words in shell_commands(block.body):
-            if words[0] == "curl":
-                requests.append(parse_curl(words, run.workspace.env))
-            elif words[0] in tables.shell_commands:
-                report.shell_lines.append(f"{label}: {' '.join(words)[:72]}")
-            else:
-                report.failures.append(f"{label}: unknown shell command {words[0]!r}")
-        if not requests:
-            report.failures.append(f"{label}: a shell block with no request")
-            return
-        _run_requests(run, block, requests)
+        _run_requests(run, block, _shell_requests(run, block))
     elif block.lang == "json":
         _run_json(run, block)
     elif block.lang == "markdown":
@@ -814,6 +803,60 @@ def _run_block(run: _Run, block: Block) -> None:
         report.failures.append(f"{label}: a ```{block.lang} block no rule classifies")
 
 
+def _shell_requests(run: _Run, block: Block) -> Iterator[Request]:
+    """Expand a later curl only after the previous response has supplied its IDs."""
+    ws = run.workspace
+    for words in shell_commands(block.body):
+        capture = re.fullmatch(r"([A-Z_]+)=\$\((curl|jq)", words[0])
+        if capture:
+            if not words[-1].endswith(")"):
+                raise ValueError("unclosed response capture")
+            target, command = capture.groups()
+            words = [command, *words[1:]]
+            words[-1] = words[-1][:-1]
+            if command == "curl":
+                selector = None
+                if "|" in words:
+                    pipe = words.index("|")
+                    if (
+                        words[pipe + 1 : pipe + 3] != ["jq", "-er"]
+                        or len(words) != pipe + 4
+                    ):
+                        raise ValueError("expected a jq field selector after curl")
+                    selector = words[-1]
+                    words = words[:pipe]
+                yield parse_curl(words, ws.env)
+                assert ws.last is not None
+                if selector is None:
+                    ws.env[target] = ws.last.text
+                    continue
+                body = ws.last.json()
+            else:
+                if (
+                    len(words) != 4
+                    or words[1] != "-er"
+                    or not words[3].startswith("<<<$")
+                ):
+                    raise ValueError("expected jq -er .field with a captured response")
+                selector = words[2]
+                body = json.loads(ws.env[words[3][4:]])
+            if not re.fullmatch(r"(?:\.[a-z_]+)+", selector):
+                raise ValueError("expected a dotted JSON field")
+            for key in selector[1:].split("."):
+                body = body[key]
+            ws.env[target] = str(body)
+        elif words[0] == "curl":
+            yield parse_curl(words, ws.env)
+        elif (
+            words == ["set", "-eo", "pipefail"] or words[0] in run.tables.shell_commands
+        ):
+            run.report.shell_lines.append(f"{block.label()}: {' '.join(words)[:72]}")
+        else:
+            run.report.failures.append(
+                f"{block.label()}: unknown shell command {words[0]!r}"
+            )
+
+
 def _response_block(run: _Run, block: Block) -> Block | None:
     """The json block directly after a request block (blank lines between)."""
     index = run.blocks.index(block)
@@ -826,13 +869,19 @@ def _response_block(run: _Run, block: Block) -> Block | None:
     return shown
 
 
-def _run_requests(run: _Run, block: Block, requests: list[Request]) -> None:
+def _run_requests(run: _Run, block: Block, requests: Iterable[Request]) -> None:
     report, workspace = run.report, run.workspace
     shown = _response_block(run, block)
     expected = documented_status(prose_after(run.text, shown or block, run.blocks))
-    for number, request in enumerate(requests):
-        response = send(workspace, substitute(request, workspace))
-        last = number == len(requests) - 1
+    responses = [
+        (request, send(workspace, substitute(request, workspace)))
+        for request in requests
+    ]
+    if not responses:
+        report.failures.append(f"{block.label()}: a shell block with no request")
+        return
+    for number, (request, response) in enumerate(responses):
+        last = number == len(responses) - 1
         problems = check_status(response.status_code, expected if last else None)
         if request.must_succeed and response.status_code >= 400:
             problems.append(f"curl -f fails on status {response.status_code}")
