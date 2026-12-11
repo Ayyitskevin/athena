@@ -61,6 +61,7 @@ def prune_backup_directory(
     *,
     keep: int,
     protected: tuple[str | Path, ...] = (),
+    excluded: tuple[Path, ...] = (),
 ) -> list[Path]:
     """Delete older backup files matching ``retention_glob`` in one directory.
 
@@ -76,7 +77,12 @@ def prune_backup_directory(
         raise NotADirectoryError(f"backup path is not a directory: {directory}")
 
     protected_paths = {Path(path).resolve() for path in protected}
-    candidates = [path for path in directory.glob(retention_glob) if path.is_file()]
+    excluded_paths = {path.resolve() for path in excluded}
+    candidates = [
+        path
+        for path in directory.glob(retention_glob)
+        if path.is_file() and path.resolve() not in excluded_paths
+    ]
     candidates.sort(
         key=lambda path: (path.stat().st_mtime_ns, path.name),
         reverse=True,
