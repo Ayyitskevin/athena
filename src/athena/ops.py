@@ -2262,11 +2262,16 @@ def backup_main(argv: list[str] | None = None) -> int:
             )
             pruned = []
             if args.keep is not None:
+                database = args.db_path.resolve()
+                # The source and its SQLite and Athena sidecars are never
+                # snapshots, even when a custom retention glob matches them.
+                source_entries = _athena_entries(database, attach_dir=None)
                 pruned = prune_backup_directory(
                     backup.parent,
                     retention_glob,
                     keep=args.keep,
                     protected=(backup,),
+                    excluded=tuple(database.parent / name for name in source_entries),
                 )
     except KeyboardInterrupt as exc:
         detail = _recovery_error_text(

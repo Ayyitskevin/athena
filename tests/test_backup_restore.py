@@ -330,6 +330,50 @@ def test_backup_cli_prunes_old_retained_snapshots(tmp_path, capsys):
     assert _database_summary(snapshot)["email"] == "retained@example.com"
 
 
+@pytest.mark.parametrize("journal_mode", ["WAL", "PERSIST"])
+def test_backup_retention_preserves_source_and_sqlite_sidecars(tmp_path, journal_mode):
+    source = _seed_database(tmp_path / "athena.db")
+    source_alias = tmp_path / "active.db"
+    source_alias.symlink_to(source)
+    snapshot = tmp_path / "snapshot.db"
+    oldest = _write_retained_file(tmp_path / "old.db", mtime_ns=1_000)
+    previous = _write_retained_file(tmp_path / "previous.db", mtime_ns=2_000)
+    conn = sqlite3.connect(source)
+    try:
+        assert (
+            conn.execute(f"PRAGMA journal_mode = {journal_mode}").fetchone()[0]
+            == journal_mode.lower()
+        )
+        conn.execute("UPDATE issues SET title = 'Current issue'")
+        conn.commit()
+        suffixes = ("-wal", "-shm") if journal_mode == "WAL" else ("-journal",)
+        sidecars = [tmp_path / f"athena.db{suffix}" for suffix in suffixes]
+        assert all(path.exists() for path in sidecars)
+        assert (
+            ops.backup_main(
+                [
+                    str(source_alias),
+                    str(snapshot),
+                    "--keep",
+                    "2",
+                    "--retention-glob",
+                    "*",
+                ]
+            )
+            == 0
+        )
+
+        assert source.is_file()
+        assert source_alias.is_symlink()
+        assert all(path.exists() for path in sidecars)
+        assert _database_summary(source)["issue"] == "Current issue"
+        assert _database_summary(snapshot)["issue"] == "Current issue"
+        assert previous.read_bytes() == b"old backup"
+        assert not oldest.exists()
+    finally:
+        conn.close()
+
+
 def test_backup_cli_validates_retention_before_writing_snapshot(tmp_path, capsys):
     source = _seed_database(tmp_path / "athena.db")
     snapshot = tmp_path / "manual.db"
