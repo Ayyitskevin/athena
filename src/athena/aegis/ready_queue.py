@@ -513,6 +513,45 @@ def build_lanes(
     )
 
 
+def unassigned_total(
+    conn: sqlite3.Connection,
+    *,
+    actor: dict,
+    now: datetime | None = None,
+    project_id: int | None = None,
+) -> int:
+    """How many open issues the actor may see that nobody was given: no assignee,
+    no contributor and no live lease.
+
+    None of them is ready for an agent (rule 5), so a queue that is empty while
+    they exist is waiting for the operator to hand them out, not finished. The
+    count is what tells the two apart. Hidden projects are not counted."""
+    category = statuses.category_sql(
+        status_column="i.status", category_column="rps.category"
+    )
+    categories = ", ".join(f"'{c}'" for c in _READY_CATEGORIES)
+    candidates, params = _open_candidates_sql(conn)
+    vis_sql, vis_params = _visibility(conn, actor)
+    params = [*params, leases.clock_stamp(_now(now)), *vis_params]
+    scope = ""
+    if project_id is not None:
+        scope = " AND i.project_id = ?"
+        params.append(project_id)
+    row = conn.execute(
+        f"WITH candidate(id) AS ({candidates}) "
+        "SELECT COUNT(*) AS n FROM candidate "
+        "CROSS JOIN issues i ON i.id = candidate.id "
+        "LEFT JOIN project_statuses rps "
+        "ON rps.project_id = i.project_id AND rps.name = i.status "
+        "WHERE i.archived_at IS NULL AND i.assignee_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM issue_contributors c WHERE c.issue_id = i.id) "
+        f"AND {category} IN ({categories}) "
+        f"AND NOT {leases.live_lease_sql('i.id')}{vis_sql}{scope}",
+        params,
+    ).fetchone()
+    return int(row["n"])
+
+
 #: Beyond this many closed status names the candidates are every issue: a
 #: compound SELECT is limited to 500 terms, and three are spent per name.
 _MAX_CLOSED_NAMES = 100

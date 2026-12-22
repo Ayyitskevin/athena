@@ -206,8 +206,12 @@ def test_other_actor_never_receives_holder_row(clock, subject, actor, expired):
         json={"status": "shipped"},
         headers=ADMIN if actor == "admin" else _bearer(agents[1]),
     )
-    assert response.status_code == 200, response.text
+    # A person may close under a holder and another agent may not; neither
+    # answer carries the holder's row.
+    refused = actor == "other" and not expired
+    assert response.status_code == (409 if refused else 200), response.text
     assert "held_lease" not in response.json()
+    assert "generation" not in response.json()
     assert _row(conn, issue_id) == before
 
 

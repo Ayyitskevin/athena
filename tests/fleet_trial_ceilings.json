@@ -1,8 +1,8 @@
 {
   "note": "Ceilings for tests/test_fleet_trial.py, per role and in total: tool_calls counts every MCP tool call the scripted agent makes in one run of the conductor recipe, bytes_received the UTF-8 bytes of the text content of every answer, single_acks the calls that acknowledge one notification. All are the measured values, identical over five runs, with no headroom. A change that removes calls lowers them in the same commit. Raise one only with a stated reason in the same PR: a line added under this file's heading in tests/CEILINGS.md, which holds the reason for every change so far.",
-  "conductor": {"tool_calls": 34, "bytes_received": 56506, "single_acks": 0},
-  "design": {"tool_calls": 15, "bytes_received": 33687, "single_acks": 0},
-  "build": {"tool_calls": 21, "bytes_received": 35379, "single_acks": 0},
-  "review": {"tool_calls": 16, "bytes_received": 47075, "single_acks": 0},
-  "total": {"tool_calls": 86, "bytes_received": 172647, "single_acks": 0}
+  "conductor": {"tool_calls": 34, "bytes_received": 56497, "single_acks": 0},
+  "design": {"tool_calls": 15, "bytes_received": 33683, "single_acks": 0},
+  "build": {"tool_calls": 21, "bytes_received": 35375, "single_acks": 0},
+  "review": {"tool_calls": 16, "bytes_received": 47069, "single_acks": 0},
+  "total": {"tool_calls": 86, "bytes_received": 172624, "single_acks": 0}
 }

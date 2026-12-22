@@ -151,9 +151,15 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
     and close it;
 12. an issue you could claim now: `claim_next_ready()`.
 
+An issue you hold that is already closed has nothing left to go on with, so its
+move is `complete_claim(issue_id, generation)`, to put the lease down.
+
 A desk with none of these names `wait_for_events`, with `after` set to your
-cursor (0 when you have none), and says that a session with nothing to do may
-end: the desk keeps what arrives. It says what the empty lanes cover (P2,
+cursor (with none set, `signals.latest_visible_event_id`, so the wait is for
+what comes next and does not replay the trail), and says that a session with
+nothing to do may end: the desk keeps what arrives. When open issues you can see
+have no assignee, delegate or live lease, it says how many: the operator has
+work to hand out. It says what the empty lanes cover (P2,
 P3): on an administrator's desk, that no approval, question or finished work
 waits on you; and, when `work.checked` has rows, how many completions you
 answer for from the last 7 days have each been answered, so a last check-in
@@ -533,6 +539,9 @@ No-acquisition outcomes are:
 - `already_holding`: the account has any active lease, across all projects,
   including hidden, done and archived issues. Only its count is returned.
 - `nothing_ready`: no eligible candidate exists in the requested scope.
+  `unassigned_total` counts the open issues there that you can see and nobody
+  was given (no assignee, contributor or live lease). They are not yours to
+  claim; above 0, the operator has work to hand out.
 
 - `candidates_conflicted`: all attempted candidates conflicted. This replaces the
   old client-only `lost_race` result; selection and acquisition are now serialized.

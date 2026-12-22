@@ -307,6 +307,20 @@ def count_active_leases_held_by(
     )
 
 
+def done_issues(conn: sqlite3.Connection, issue_ids: list[int]) -> frozenset[int]:
+    """Which of these issues are in a done category now: a lease outlives its
+    issue's close, and its holder has nothing left to go on with."""
+    if not issue_ids:
+        return frozenset()
+    marks = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        f"SELECT i.id FROM issues i WHERE i.id IN ({marks}) "
+        f"AND ({statuses.exact_category_sql('i')}) IS 'done'",
+        issue_ids,
+    )
+    return frozenset(int(row["id"]) for row in rows)
+
+
 def lapsed_leases_held_by(
     conn: sqlite3.Connection,
     *,

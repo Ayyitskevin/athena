@@ -31,12 +31,12 @@
 "src/athena/aegis/issue_query.py" = 2
 "src/athena/aegis/issues.py" = 6
 "src/athena/aegis/lease_progress.py" = 1
-"src/athena/aegis/leases.py" = 4
+"src/athena/aegis/leases.py" = 5
 "src/athena/aegis/notification_state.py" = 2
 "src/athena/aegis/operator_since.py" = 4
 "src/athena/aegis/project_brief.py" = 5
 "src/athena/aegis/projects.py" = 2
-"src/athena/aegis/ready_queue.py" = 16
+"src/athena/aegis/ready_queue.py" = 17
 "src/athena/aegis/related_learnings.py" = 2
 "src/athena/aegis/review_commands.py" = 2
 "src/athena/aegis/review_queue.py" = 2

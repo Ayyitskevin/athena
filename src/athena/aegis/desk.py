@@ -482,7 +482,19 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
     # the lane (M6), counted as sent: with their authors.
     ready_queue.fit_to_check(to_check)
     # The first moves, from this same snapshot (AD4), ahead of every lane.
-    return {"schema": desk["schema"], "next": next_moves(desk, now=now), **desk}
+    moves = next_moves(
+        desk,
+        now=now,
+        closed=leases.done_issues(conn, [int(lease["issue_id"]) for lease in held]),
+    )
+    if not moves:
+        moves = [
+            _idle_move(
+                desk,
+                unassigned=ready_queue.unassigned_total(conn, actor=actor, now=now),
+            )
+        ]
+    return {"schema": desk["schema"], "next": moves, **desk}
 
 
 #: How many pending approvals an administrator's desk shows (P3).
@@ -590,16 +602,19 @@ NEXT_LIMIT = 5
 NEXT_RENEW_WITHIN_SECONDS = 600
 
 
-def next_moves(desk: dict, *, now: datetime) -> list[dict]:
+def next_moves(
+    desk: dict, *, now: datetime, closed: frozenset[int] = frozenset()
+) -> list[dict]:
     """At most :data:`NEXT_LIMIT` first moves, each ``{why, tool, arguments}``,
     ordered by the fixed rule docs/DESK.md states (AD4): a kill request, an
     unanswered run control, a handoff to resume, your own question that has an
     answer (Q5.2), an own lease expiring within ten minutes or already lapsed,
     a question asked of you, a review request, a claim you hold (R1.1), work
     another account completed and left open for you (E5.1), an issue of yours
-    whose every sub-issue is done (Q4.1), then the first ready issue. An empty
-    desk names wait_for_events from the reader's cursor: on the first blocker
-    of an issue of yours that waits on one (E4.3), or on everything.
+    whose every sub-issue is done (Q4.1), then the first ready issue. Empty when
+    the desk asks nothing: :func:`_idle_move` is the move then. ``closed`` names
+    the held issues that are done: nothing is left to go on with there, so the
+    move is to put the lease down.
 
     Advice from a snapshot, never a reservation: each call makes its own
     checks. ``why`` holds fixed words, ids and closed vocabulary only, never a
@@ -690,7 +705,18 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                     "claim_issue",
                     {"issue_id": number, "if_match": tag},
                 )
+    going_on = [
+        lease for lease in work["leases"]["items"] if lease["issue_id"] not in closed
+    ]
     for lease in work["leases"]["items"]:
+        if lease["issue_id"] in closed:
+            add(
+                f"issue #{lease['issue_id']} is closed and you still hold it: stop "
+                "work on it and put your lease down",
+                "complete_claim",
+                {"issue_id": lease["issue_id"], "generation": lease["generation"]},
+            )
+    for lease in going_on:
         # The desk's own clock read: the answer's expires_in_seconds is stamped
         # later, from this same instant.
         seconds = packet_time.seconds_until(lease.get("expires_at"), now=now)
@@ -749,7 +775,7 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
                 "get_issue_work_context",
                 {"issue_id": request["review_issue_id"]},
             )
-    for lease in work["leases"]["items"]:
+    for lease in going_on:
         # What you hold is yours to go on with (R1.1). A session that started
         # with no memory, holding a lease its dead predecessor took, read
         # "nothing is asked of you and nothing is ready" here and was sent to
@@ -810,53 +836,67 @@ def next_moves(desk: dict, *, now: datetime) -> list[dict]:
         )
     if work["ready"]["items"]:
         add("an issue you could claim now", "claim_next_ready", {})
-    if not moves:
-        # Where to start reading, and that there is no need to stay (R1.2): two
-        # sessions guessed `after: 0`, and two waited minutes after finishing
-        # because nothing said they could stop.
-        cursor = desk.get("cursor")
-        after = 0 if cursor is None else int(cursor["after_id"])
-        waits = [
-            (item["issue"]["id"], item["blocked_by"][0]["id"])
-            for item in work["blocked"]["items"]
-            if item["blocked_by"]
-        ]
-        if waits:
+    return moves[:NEXT_LIMIT]
+
+
+def _idle_move(desk: dict, *, unassigned: int) -> dict:
+    """The one move of a desk that asks nothing: wait_for_events, on the first
+    blocker of an issue of yours that waits on one (E4.3), or on everything; and
+    that there is no need to stay (R1.2).
+
+    The wait starts at the reader's cursor, or, with none set, at the newest
+    event this snapshot saw. The desk already says how things stand, so a wait
+    from 0 only replayed the whole trail, page by page, before it waited.
+    """
+    work = desk["work"]
+    cursor = desk.get("cursor")
+    after = (
+        int(desk["signals"]["latest_visible_event_id"] or 0)
+        if cursor is None
+        else int(cursor["after_id"])
+    )
+    for item in work["blocked"]["items"]:
+        if item["blocked_by"]:
             # Wait on the blocker itself (E4.3): two seats polled the whole
             # feed and read verbs to learn when the issue before theirs closed.
-            mine, blocker = waits[0]
-            add(
-                f"issue #{mine} of yours waits on issue #{blocker}: wait for it "
+            mine, blocker = item["issue"]["id"], item["blocked_by"][0]["id"]
+            return {
+                "why": f"issue #{mine} of yours waits on issue #{blocker}: wait "
                 "here, or end the session (the desk keeps what arrives)",
-                "wait_for_events",
-                {"kind": "issue", "target": blocker, "after": after},
-            )
-        else:
-            # What the empty lanes cover (P2, P3): at its last check-in the
-            # measured operator read every issue's thread to learn that each
-            # completion had been checked, and it called list_approvals in
-            # every session because its desk never said there were none.
-            checked = work["checked"]["total"]
-            settled = (
-                f"; the {checked} completion{'s' if checked != 1 else ''} you "
-                "answer for from the last 7 days "
-                f"{'have' if checked != 1 else 'has'} each been answered "
-                "(work.checked)"
-                if checked
-                else ""
-            )
-            covered = (
-                " (no approval, question or finished work waits on you)"
-                if "approvals" in asks
-                else ""
-            )
-            add(
-                f"nothing is asked of you{covered} and nothing is ready{settled}: "
-                "wait here, or end the session (the desk keeps what arrives)",
-                "wait_for_events",
-                {"after": after},
-            )
-    return moves[:NEXT_LIMIT]
+                "tool": "wait_for_events",
+                "arguments": {"kind": "issue", "target": blocker, "after": after},
+            }
+    # What the empty lanes cover (P2, P3): at its last check-in the measured
+    # operator read every issue's thread to learn that each completion had been
+    # checked, and it called list_approvals in every session because its desk
+    # never said there were none.
+    checked = work["checked"]["total"]
+    settled = (
+        f"; the {checked} completion{'s' if checked != 1 else ''} you answer for "
+        f"from the last 7 days {'have' if checked != 1 else 'has'} each been "
+        "answered (work.checked)"
+        if checked
+        else ""
+    )
+    covered = (
+        " (no approval, question or finished work waits on you)"
+        if "approvals" in desk["asks"]
+        else ""
+    )
+    # An empty queue beside work nobody was given is not a finished one.
+    unowned = (
+        f"; {unassigned} open issue{'s' if unassigned != 1 else ''} you can see "
+        f"{'have' if unassigned != 1 else 'has'} no assignee or delegate, which the "
+        "operator hands out"
+        if unassigned
+        else ""
+    )
+    return {
+        "why": f"nothing is asked of you{covered} and nothing is ready{settled}"
+        f"{unowned}: wait, or end the session (the desk keeps what arrives)",
+        "tool": "wait_for_events",
+        "arguments": {"after": after},
+    }
 
 
 def _mark_authors(conn: sqlite3.Connection, desk: dict, actor: dict) -> None:

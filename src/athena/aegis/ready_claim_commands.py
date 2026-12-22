@@ -167,6 +167,9 @@ def claim_next_ready(
                 **result,
                 "reason": "nothing_ready",
                 "ready_total": 0,
+                "unassigned_total": ready_queue.unassigned_total(
+                    conn, actor=actor, now=now, project_id=project_id
+                ),
                 "review_request": waiting_review(conn, actor=actor, now=now),
             }
         for item in lane["items"]:

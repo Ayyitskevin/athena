@@ -519,13 +519,20 @@ def test_an_issue_that_waits_on_another_is_on_the_desk_with_the_wait(tmp_path):
         assert move["arguments"] == {
             "kind": "issue",
             "target": storage["id"],
-            "after": 0,
+            "after": desk["signals"]["latest_visible_event_id"],
         }
         assert (
             f"issue #{cli['id']} of yours waits on issue #{storage['id']}"
             in (move["why"])
         )
-        # The move, as given, reads the blocker's own events and nothing else.
+        # The move, as given, answers with what happens next on the blocker, not
+        # its past, and with nothing that happens elsewhere.
+        assert _ok(server, move["tool"], wait=0, **move["arguments"])["events"] == []
+        for issue_id in (cli["id"], storage["id"]):
+            said = client.post(
+                f"/issues/{issue_id}/comments", json={"body": "news"}, headers=ADMIN
+            )
+            assert said.status_code == 201, said.text
         waited = _ok(server, move["tool"], wait=0, **move["arguments"])
         assert {event["target_id"] for event in waited["events"]} == {storage["id"]}
 
@@ -580,7 +587,9 @@ def test_a_blocker_the_seat_cannot_see_is_counted_and_not_named(tmp_path):
         assert row["blocked_by"] == [] and row["hidden_blockers"] == 1
         assert "Rotate" not in json.dumps(desk) and "SEC-" not in json.dumps(desk)
         (move,) = desk["next"]
-        assert move["arguments"] == {"after": 0}
+        assert move["arguments"] == {
+            "after": desk["signals"]["latest_visible_event_id"]
+        }
 
 
 def test_work_left_open_is_on_the_desk_of_whoever_answers_for_it(tmp_path):

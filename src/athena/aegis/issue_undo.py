@@ -127,6 +127,11 @@ def _status_in_force(conn: sqlite3.Connection, actor: dict | None, event: dict) 
     closing = not statuses.is_done(
         conn, issue["project_id"], issue["status"]
     ) and statuses.is_done(conn, issue["project_id"], fact["before_status"])
+    if closing and actor is not None and actor.get("is_agent"):
+        try:
+            issue_commands.reject_agent_close_of_held(conn, actor, issue["id"])
+        except issue_commands.IssueCommandError as exc:
+            raise _refusal(exc) from exc
     if closing and not approvals.would_pass(
         conn,
         actor,
