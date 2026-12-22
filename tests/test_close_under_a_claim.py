@@ -1,4 +1,4 @@
-"""An agent may not close an issue another account is working.
+"""An agent may not close or archive an issue another account is working.
 
 WHY: a lease says one account is on the issue. Two agents delegated the same
 issue may both write it, and a close by the one without the claim ended the
@@ -148,3 +148,55 @@ def test_undoing_a_reopen_is_a_close_and_is_refused_too(shared):
     assert "claimed by holder" in refused.text
     read = ok(client.get(f"/issues/{issue_id}", headers=bearer(holder)))
     assert read["status"] == "open"
+
+
+def test_a_rival_cannot_archive_it_either(clock, shared):
+    # An archive hides the issue from every list and queue, which ends the
+    # holder's work as surely as a close does.
+    client, db_file, issue_id, holder, rival, lease = shared
+    refused = client.post(f"/issues/{issue_id}/archive", headers=bearer(rival))
+    assert refused.status_code == 409, refused.text
+    body = refused.json()
+    assert body["code"] == "claim_held" and "may not archive" in body["detail"]
+    assert body["holder"] == {"id": holder["user"]["id"], "name": "holder"}
+    assert body["expires_at"] == lease["expires_at"]
+    read = ok(client.get(f"/issues/{issue_id}", headers=bearer(holder)))
+    assert read["archived_at"] is None
+    assert events(db_file, "archived") == []
+    # A crashed holder does not keep it from being archived.
+    lapse_lease(clock, db_file, issue_id)
+    ok(client.post(f"/issues/{issue_id}/archive", headers=bearer(rival)))
+
+
+def test_the_holder_may_archive_it_and_anyone_may_restore_it(shared):
+    client, _db, issue_id, holder, rival, _lease = shared
+    ok(client.post(f"/issues/{issue_id}/archive", headers=bearer(holder)))
+    ok(client.post(f"/issues/{issue_id}/unarchive", headers=bearer(rival)))
+    assert (
+        client.post(f"/issues/{issue_id}/archive", headers=bearer(rival)).status_code
+        == 409
+    )
+
+
+def test_undoing_a_restore_is_an_archive_and_is_refused_too(shared):
+    client, db_file, issue_id, holder, rival, _lease = shared
+    ok(client.post(f"/issues/{issue_id}/archive", headers=bearer(holder)))
+    ok(client.post(f"/issues/{issue_id}/unarchive", headers=bearer(rival)))
+    (restored,) = events(db_file, "unarchived")
+    refused = client.post(f"/activity/{restored['id']}/undo", headers=bearer(rival))
+    assert refused.status_code == 409, refused.text
+    assert "claimed by holder" in refused.text
+
+
+def test_a_person_archives_it_and_the_holder_is_told_to_stop(shared):
+    client, _db, issue_id, holder, _rival, lease = shared
+    ok(client.post(f"/issues/{issue_id}/archive", headers=ADMIN))
+    first = ok(client.get("/desk", headers=bearer(holder)))["next"][0]
+    assert first["tool"] == "complete_claim" and "is archived" in first["why"]
+    ok(
+        client.post(
+            f"/issues/{issue_id}/complete",
+            json={"generation": lease["generation"]},
+            headers=bearer(holder),
+        )
+    )

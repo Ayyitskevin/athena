@@ -31,6 +31,7 @@ owns each number. Nothing here is a second source of truth.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 import sqlite3
 
@@ -485,7 +486,7 @@ def _build_desk(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict
     moves = next_moves(
         desk,
         now=now,
-        closed=leases.done_issues(conn, [int(lease["issue_id"]) for lease in held]),
+        ended=leases.ended_issues(conn, [int(lease["issue_id"]) for lease in held]),
     )
     if not moves:
         moves = [
@@ -602,9 +603,7 @@ NEXT_LIMIT = 5
 NEXT_RENEW_WITHIN_SECONDS = 600
 
 
-def next_moves(
-    desk: dict, *, now: datetime, closed: frozenset[int] = frozenset()
-) -> list[dict]:
+def next_moves(desk: dict, *, now: datetime, ended: Mapping[int, str]) -> list[dict]:
     """At most :data:`NEXT_LIMIT` first moves, each ``{why, tool, arguments}``,
     ordered by the fixed rule docs/DESK.md states (AD4): a kill request, an
     unanswered run control, a handoff to resume, your own question that has an
@@ -612,9 +611,9 @@ def next_moves(
     a question asked of you, a review request, a claim you hold (R1.1), work
     another account completed and left open for you (E5.1), an issue of yours
     whose every sub-issue is done (Q4.1), then the first ready issue. Empty when
-    the desk asks nothing: :func:`_idle_move` is the move then. ``closed`` names
-    the held issues that are done: nothing is left to go on with there, so the
-    move is to put the lease down.
+    the desk asks nothing: :func:`_idle_move` is the move then. ``ended`` names
+    the held issues that are closed or archived, and which: nothing is left to
+    go on with there, so the move is to put the lease down.
 
     Advice from a snapshot, never a reservation: each call makes its own
     checks. ``why`` holds fixed words, ids and closed vocabulary only, never a
@@ -706,12 +705,13 @@ def next_moves(
                     {"issue_id": number, "if_match": tag},
                 )
     going_on = [
-        lease for lease in work["leases"]["items"] if lease["issue_id"] not in closed
+        lease for lease in work["leases"]["items"] if lease["issue_id"] not in ended
     ]
     for lease in work["leases"]["items"]:
-        if lease["issue_id"] in closed:
+        if lease["issue_id"] in ended:
             add(
-                f"issue #{lease['issue_id']} is closed and you still hold it: stop "
+                f"issue #{lease['issue_id']} is {ended[lease['issue_id']]} and you "
+                "still hold it: stop "
                 "work on it and put your lease down",
                 "complete_claim",
                 {"issue_id": lease["issue_id"], "generation": lease["generation"]},

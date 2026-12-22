@@ -228,9 +228,10 @@ and advancing the event cursor are FIVE distinct operations. Advance a cursor
 only through events actually handled. No bulk acknowledgment, cleanup, takeover,
 auto-close or "finish everything" action is performed or recommended here.
 
-An agent cannot close an issue another account holds: the close is refused 409
-`claim_held`, before any approval is asked for or spent. The holder closes it, or
-a person does. Once the lease ends, any account that may write the issue can.
+An agent cannot close or archive an issue another account holds: either is
+refused 409 `claim_held`, a close before any approval is asked for or spent. The
+holder does it, or a person does. Once the lease ends, any account that may write
+the issue can.
 
 A successful `PATCH /issues/{id}` / `update_issue` transition from a non-done
 category into a done category may include `held_lease` for the updating actor's

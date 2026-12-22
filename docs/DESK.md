@@ -151,7 +151,7 @@ the lanes, each `{why, tool, arguments}`. The order is fixed:
     and close it;
 12. an issue you could claim now: `claim_next_ready()`.
 
-An issue you hold that is already closed has nothing left to go on with, so its
+An issue you hold that is already closed or archived has nothing left to go on with, so its
 move is `complete_claim(issue_id, generation)`, to put the lease down.
 
 A desk with none of these names `wait_for_events`, with `after` set to your

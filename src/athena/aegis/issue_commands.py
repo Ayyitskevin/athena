@@ -643,16 +643,21 @@ def newest_issue_event_id(conn: sqlite3.Connection, actor: dict, issue_id: int) 
     return int(newest[0]["id"]) if newest else 0
 
 
-def reject_agent_close_of_held(
-    conn: sqlite3.Connection, actor: dict, issue_id: int
+def reject_agent_end_of_held(
+    conn: sqlite3.Connection,
+    actor: dict,
+    issue_id: int,
+    verb: Literal["close", "archive"],
 ) -> None:
-    """Refuse an agent's close of an issue another account is working.
+    """Refuse an agent's close or archive of an issue another account is working.
 
     A lease says one account is on the issue. Two agents delegated the same
     issue may both write it, and a close by the one that does not hold it ended
-    the other's work without telling either. Only a close is refused: a comment,
-    a priority or a non-final status still lands. The holder closes it, an
-    expired lease holds nothing, and a person is never refused here.
+    the other's work without telling either; an archive hides it from every
+    list. Only those two are refused: a comment, a priority or a non-final
+    status still lands. The holder may do either, an expired lease holds
+    nothing, and a person is never refused here (the caller asks only for an
+    agent).
     """
     lease = leases.get_lease(conn, issue_id)
     if lease is None or not lease["active"] or lease["holder_id"] == actor["id"]:
@@ -662,8 +667,8 @@ def reject_agent_close_of_held(
         actor,
         lease,
         f"issue is claimed by {lease['holder_name']} until "
-        f"{packet_time.rfc3339(lease['expires_at'])}: an agent may not close it "
-        "under them. Comment what you found; its holder or a person closes it",
+        f"{packet_time.rfc3339(lease['expires_at'])}: an agent may not {verb} it "
+        f"under them. Comment what you found; its holder or a person may {verb} it",
     )
 
 
@@ -844,7 +849,7 @@ def _update_issue(
             override_blocked_close=override_blocked_close,
         )
         if closing and actor_is_agent:
-            reject_agent_close_of_held(conn, actor, issue_id)
+            reject_agent_end_of_held(conn, actor, issue_id, "close")
         # The human-in-the-loop gate, checked AFTER the two hard refusals above:
         # there is no point asking approval for a close that would be refused
         # anyway, and an approval is not spent on one. Gating is
@@ -1173,10 +1178,14 @@ def set_issue_archived(
     """Archive (soft-delete) or restore an issue and record the audit fact
     atomically. Same gate as any issue write (visible + creator/assignee/
     delegated/admin). Idempotent: re-archiving an archived issue re-stamps the
-    time but records no new event. Raises IssueCommandError(404/403)."""
+    time but records no new event. An agent may not archive an issue another
+    account holds (409 claim_held); restoring one ends nobody's work. Raises
+    IssueCommandError(404/403/409)."""
     actor = _require_issue_writer(actor)
     with db.transaction(conn, immediate=True):
-        before = _writable_issue(conn, actor, issue_id)
+        actor, before, actor_is_agent = _writer_and_issue(conn, actor, issue_id)
+        if archived and before["archived_at"] is None and actor_is_agent:
+            reject_agent_end_of_held(conn, actor, issue_id, "archive")
         updated = issues.set_archived(conn, issue_id, archived, commit=False)
         assert updated is not None
         issue_activity.record_archive_change(

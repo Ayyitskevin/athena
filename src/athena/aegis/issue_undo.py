@@ -15,6 +15,7 @@ through undo either.
 from __future__ import annotations
 
 import sqlite3
+from typing import Literal
 
 from athena.aegis import rest_support
 from athena.aegis import issue_activity, issue_commands, issue_etags, issues, statuses
@@ -81,6 +82,21 @@ def _no_longer_in_force() -> undo.UndoRefused:
     )
 
 
+def _not_held_from(
+    conn: sqlite3.Connection,
+    actor: dict | None,
+    issue_id: int,
+    verb: Literal["close", "archive"],
+) -> None:
+    """Offer no undo that would end work another account holds."""
+    if actor is None or not actor.get("is_agent"):
+        return
+    try:
+        issue_commands.reject_agent_end_of_held(conn, actor, issue_id, verb)
+    except issue_commands.IssueCommandError as exc:
+        raise _refusal(exc) from exc
+
+
 def _archived_in_force(
     conn: sqlite3.Connection, actor: dict | None, event: dict
 ) -> None:
@@ -91,8 +107,10 @@ def _archived_in_force(
 def _unarchived_in_force(
     conn: sqlite3.Connection, actor: dict | None, event: dict
 ) -> None:
-    if _writable(conn, actor, event)["archived_at"] is not None:
+    issue = _writable(conn, actor, event)
+    if issue["archived_at"] is not None:
         raise _no_longer_in_force()
+    _not_held_from(conn, actor, issue["id"], "archive")
 
 
 def _attached(conn: sqlite3.Connection, issue_id: int, label_id: int) -> bool:
@@ -127,11 +145,8 @@ def _status_in_force(conn: sqlite3.Connection, actor: dict | None, event: dict) 
     closing = not statuses.is_done(
         conn, issue["project_id"], issue["status"]
     ) and statuses.is_done(conn, issue["project_id"], fact["before_status"])
-    if closing and actor is not None and actor.get("is_agent"):
-        try:
-            issue_commands.reject_agent_close_of_held(conn, actor, issue["id"])
-        except issue_commands.IssueCommandError as exc:
-            raise _refusal(exc) from exc
+    if closing:
+        _not_held_from(conn, actor, issue["id"], "close")
     if closing and not approvals.would_pass(
         conn,
         actor,

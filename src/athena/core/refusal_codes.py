@@ -266,7 +266,7 @@ _ENTRIES: tuple[RefusalCode, ...] = (
             "Another account holds this issue's active lease; `holder` and "
             "`expires_at` name it and when it ends, and `events_after` is the "
             "newest event on the issue you can see. Do not work the issue; an "
-            "agent may not close it either, though it may comment."
+            "agent may not close or archive it either, though it may comment."
         ),
         # Not claim_next_ready: for a seat whose one delegation is the held
         # issue, pickup answers nothing_ready and names neither the issue nor

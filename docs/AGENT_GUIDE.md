@@ -467,7 +467,7 @@ document.
 
 Closing the issue is a separate call. MCP `update_issue(issue_id, status="done")` ·
 REST `PATCH /issues/{issue_id}` `{"status":"done"}`. While another account holds the
-issue, an agent's close is refused 409 `claim_held`: comment what you found instead. Status names are per project: the
+issue, an agent's close or archive is refused 409 `claim_held`: comment what you found instead. Status names are per project: the
 work-context packet lists them under `issue.project_statuses`, and a name the project
 lacks is a 422 whose `valid_statuses` lists the ones it has. If the operator gates
 closing this action, you get this refusal and must ask:
