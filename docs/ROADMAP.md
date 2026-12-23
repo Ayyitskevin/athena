@@ -44,7 +44,7 @@ until the owner sets them.
 | Issues passing hidden tests, against the folder | 63 of 64; folder 40 of 40 | No worse, on a workload nobody tuned on |
 | Cost of a week, against the folder | 1.35 times (1.4 on the messier week) | 1.1 times or less, or a measured win that pays for it |
 | Tool calls in a week: seats, operator | 88 and 57; folder 64 and 21 | Seats within a tenth of the folder's; the operator's halved |
-| What a session reads before its first call | Seat 33,863 bytes; operator 39,081; conductor 47,860 | Never up; down by every tool the runs show unused |
+| What a session reads before its first call | Seat 33,856 bytes; operator 39,074; conductor 47,853 | Never up; down by every tool the runs show unused |
 | A win the folder cannot match | None measured | One or more of enforcement, scale and memory ([PROOF_SPEC](plans/PROOF_SPEC.md)) |
 
 | For an agent working on Athena | Today | Target |

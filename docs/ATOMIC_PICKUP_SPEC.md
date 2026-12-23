@@ -155,6 +155,8 @@ including `lease.active`; they may be historical on replay.
   `held_by_you`, empty `attempts`.
 - Empty eligible lane: `claimed:false`, `reason:nothing_ready`, `ready_total:0`,
   empty `attempts`. This does not enumerate reasons inaccessible work was omitted.
+  (Amended 2026-12-22: `unassigned_total` counts the visible open issues in scope
+  that nobody was given. Hidden work is still not counted or hinted at.)
 - Candidate conflicts: `claimed:false`, `reason:candidates_conflicted`, bounded
   `attempts` with visible issue IDs and generic `outcome:conflict`. No HTTP status
   codes in application-command errors/results. The adapter owns error translation.

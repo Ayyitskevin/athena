@@ -1,12 +1,12 @@
 {
   "note": "Ceilings for tests/test_agent_day.py. tool_calls and bytes_received count every MCP call each role makes in one run of the day and the UTF-8 bytes of every answer's text; sizes are the tool listing per profile (json.dumps of each tool's model_dump, default separators), the server instructions, and three answers re-encoded as compact JSON: Sol's first full desk, the full work context of the issue Sol holds, and the brief work context of the slice. All are the measured values, identical over three runs, with no headroom. A change that removes calls or bytes lowers them in the same commit. Raise one only with a stated reason in the same PR: a line added under this file's heading in tests/CEILINGS.md, which holds the reason for every change so far.",
   "seat": {"tool_calls": 15, "bytes_received": 19209},
-  "conductor": {"tool_calls": 5, "bytes_received": 3565},
+  "conductor": {"tool_calls": 5, "bytes_received": 3561},
   "sizes": {
-    "listing_bytes_seat": 33863,
-    "listing_bytes_seat_knowledge": 44578,
-    "listing_bytes_conductor": 47860,
-    "listing_bytes_operator": 39081,
+    "listing_bytes_seat": 33856,
+    "listing_bytes_seat_knowledge": 44571,
+    "listing_bytes_conductor": 47853,
+    "listing_bytes_operator": 39074,
     "instructions_bytes": 2072,
     "desk_full_bytes": 2710,
     "work_context_full_bytes": 4906,

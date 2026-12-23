@@ -326,12 +326,11 @@ def register_read_tools(
     ) -> ListResult:
         """Find issues with a work query: `field:value` atoms joined by AND, `-`
         negates one, e.g. `is:open assignee:@me sort:priority-desc`. Fields:
-        is:(open|closed|archived|unassigned), has:(blockers|parent|children|
-        labels), status:, priority:, label:, project:(id|KEY|none),
-        assignee:(id|@me|none), sort:(created|id|priority|status)-(asc|desc).
-        Bare words and "quoted phrases" match title and body. Archived issues
-        need is:archived. An unknown field is an error naming it, never an
-        empty result."""
+        is:(open|closed|archived|unassigned|claimed|unclaimed|ready), has:(
+        blockers|parent|children|labels), status:, priority:, label:, project:
+        (id|KEY|none), assignee:(id|@me|none), idle: and age:(>Nd|<Nd), sort:
+        (created|id|priority|status)-(asc|desc) or idle-desc. Bare words and
+        "phrases" match title and body. Archived issues need is:archived."""
 
         def fetch(rows: int) -> results.CursorPage:
             page = client.search_work(q, limit=rows, cursor=cursor)

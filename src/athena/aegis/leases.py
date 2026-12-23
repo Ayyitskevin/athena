@@ -307,6 +307,25 @@ def count_active_leases_held_by(
     )
 
 
+def ended_issues(conn: sqlite3.Connection, issue_ids: list[int]) -> dict[int, str]:
+    """Which of these issues are ``closed`` (in a done category) or ``archived``
+    now, and which of the two: a lease outlives both, and its holder has nothing
+    left to go on with."""
+    if not issue_ids:
+        return {}
+    marks = ",".join("?" for _ in issue_ids)
+    rows = conn.execute(
+        f"SELECT i.id, ({statuses.exact_category_sql('i')}) IS 'done' AS closed, "
+        f"i.archived_at FROM issues i WHERE i.id IN ({marks})",
+        issue_ids,
+    )
+    return {
+        int(row["id"]): "closed" if row["closed"] else "archived"
+        for row in rows
+        if row["closed"] or row["archived_at"] is not None
+    }
+
+
 def lapsed_leases_held_by(
     conn: sqlite3.Connection,
     *,

@@ -357,6 +357,9 @@ class ReadyClaimHolding(ReadyClaimNothing):
 class ReadyClaimEmpty(ReadyClaimNothing):
     reason: Literal["nothing_ready"]
     ready_total: Literal[0]
+    # Open issues you can see that nobody was given, in the requested scope:
+    # above 0, the operator has work to hand out, and it is not yours to claim.
+    unassigned_total: int = Field(ge=0)
 
 
 class ReadyClaimConflicted(ReadyClaimNothing):

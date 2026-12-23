@@ -29,12 +29,14 @@ from athena.aegis import (
 )
 from athena.core import (
     access,
+    activity,
     approvals,
     budgets,
     db,
     etag,
     identity,
     labels,
+    packet_time,
     tokens,
     users,
 )
@@ -92,6 +94,8 @@ UNSET = _UnsetType()
 # The account the automation engine acted as, before that engine was cut. Its
 # past acts are in the trail, and the ready queue does not count one as an answer.
 AUTOMATION_ACTOR_EMAIL = "automation@athena.system"
+# Another account holds the issue's active lease. The lease commands raise it too.
+CLAIM_HELD_CODE = "claim_held"
 BLOCKED_CLOSE_POLICY_ERROR_CODE = "blocked_issue_close_policy"
 BLOCKED_CLOSE_POLICY_ERROR_DETAIL = "blocked issue close policy denied this update"
 
@@ -597,6 +601,77 @@ def _blocked_close_policy_enabled(
     return bool(project and project.get("block_agent_closes_when_blocked", False))
 
 
+def claim_held(
+    conn: sqlite3.Connection, actor: dict, existing: dict, detail: str
+) -> IssueCommandError:
+    """``claim_held``, with the holder and the expiry its detail names as fields
+    (F11). They name another account's lease, so they are filled only when the
+    caller could read that lease over REST (``GET /issues/{id}/lease``), the
+    fence refusal's rule; otherwise both are null and the body is otherwise the
+    same. Every caller today has settled that the actor sees the issue first.
+
+    ``events_after`` is the cursor the registered ``next`` waits from:
+    ``wait_for_events(kind="issue", target=<issue>, after=events_after)`` parks
+    until the holder's next event on the issue, never on its history."""
+    issue_id = int(existing["issue_id"])
+    visible = access.can_see_issue(conn, actor, issue_id)
+    return IssueCommandError(
+        "conflict",
+        detail,
+        code=CLAIM_HELD_CODE,
+        extra={
+            "holder": (
+                {"id": int(existing["holder_id"]), "name": existing["holder_name"]}
+                if visible
+                else None
+            ),
+            "expires_at": existing["expires_at"] if visible else None,
+            "events_after": (
+                newest_issue_event_id(conn, actor, issue_id) if visible else None
+            ),
+        },
+    )
+
+
+def newest_issue_event_id(conn: sqlite3.Connection, actor: dict, issue_id: int) -> int:
+    """The newest event on the issue this actor may read, or 0: the cursor a
+    refusal hands out so that a wait on the issue answers only with what comes
+    next. Read through the gated feed, so it never names a hidden event."""
+    newest = activity.list_activity(
+        conn, target_kind="issue", target_id=issue_id, limit=1, actor=actor
+    )
+    return int(newest[0]["id"]) if newest else 0
+
+
+def reject_agent_end_of_held(
+    conn: sqlite3.Connection,
+    actor: dict,
+    issue_id: int,
+    verb: Literal["close", "archive"],
+) -> None:
+    """Refuse an agent's close or archive of an issue another account is working.
+
+    A lease says one account is on the issue. Two agents delegated the same
+    issue may both write it, and a close by the one that does not hold it ended
+    the other's work without telling either; an archive hides it from every
+    list. Only those two are refused: a comment, a priority or a non-final
+    status still lands. The holder may do either, an expired lease holds
+    nothing, and a person is never refused here (the caller asks only for an
+    agent).
+    """
+    lease = leases.get_lease(conn, issue_id)
+    if lease is None or not lease["active"] or lease["holder_id"] == actor["id"]:
+        return
+    raise claim_held(
+        conn,
+        actor,
+        lease,
+        f"issue is claimed by {lease['holder_name']} until "
+        f"{packet_time.rfc3339(lease['expires_at'])}: an agent may not {verb} it "
+        f"under them. Comment what you found; its holder or a person may {verb} it",
+    )
+
+
 def _reject_blocked_close_policy() -> None:
     raise IssueCommandError(
         "conflict",
@@ -734,8 +809,8 @@ def _update_issue(
     The steps run in an order that must hold: who may write which issue is
     settled before anything says whether the submitted fields are valid; every
     field is checked before the precondition's result is disclosed; the
-    blocked-close policy refuses before an approval is asked for; and nothing
-    is written until all of that has passed.
+    blocked-close policy and another account's claim refuse before an approval
+    is asked for; and nothing is written until all of that has passed.
     """
     with db.transaction(conn, immediate=True):
         # Charge the actor's durable budget inside the write lock, so the charge and
@@ -773,9 +848,11 @@ def _update_issue(
             actor_is_agent=actor_is_agent,
             override_blocked_close=override_blocked_close,
         )
-        # The human-in-the-loop gate, checked AFTER the blocked-close policy: that
-        # policy is a hard refusal the operator already configured, so there is no
-        # point asking approval for something policy forbids outright. Gating is
+        if closing and actor_is_agent:
+            reject_agent_end_of_held(conn, actor, issue_id, "close")
+        # The human-in-the-loop gate, checked AFTER the two hard refusals above:
+        # there is no point asking approval for a close that would be refused
+        # anyway, and an approval is not spent on one. Gating is
         # opt-in per actor; an approved request is spent here, inside the same
         # transaction as the close it authorizes.
         if closing:
@@ -1101,10 +1178,14 @@ def set_issue_archived(
     """Archive (soft-delete) or restore an issue and record the audit fact
     atomically. Same gate as any issue write (visible + creator/assignee/
     delegated/admin). Idempotent: re-archiving an archived issue re-stamps the
-    time but records no new event. Raises IssueCommandError(404/403)."""
+    time but records no new event. An agent may not archive an issue another
+    account holds (409 claim_held); restoring one ends nobody's work. Raises
+    IssueCommandError(404/403/409)."""
     actor = _require_issue_writer(actor)
     with db.transaction(conn, immediate=True):
-        before = _writable_issue(conn, actor, issue_id)
+        actor, before, actor_is_agent = _writer_and_issue(conn, actor, issue_id)
+        if archived and before["archived_at"] is None and actor_is_agent:
+            reject_agent_end_of_held(conn, actor, issue_id, "archive")
         updated = issues.set_archived(conn, issue_id, archived, commit=False)
         assert updated is not None
         issue_activity.record_archive_change(

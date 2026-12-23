@@ -140,8 +140,14 @@ def test_the_idle_move_says_where_to_read_from_and_that_you_may_stop(tmp_path):
         sol = onboard_agent(client)
         (idle,) = _desk(client, sol)["next"]
         assert idle["tool"] == "wait_for_events"
-        # No cursor yet: the first read starts at the beginning, said outright.
-        assert idle["arguments"] == {"after": 0}
+        # No cursor yet: the wait starts at the newest event this desk saw. From
+        # 0 it replayed the whole trail, page by page, before it ever waited.
+        newest = _desk(client, sol)["signals"]["latest_visible_event_id"]
+        assert idle["arguments"] == {"after": newest or 0}
+        read = client.get(
+            "/events", params={**idle["arguments"], "wait": 0}, headers=bearer(sol)
+        )
+        assert read.status_code == 200 and read.json()["events"] == []
         assert "end the session" in idle["why"]
         assert "the desk keeps what arrives" in idle["why"]
 

@@ -43,6 +43,7 @@ from support import (
 from athena.aegis import (
     issue_etags,
     issues,
+    issue_commands,
     lease_commands,
     leases,
     operator_since,
@@ -153,7 +154,7 @@ def test_an_admin_releases_a_live_lease_and_the_next_agent_claims(tmp_path):
         # holder's lease is live.
         refused = _try_claim(client, second, issue["id"])
         assert refused.status_code == 409, refused.text
-        assert refused.json()["code"] == lease_commands.CLAIM_HELD_CODE
+        assert refused.json()["code"] == issue_commands.CLAIM_HELD_CODE
 
         login(client, "a@e.com")
         page = client.get(f"/aegis/issues/{issue['id']}").text
