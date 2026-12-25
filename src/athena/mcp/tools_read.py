@@ -325,8 +325,8 @@ def register_read_tools(
         q: str, limit: IssueListLimit = 50, cursor: ListCursor | None = None
     ) -> ListResult:
         """Find issues with a work query: `field:value` atoms joined by AND, `-`
-        negates one, e.g. `is:open assignee:@me sort:priority-desc`. Fields:
-        is:(open|closed|archived|unassigned|claimed|unclaimed|ready), has:(
+        negates one, e.g. `is:open assignee:@me`. Fields:
+        is:(open|closed|archived|unassigned|claimed|unclaimed|ready|quiet), has:(
         blockers|parent|children|labels), status:, priority:, label:, project:
         (id|KEY|none), assignee:(id|@me|none), idle: and age:(>Nd|<Nd), sort:
         (created|id|priority|status)-(asc|desc) or idle-desc. Bare words and

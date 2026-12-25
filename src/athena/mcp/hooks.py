@@ -185,6 +185,14 @@ def _idle_text(desk: Mapping[str, Any]) -> str:
     here."""
     lines, _identity = _who(desk)
     lines.append("Nothing is asked of you, held by you or queued for you.")
+    waiting = (desk.get("work") or {}).get("waiting_on_operator") or {}
+    quiet = int((waiting.get("not_offered") or {}).get("quiet_total") or 0)
+    if quiet:
+        lines.append(
+            f"Issues you could claim that are not offered, because nothing has "
+            f"happened on them for a long time: {quiet} (search_work q=is:quiet). "
+            "Close what is finished; comment on what is still wanted."
+        )
     rows = (desk.get("signals") or {}).get("notifications") or []
     newest: dict[tuple[Any, Any], Mapping[str, Any]] = {}
     unread: list[int] = []

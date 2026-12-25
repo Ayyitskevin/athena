@@ -248,7 +248,15 @@ or assignment, or claims it. Automation and imported history do not count. Until
 the desk lists it under `work.waiting_on_operator.not_offered`, with the reason
 `completed_by_you` or `awaiting_answer`. A direct `claim_issue` still works. A
 completed issue is also ready for you again when another account requests your
-review on it, as a conductor does after a HOLD. Pickup never claims a review whose
+review on it, as a conductor does after a HOLD.
+
+Nor does pickup offer an issue nothing has happened to for 14 days
+(`ATHENA_READY_QUIET_DAYS`): old open issues are mostly finished or no longer wanted.
+They are listed there too, as `gone_quiet`; `is:quiet` finds them all, and
+`nothing_ready` counts them as `quiet_total`. Check one against its repository, then close it, or comment that it is
+still wanted, which offers it again.
+
+Pickup never claims a review whose
 issue is blocked; when it claims nothing and the desk asks you for a review, its
 `review_request` names the request and the `claim_issue` call that takes it. See
 [DESK.md](DESK.md#the-ready-lane).

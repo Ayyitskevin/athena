@@ -47,6 +47,7 @@ OPEN_FIELDS = ("status", "priority", "label", "project", "assignee")
 #: ``claimed``/``unclaimed`` follow the lease clock: an expired lease is unclaimed.
 #: ``ready`` is "you could claim it now": unclaimed, to-do or doing, no open
 #: blocker, and you may claim it — the ready queue's rule, for the caller.
+#: ``quiet`` is what that rule holds back only because nothing has happened on it.
 IS_VALUES = (
     "open",
     "closed",
@@ -55,6 +56,7 @@ IS_VALUES = (
     "claimed",
     "unclaimed",
     "ready",
+    "quiet",
 )
 
 #: ``has:`` structural predicates. Closed, same reason.
