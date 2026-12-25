@@ -72,6 +72,10 @@ SUBSTANTIVE_WORK_VERBS: tuple[str, ...] = (
 #: two to five weeks such items have been seen to sit unnoticed.
 STALE_WORK_DAYS = 7
 
+#: After how long open work counts as untouched. Of the 104 issues that sat this
+#: long on one board, one was ever claimed again.
+UNTOUCHED_DAYS = 14
+
 #: A delegation the delegate has neither claimed nor worked on for longer than
 #: this is "not picked up". A day spans an overnight gap and a full working day,
 #: so a delegate that orients once a session has had at least one chance to see
@@ -371,6 +375,28 @@ def _stale_in_progress(
     }
 
 
+def _untouched_open(conn: sqlite3.Connection, *, actor: dict, now: datetime) -> dict:
+    """How many open issues have had no recorded work for ``UNTOUCHED_DAYS``, and
+    the search that lists them. Pinned equal to that search by its test."""
+    vis_sql, vis_params = _visibility_clause(conn, actor)
+    cutoff = (now - timedelta(days=UNTOUCHED_DAYS)).strftime(_TS_FORMAT)
+    total = conn.execute(
+        "SELECT COUNT(*) FROM issues i INDEXED BY idx_issues_closed_idle "
+        "WHERE i.archived_at IS NULL AND i.status_closed = 0 "
+        f"AND COALESCE(i.last_work_at, i.created_at) < ?{vis_sql}",
+        [cutoff, *vis_params],
+    ).fetchone()[0]
+    return {
+        "visible_total": int(total),
+        "days": UNTOUCHED_DAYS,
+        "query": f"is:open idle:>{UNTOUCHED_DAYS}d sort:idle-desc",
+        "meaning": (
+            f"open issues with no recorded work in {UNTOUCHED_DAYS} days, by "
+            "anyone. It does not say whether they are finished or still wanted"
+        ),
+    }
+
+
 def _oldest_waiting(
     conn: sqlite3.Connection, *, actor: dict, now: datetime
 ) -> dict | None:
@@ -561,8 +587,9 @@ def build_progress(
     now: datetime | None = None,
     limit: int = LANE_LIMIT,
 ) -> dict:
-    """The progress lanes for this viewer: expired leases, stale in-progress work and
-    the oldest request waiting on the operator. One clock, read-only."""
+    """The progress lanes for this viewer: expired leases, stale in-progress work,
+    the count of open work left untouched, and the oldest request waiting on the
+    operator. One clock, read-only."""
     current = _now(now)
     return {
         "schema": SCHEMA,
@@ -572,5 +599,6 @@ def build_progress(
         "stale_in_progress": _stale_in_progress(
             conn, actor=actor, now=current, limit=limit
         ),
+        "untouched_open": _untouched_open(conn, actor=actor, now=current),
         "oldest_waiting_on_operator": _oldest_waiting(conn, actor=actor, now=current),
     }

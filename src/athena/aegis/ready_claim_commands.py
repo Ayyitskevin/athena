@@ -154,13 +154,8 @@ def claim_next_ready(
                 "held_by_you": held,
                 "review_request": waiting_review(conn, actor=actor, now=now),
             }
-        lane, not_offered = ready_queue.build_lanes(
-            conn,
-            actor=actor,
-            now=now,
-            limit=limit,
-            not_offered_limit=1,
-            project_id=project_id,
+        lane = ready_queue.build_ready(
+            conn, actor=actor, now=now, limit=limit, project_id=project_id
         )
         if not lane["items"]:
             # A seat told there is nothing leaves that for the operator to
@@ -175,7 +170,6 @@ def claim_next_ready(
                 "unassigned_total": ready_queue.unassigned_total(
                     conn, actor=actor, now=now, project_id=project_id
                 ),
-                "quiet_total": not_offered.get("quiet_total", 0),
                 "review_request": waiting_review(conn, actor=actor, now=now),
             }
         for item in lane["items"]:

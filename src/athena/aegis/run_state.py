@@ -75,7 +75,7 @@ WAITING_ON_OPERATOR_MEANING = (
     'was answered "not yet": do what `decision_note` asks, then make the '
     "call again. "
     "`not_offered` lists work the ready lane holds back from you until "
-    "another account answers, or because it has gone quiet, with the reason."
+    "another account answers, with the reason."
 )
 
 _TS_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -522,8 +522,8 @@ def waiting_on_operator(
     approvals, oldest first, with the total behind a clipped list.
 
     ``not_offered`` is the work the ready rule is holding back from this actor
-    until someone else answers (a needs_input yield, or its own completion) or
-    because it has gone quiet, with the reason for each and its own total. It is a separate list because it is a
+    until someone else answers (a needs_input yield, or its own completion), with
+    the reason for each and its own total. It is a separate list because it is a
     different fact: a question stays open until resumed, while the hold lifts on
     any answer. A caller that has already evaluated the rule at ``now`` (the
     desk, through ``ready_queue.build_lanes`` with ``limit``) passes the list in,

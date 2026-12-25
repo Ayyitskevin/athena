@@ -360,10 +360,6 @@ class ReadyClaimEmpty(ReadyClaimNothing):
     # Open issues you can see that nobody was given, in the requested scope:
     # above 0, the operator has work to hand out, and it is not yours to claim.
     unassigned_total: int = Field(ge=0)
-    # Issues you could claim there that nothing has happened to for
-    # ATHENA_READY_QUIET_DAYS, so they are not offered: likely finished or no
-    # longer wanted. The desk's not_offered lists them.
-    quiet_total: int = Field(ge=0)
 
 
 class ReadyClaimConflicted(ReadyClaimNothing):

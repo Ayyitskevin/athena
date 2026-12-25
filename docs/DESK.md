@@ -366,13 +366,12 @@ its tool takes them. `work.ready` is also the whole answer of
 | `work.waiting_on_operator.total` | integer |  |
 | `work.waiting_on_operator.limit` | integer |  |
 | `work.waiting_on_operator.clipped` | boolean |  |
-| `work.waiting_on_operator.not_offered` | object | issues the ready lane holds back from you until another account answers, or because they have gone quiet |
+| `work.waiting_on_operator.not_offered` | object | issues the ready lane holds back from you until another account answers |
 | `work.waiting_on_operator.not_offered.items` | list of objects |  |
 | `work.waiting_on_operator.not_offered.total` | integer |  |
 | `work.waiting_on_operator.not_offered.limit` | integer |  |
 | `work.waiting_on_operator.not_offered.clipped` | boolean |  |
 | `work.waiting_on_operator.not_offered.meaning` | string |  |
-| `work.waiting_on_operator.not_offered.quiet_total` | integer, absent when not set | how many of `total` are held back because nothing has happened on them for `ATHENA_READY_QUIET_DAYS`; absent when none is |
 | `work.waiting_on_operator.meaning` | string |  |
 | `work.to_check` | object | issues you answer for that another account completed and left open for you, with what their check reads |
 | `work.to_check.items` | list of objects |  |
@@ -452,7 +451,9 @@ An issue is **ready for you** when all of these hold:
 - nobody holds a live lease on it;
 - no issue that is not done blocks it;
 - you may claim it under the claim command's own policy: you are its assignee, a
-  delegated contributor, or an admin;
+  delegated contributor, or an admin. An agent is offered only what is assigned or
+  delegated to it, even if it is an admin; it can still claim other work directly
+  ([decision](decisions/2026-12-24-pickup-offers-an-agent-its-own-work.md));
 - it is not awaiting an answer. Athena reads the issue's newest settlement, the
   latest `complete_claim` or `yield_claim` on it. After a `needs_input` yield the
   issue is ready for no account. After a completion, with or without a report, it
@@ -465,13 +466,9 @@ An issue is **ready for you** when all of these hold:
   completion, and asks about the source's current candidate, the issue is ready
   for you again. It lifts no `needs_input` hold, answers for nobody it does not
   name, and a request you cannot see answers nothing
-  ([decision](decisions/2026-11-22-review-request-answers.md));
-- it has not gone quiet: something was recorded on it, or on an issue that blocks
-  it, in the last `ATHENA_READY_QUIET_DAYS` days (14; `0` turns this off). Any act
-  on it offers it again, and `is:quiet` lists what this holds back
-  ([measurements](plans/READY_QUIET_SPEC.md)).
+  ([decision](decisions/2026-11-22-review-request-answers.md)).
 
-The lane never offers work a claim would refuse. Rules worth knowing:
+The lane never offers work a claim would refuse. Three rules worth knowing:
 - **A blocker you cannot see still blocks.** The lane does not say what it is.
 - **A lapsed lease makes the issue ready again.** The row shows who held it
   last. Nothing is swept: the next claim is the deliberate re-acquisition.
@@ -479,8 +476,7 @@ The lane never offers work a claim would refuse. Rules worth knowing:
   resume the handoff with `resume_claim_handoff`. Your own is resumed by the claim
   that takes it once it is answered (D91), so its `next` is that claim.
 - **Held-back work is listed, not hidden.** An issue kept out only by the
-  awaiting-answer rule, or by having gone quiet (`gone_quiet`, counted by
-  `quiet_total`), appears in `work.waiting_on_operator.not_offered` with its
+  awaiting-answer rule appears in `work.waiting_on_operator.not_offered` with its
   reason, so the lane's `total` is exactly what `claim_next_ready` can serve you.
   A direct `claim_issue` ignores the hold, and is itself an answer: it is how
   another account takes over a `needs_input` handoff.
@@ -547,8 +543,7 @@ No-acquisition outcomes are:
 - `nothing_ready`: no eligible candidate exists in the requested scope.
   `unassigned_total` counts the open issues there that you can see and nobody
   was given (no assignee, contributor or live lease). They are not yours to
-  claim; above 0, the operator has work to hand out. `quiet_total` counts the
-  issues you could claim that are held back because they have gone quiet.
+  claim; above 0, the operator has work to hand out.
 
 - `candidates_conflicted`: all attempted candidates conflicted. This replaces the
   old client-only `lost_race` result; selection and acquisition are now serialized.

@@ -7,7 +7,7 @@ This index creates no runtime authority or automatic consumer.
 
 | Date | Decision | Status |
 |---|---|---|
-| 2026-12-24 | [Quiet work is not ready](2026-12-24-quiet-work-is-not-ready.md) | Proposed |
+| 2026-12-24 | [Pickup offers an agent its own work](2026-12-24-pickup-offers-an-agent-its-own-work.md) | Proposed; built on the owner's request, not ruled on |
 | 2026-11-26 | [The owner's open decisions, made by delegation](2026-11-26-owner-decisions.md) | Accepted, owner delegation |
 | 2026-11-22 | [A read that observes a lapsed lease records it](2026-11-22-lease-lapse-events.md) | Accepted, owner instruction (D11) |
 | 2026-11-22 | [Athena in use: thirteen decisions accepted by standing instruction](2026-11-22-athena-in-use-decisions.md) | Accepted, owner's standing instruction |

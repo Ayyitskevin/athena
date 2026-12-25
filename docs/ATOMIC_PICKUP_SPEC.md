@@ -89,6 +89,11 @@ the `claim_issue` call for its review issue, or null. It is part of the receipt
 and replays as recorded. Pickup still claims only through the ready predicate, so
 a review issue with an open blocker is named, never claimed.
 
+Amended 2026-12-24 by
+[the own-work decision](decisions/2026-12-24-pickup-offers-an-agent-its-own-work.md):
+an agent that is an administrator is offered only what is assigned or delegated to
+it. Direct `claim_issue` keeps the administrator's reach.
+
 Order remains delegated-to-me first, then descending priority, creation time and
 issue ID (both ascending). `project_id` optionally restricts candidates to one visible existing
 project. Omitted/null means all eligible projects plus backlog; it does not mean
@@ -157,8 +162,6 @@ including `lease.active`; they may be historical on replay.
   empty `attempts`. This does not enumerate reasons inaccessible work was omitted.
   (Amended 2026-12-22: `unassigned_total` counts the visible open issues in scope
   that nobody was given. Hidden work is still not counted or hinted at.)
-  (Amended 2026-12-24: `quiet_total` counts the issues in scope the caller could
-  claim that are held back because they have gone quiet.)
 - Candidate conflicts: `claimed:false`, `reason:candidates_conflicted`, bounded
   `attempts` with visible issue IDs and generic `outcome:conflict`. No HTTP status
   codes in application-command errors/results. The adapter owns error translation.
