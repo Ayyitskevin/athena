@@ -229,15 +229,6 @@ why = """\
 
 [[guarded]]
 module = "ready_queue.py"
-function = "last_event_sql"
-pattern = 'COALESCE\(rqn\.imported_at, rqn\.created_at\)'
-why = """\
-    whether an issue has gone quiet: an imported event counts from when it \
-    arrived, so an issue moved here today is not held back for its old \
-    history, and never from the time it claims, which its source could set"""
-
-[[guarded]]
-module = "ready_queue.py"
 function = "answered_sql"
 pattern = 'rqa\.imported_at IS NULL'
 why = """\

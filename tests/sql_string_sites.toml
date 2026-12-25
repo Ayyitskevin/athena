@@ -36,7 +36,7 @@
 "src/athena/aegis/operator_since.py" = 4
 "src/athena/aegis/project_brief.py" = 5
 "src/athena/aegis/projects.py" = 2
-"src/athena/aegis/ready_queue.py" = 19
+"src/athena/aegis/ready_queue.py" = 17
 "src/athena/aegis/related_learnings.py" = 2
 "src/athena/aegis/review_commands.py" = 2
 "src/athena/aegis/review_queue.py" = 2
@@ -46,7 +46,7 @@
 "src/athena/aegis/similar_issues.py" = 1
 "src/athena/aegis/statuses.py" = 1
 "src/athena/aegis/work_context.py" = 5
-"src/athena/aegis/work_progress.py" = 6
+"src/athena/aegis/work_progress.py" = 7
 "src/athena/core/access.py" = 8
 "src/athena/core/activity.py" = 11
 "src/athena/core/agent_run_checkins.py" = 4

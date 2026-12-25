@@ -23,8 +23,7 @@ is none to get wrong.
 | `is:unassigned` | no assignee (same as `assignee:none`) |
 | `is:claimed` | someone holds a live lease on it (the lease clock says active) |
 | `is:unclaimed` | nobody holds a live lease: no lease, or one that has expired |
-| `is:ready` | you could claim it now: to-do or doing, unclaimed, no blocker that is not done (one you cannot see still blocks), you are its assignee, a delegated contributor, or an admin, and it is not awaiting an answer (no unanswered `needs_input` yield, and not your own completion with nothing newer from another account), and it has not gone quiet. Needs a signed-in caller. The same rule as the desk's `work.ready` lane ([DESK.md](DESK.md)) |
-| `is:quiet` | `is:ready` in every other way, but nothing has been recorded on it, or on an issue that blocks it, for `ATHENA_READY_QUIET_DAYS`, so it is not offered. Needs a signed-in caller |
+| `is:ready` | you could claim it now: to-do or doing, unclaimed, no blocker that is not done (one you cannot see still blocks), you are its assignee, a delegated contributor, or a person who is an admin, and it is not awaiting an answer (no unanswered `needs_input` yield, and not your own completion with nothing newer from another account). Needs a signed-in caller. The same rule as the desk's `work.ready` lane ([DESK.md](DESK.md)) |
 | `idle:>Nd` / `idle:<Nd` | more / less than N days since the last recorded **work** (see below) |
 | `age:>Nd` / `age:<Nd` | created more / less than N days ago |
 | `has:blockers` | at least one issue you can see blocks this one |

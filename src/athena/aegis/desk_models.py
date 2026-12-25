@@ -245,21 +245,14 @@ class CountedLaneOut(BaseModel):
     meaning: str
 
 
-class NotOfferedLaneOut(CountedLaneOut):
-    quiet_total: int = _absent_when_unset(
-        "how many of `total` are held back because nothing has "
-        "happened on them for `ATHENA_READY_QUIET_DAYS`; absent when none is",
-    )
-
-
 class WaitingOnOperatorLaneOut(BaseModel):
     items: list[Open]
     total: int
     limit: int
     clipped: bool
-    not_offered: NotOfferedLaneOut = Field(
+    not_offered: CountedLaneOut = Field(
         description="issues the ready lane holds back from you until another "
-        "account answers, or because they have gone quiet"
+        "account answers"
     )
     meaning: str
 

@@ -127,6 +127,16 @@
         {% endif %}
         {% endif %}
         <h4>
+            Open, no recorded work in {{ progress.untouched_open.days }} days
+            <span class="chip">{{ progress.untouched_open.visible_total }}</span>
+        </h4>
+        {% if progress.untouched_open.visible_total %}
+        <p class="muted">
+            <a href="/find?q={{ progress.untouched_open.query | urlencode }}">List them, oldest first</a>.
+            Close what is finished or no longer wanted; assign what is still to do.
+        </p>
+        {% endif %}
+        <h4>
             In progress, no recorded work by anyone in {{ progress.stale_in_progress.stale_after_days }} days
             <span class="chip">{{ progress.stale_in_progress.visible_total }}</span>
         </h4>
