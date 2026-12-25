@@ -35,6 +35,7 @@ from collections.abc import Mapping
 from datetime import datetime
 import sqlite3
 
+from athena import config
 from athena.aegis import (
     claim_handoffs,
     delegations,
@@ -855,13 +856,25 @@ def _idle_move(desk: dict, *, unassigned: int) -> dict:
         if cursor is None
         else int(cursor["after_id"])
     )
+    # Work left lying is named on every idle desk: most of it is finished, and
+    # only a reader can tell which.
+    quiet = work["waiting_on_operator"]["not_offered"].get("quiet_total", 0)
+    lying = (
+        f"; {quiet} issue{'s' if quiet != 1 else ''} you could claim "
+        f"{'are' if quiet != 1 else 'is'} not offered, because nothing has happened "
+        f"there for {config.READY_QUIET_DAYS} days "
+        "(search_work q=is:quiet): close what is finished, comment "
+        "on what is still wanted"
+        if quiet
+        else ""
+    )
     for item in work["blocked"]["items"]:
         if item["blocked_by"]:
             # Wait on the blocker itself (E4.3): two seats polled the whole
             # feed and read verbs to learn when the issue before theirs closed.
             mine, blocker = item["issue"]["id"], item["blocked_by"][0]["id"]
             return {
-                "why": f"issue #{mine} of yours waits on issue #{blocker}: wait "
+                "why": f"issue #{mine} of yours waits on issue #{blocker}{lying}: wait "
                 "here, or end the session (the desk keeps what arrives)",
                 "tool": "wait_for_events",
                 "arguments": {"kind": "issue", "target": blocker, "after": after},
@@ -893,7 +906,7 @@ def _idle_move(desk: dict, *, unassigned: int) -> dict:
     )
     return {
         "why": f"nothing is asked of you{covered} and nothing is ready{settled}"
-        f"{unowned}: wait, or end the session (the desk keeps what arrives)",
+        f"{unowned}{lying}: wait, or end the session (the desk keeps what arrives)",
         "tool": "wait_for_events",
         "arguments": {"after": after},
     }

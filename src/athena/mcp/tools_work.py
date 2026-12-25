@@ -363,7 +363,7 @@ def register_work_tools(
         idempotency_key: IdempotencyKey | None = None,
     ) -> dict:
         """Atomically claim the next ready issue: delegated first, then
-        priority, then oldest; omit project_id for every eligible project plus
+        priority, then oldest; omit project_id for every project and
         backlog. limit (1-5) bounds candidates, not acquisitions; paths are
         fenced as claim_issue's.
 
@@ -374,8 +374,9 @@ def register_work_tools(
         nothing_ready, candidates_conflicted, fence_overlap or
         fence_unresolved. Either carries review_request, a review asked of you
         with its claim_issue call, or null. An issue you completed and a
-        needs_input yield wait until someone else acts. A replay answers the
-        historical receipt; a fresh poll needs a new key."""
+        needs_input yield wait until someone else acts; one long untouched
+        (is:quiet), until anyone does. A replay answers the historical
+        receipt; poll with a new key."""
         picked = client.claim_next_ready(
             limit=limit,
             lease_seconds=lease_seconds,

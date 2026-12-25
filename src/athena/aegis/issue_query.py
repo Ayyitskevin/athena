@@ -249,15 +249,19 @@ def _term_sql(
             # One definition, negated for the other: they cannot disagree.
             clause = _LIVE_LEASE if value == "claimed" else f"NOT {_LIVE_LEASE}"
             params = [leases.clock_stamp(now)]
-        elif value == "ready":
-            # The ready queue's own rule, so the atom, the desk lane and
+        elif value in ("ready", "quiet"):
+            # The ready queue's own rule, so the atoms, the desk lane and
             # claim_next_ready cannot disagree about what is ready.
             try:
                 clause, params = ready_queue.ready_clause(
-                    conn, actor, now=now, category_expr=_CATEGORY
+                    conn,
+                    actor,
+                    now=now,
+                    category_expr=_CATEGORY,
+                    gone_quiet=value == "quiet",
                 )
             except ready_queue.ReadyQueueError as exc:
-                raise QueryCompileError(str(exc), atom="is:ready") from exc
+                raise QueryCompileError(str(exc), atom=f"is:{value}") from exc
         else:  # unassigned — the vocabulary is closed, so this is exhaustive
             clause = "i.assignee_id IS NULL"
         return (f"NOT ({clause})" if term.negated else clause), params

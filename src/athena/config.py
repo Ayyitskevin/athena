@@ -178,6 +178,14 @@ _DECLARED: tuple[Setting, ...] = (
         "server",
     ),
     Setting(
+        "ATHENA_READY_QUIET_DAYS",
+        14,
+        "Days with nothing recorded on an issue (or on one that blocks it) after "
+        "which it is no longer offered as ready: it is listed as `gone_quiet`, and "
+        "any comment offers it again. `0` offers it forever.",
+        "server",
+    ),
+    Setting(
         "ATHENA_AGENT_RUN_MAX_CHECKINS_PER_AGENT",
         1000,
         "Durable check-in row ceiling per agent. Existing ids remain refreshable "
@@ -760,6 +768,11 @@ AGENT_RUN_STALE_SECONDS = _int_env("ATHENA_AGENT_RUN_STALE_SECONDS", minimum=1)
 # renewal with the default lease is at most 30 minutes after the one before, so
 # 3 is at most 90 minutes of holding an issue with nothing to show. 0 disables.
 NO_PROGRESS_RENEWALS = _int_env("ATHENA_NO_PROGRESS_RENEWALS", minimum=0)
+
+# An issue nothing has happened to for this many days is not offered as ready
+# (rule 7 of aegis/ready_queue.py). Of 1,165 claims measured on one instance, one
+# took an issue idle for 14 days or more. 0 disables.
+READY_QUIET_DAYS = _int_env("ATHENA_READY_QUIET_DAYS", minimum=0)
 
 # Cooperative check-ins are operational state, not an unbounded run archive. A
 # compromised or looping token may refresh existing ids indefinitely, but never

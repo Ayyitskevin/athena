@@ -157,6 +157,8 @@ including `lease.active`; they may be historical on replay.
   empty `attempts`. This does not enumerate reasons inaccessible work was omitted.
   (Amended 2026-12-22: `unassigned_total` counts the visible open issues in scope
   that nobody was given. Hidden work is still not counted or hinted at.)
+  (Amended 2026-12-24: `quiet_total` counts the issues in scope the caller could
+  claim that are held back because they have gone quiet.)
 - Candidate conflicts: `claimed:false`, `reason:candidates_conflicted`, bounded
   `attempts` with visible issue IDs and generic `outcome:conflict`. No HTTP status
   codes in application-command errors/results. The adapter owns error translation.

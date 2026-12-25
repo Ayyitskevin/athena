@@ -36,7 +36,7 @@
 "src/athena/aegis/operator_since.py" = 4
 "src/athena/aegis/project_brief.py" = 5
 "src/athena/aegis/projects.py" = 2
-"src/athena/aegis/ready_queue.py" = 17
+"src/athena/aegis/ready_queue.py" = 19
 "src/athena/aegis/related_learnings.py" = 2
 "src/athena/aegis/review_commands.py" = 2
 "src/athena/aegis/review_queue.py" = 2

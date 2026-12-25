@@ -27,14 +27,19 @@ An issue is READY for an actor when every one of these holds:
    the issue's newest request names the completer, was made by another account
    after the completion, is native, and asks about the source's current
    candidate, with both of its events visible to the completer. It lifts no
-   ``needs_input`` hold and changes no blocker.
+   ``needs_input`` hold and changes no blocker;
+7. it has not **gone quiet** (:func:`quiet_sql`): something was recorded on it,
+   or on an issue that blocks it, in the last ``ATHENA_READY_QUIET_DAYS`` days.
+   Old open issues are mostly finished or no longer wanted, nothing recorded
+   tells which, and almost nobody takes one (docs/plans/READY_QUIET_SPEC.md).
+   Any act by anyone offers it again; direct ``claim_issue`` ignores this rule.
 
 Order: delegated to me first, then priority (urgent first), then age (oldest
 first), then id. One definition serves three surfaces: the ``is:ready`` query
 atom, the desk's bounded ``work.ready`` lane (and ``GET /desk/ready``), and the
 MCP ``claim_next_ready`` tool, which claims through the existing claim command.
-The issues rule 6 alone keeps out are listed by :func:`build_not_offered`, so
-the desk can say what is waiting and why. Two more lanes say what else waits
+The issues rules 6 and 7 alone keep out are listed by
+:func:`build_not_offered`, so the desk can say what is waiting and why. Two more lanes say what else waits
 (habit E4.3, E5.1): :func:`build_blocked` lists the actor's own issues that rule
 4 alone keeps out, with the blockers it may see, and :func:`build_to_check` is
 rule 6 from the other side, the work another account completed and left open
@@ -51,6 +56,7 @@ from datetime import UTC, datetime, timedelta
 import json
 import sqlite3
 
+from athena import config
 from athena.aegis import (
     claim_handoffs,
     comments,
@@ -96,7 +102,7 @@ READY_MEANING = (
     "priority, then oldest): visible, to-do or doing, no live lease, no "
     "blocker that is not done (a blocker you cannot see still blocks), "
     "you are the assignee, a delegated contributor or an admin, and not "
-    "awaiting an answer (the desk's not_offered says why). `total` counts "
+    "awaiting an answer or gone quiet (the desk's not_offered says why). `total` counts "
     "the same rule before `limit` and is what claim_next_ready can serve. "
     "Each item's `opening` is the start of the issue's body, in its author's "
     "words: whole when the lane's openings fit 3,000 characters together "
@@ -116,7 +122,10 @@ NOT_OFFERED_MEANING = (
     "completed it, not offered back to you. Either lifts when another "
     "account (not Automation) comments, changes its status or assignment, "
     "or claims it; completed_by_you also when another account requests "
-    "your review on it. claim_issue still works directly."
+    "your review on it. gone_quiet: nothing has happened on it for "
+    "ATHENA_READY_QUIET_DAYS, so it may be finished or no longer wanted; quiet_total "
+    "counts these and search_work's is:quiet lists them all. Check it: close "
+    "it, or comment that it is still wanted, which offers it again. claim_issue still works directly."
 )
 
 #: How many rows each of the two waiting lanes names; its total says the rest.
@@ -203,9 +212,10 @@ SETTLEMENT_VERBS = ("claim_completed", "claim_yielded")
 #: edits, labels, links and lease renewals are deliberately not answers.
 ANSWER_VERBS = ("commented", "changed_status", "assigned", "unassigned", "claimed")
 
-#: Why rule 6 keeps an issue out of an actor's ready lane.
+#: Why rule 6 or 7 keeps an issue out of an actor's ready lane.
 AWAITING_ANSWER = "awaiting_answer"  # a needs_input yield nobody else has answered
 COMPLETED_BY_YOU = "completed_by_you"  # your completion, with nothing newer by others
+GONE_QUIET = "gone_quiet"  # nothing recorded on it for READY_QUIET_DAYS (rule 7)
 
 _SETTLEMENT_LIST = ", ".join(f"'{verb}'" for verb in SETTLEMENT_VERBS)
 _ANSWER_LIST = ", ".join(f"'{verb}'" for verb in ANSWER_VERBS)
@@ -285,6 +295,39 @@ def awaiting_answer_sql(conn: sqlite3.Connection, actor: dict) -> tuple[str, lis
         *candidate_params,
         *answered_params,
     ]
+
+
+def last_event_sql(issue: str) -> str:
+    """When something last happened on the issue behind the alias ``issue``: its
+    newest event, or its creation. One seek of ``idx_activity_target``.
+
+    Not ``issues.last_work_at``: that is work done on the issue, and leaves out
+    handing it out, so an issue assigned a minute ago could still read as old. An
+    imported event counts from when it arrived, never from the time it claims."""
+    return (
+        "COALESCE((SELECT COALESCE(rqn.imported_at, rqn.created_at) "
+        "FROM activity rqn WHERE rqn.target_kind = 'issue' "
+        f"AND rqn.target_id = {issue}.id ORDER BY rqn.id DESC LIMIT 1), "
+        f"{issue}.created_at)"
+    )
+
+
+def quiet_sql(now: datetime) -> tuple[str, list]:
+    """Rule 7's exclusion, true when the issue (alias ``i``) has gone quiet.
+
+    An issue that blocks it counts as well: work that waited a month on a
+    blocker would otherwise be held back the moment the blocker closed."""
+    days = config.READY_QUIET_DAYS
+    if days == 0:
+        return "0", []
+    # A century is as good as never, and stays inside what a date can hold.
+    since = leases.clock_stamp(_now(now) - timedelta(days=min(days, 36_500)))
+    return (
+        f"({last_event_sql('i')} < ? AND NOT EXISTS (SELECT 1 FROM issue_links rql "
+        "JOIN issues rqb ON rqb.id = rql.from_id WHERE rql.to_id = i.id "
+        f"AND rql.kind = 'blocks' AND {last_event_sql('rqb')} >= ?))",
+        [since, since],
+    )
 
 
 def answered_sql(
@@ -396,15 +439,18 @@ def ready_clause(
     *,
     now: datetime,
     category_expr: str,
+    gone_quiet: bool = False,
 ) -> tuple[str, list]:
-    """Rules 2 to 6 as one SQL clause over issue alias ``i``.
+    """Rules 2 to 7 as one SQL clause over issue alias ``i``; with
+    ``gone_quiet``, the issues rule 7 alone keeps out (``is:quiet``).
 
     ``category_expr`` is the caller's status-category expression (each caller
     owns its own ``project_statuses`` join and alias). Visibility (rule 1) and the
     archived default are the caller's, as in every list. Raises
     :class:`ReadyQueueError` for no actor: "ready for me" needs a me."""
     if actor is None:
-        raise ReadyQueueError("'is:ready' needs an authenticated caller")
+        atom = "is:quiet" if gone_quiet else "is:ready"
+        raise ReadyQueueError(f"'{atom}' needs an authenticated caller")
     # First, the open candidates (H3): a key lookup the caller's statement can
     # be driven by, so the atom visits the issues that may be open rather than
     # every unarchived one. It removes only issues rule 2 removes, so the
@@ -421,6 +467,9 @@ def ready_clause(
     awaiting, awaiting_params = awaiting_answer_sql(conn, actor)
     clauses.append(f"NOT {awaiting}")
     params.extend(awaiting_params)
+    quiet, quiet_params = quiet_sql(now)
+    clauses.append(quiet if gone_quiet else f"NOT {quiet}")
+    params.extend(quiet_params)
     return "(" + " AND ".join(clauses) + ")", params
 
 
@@ -491,10 +540,12 @@ def build_lanes(
     now: datetime | None = None,
     limit: int = READY_LIMIT,
     not_offered_limit: int = READY_LIMIT,
+    project_id: int | None = None,
 ) -> tuple[dict, dict]:
     """The ready lane and the not-offered list from ONE evaluation of the rule:
     what :func:`build_ready` and :func:`build_not_offered` answer at the same
-    instant, for a caller that shows both (the desk). Read-only; the caller
+    instant, for a caller that needs both (the desk, and a pickup, which says
+    how much went quiet when nothing is ready). Read-only; the caller
     owns the snapshot."""
     _require_limit(limit)
     _require_limit(not_offered_limit)
@@ -505,7 +556,7 @@ def build_lanes(
         now=current,
         ready_limit=limit,
         held_limit=not_offered_limit,
-        project_id=None,
+        project_id=project_id,
     )
     return (
         _ready_lane(conn, evaluated, actor=actor, now=current, limit=limit),
@@ -647,12 +698,12 @@ def _evaluate(
     held_limit: int,
     project_id: int | None,
 ) -> dict:
-    """Rules 1 to 5 over the open candidates, and rule 6 as a column, in one
-    statement: each issue is visited once, whichever lane it falls in.
+    """Rules 1 to 5 over the open candidates, and rules 6 and 7 as columns, in
+    one statement: each issue is visited once, whichever lane it falls in.
 
     Returns the first ``ready_limit`` ready issues in claim order and the first
-    ``held_limit`` issues rule 6 alone holds back in id order, each with its
-    lane's total, read from window functions over the same evaluation. Before
+    ``held_limit`` issues rule 6 or 7 alone holds back, those that await an
+    answer first and then in claim order, each with its lane's total, read from window functions over the same evaluation. Before
     H3 the desk asked the rule four times, as a count and a page per lane, and
     every one of them read every issue that was not archived, closed ones
     included."""
@@ -661,6 +712,7 @@ def _evaluate(
     )
     clauses, params = _claimable_clauses(actor, now=now, category_expr=category)
     awaiting, awaiting_params = awaiting_answer_sql(conn, actor)
+    quiet, quiet_params = quiet_sql(now)
     vis_sql, vis_params = _visibility(conn, actor)
     candidates, candidate_params = _open_candidates_sql(conn)
     where = " AND ".join(["i.archived_at IS NULL", *clauses]) + vis_sql
@@ -670,10 +722,11 @@ def _evaluate(
         where_params.append(project_id)
     rows = conn.execute(
         f"WITH candidate(id) AS ({candidates}), "
-        "evaluated AS (SELECT i.id, i.title, i.status, i.priority, i.created_at, "
+        "evaluated AS MATERIALIZED (SELECT i.id, i.title, i.status, i.priority, i.created_at, "
         "i.project_id, i.project_seq, i.assignee_id, p.key AS project_key, "
         f"{_delegated_to_me_sql()} AS delegated_to_me, "
-        f"{issues.PRIORITY_RANK_SQL} AS priority_rank, {awaiting} AS awaiting "
+        f"{issues.PRIORITY_RANK_SQL} AS priority_rank, {awaiting} AS awaiting, "
+        f"{quiet} AS quiet "
         # CROSS JOIN keeps the candidates as the outer loop: each issue row is
         # reached by its key from an open candidate, never by a walk of the
         # issues table or of every unarchived issue.
@@ -682,30 +735,37 @@ def _evaluate(
         "LEFT JOIN project_statuses rps "
         "ON rps.project_id = i.project_id AND rps.name = i.status "
         f"WHERE {where}), "
-        "ranked AS (SELECT evaluated.*, "
-        "COUNT(*) OVER (PARTITION BY awaiting) AS lane_total, "
-        "ROW_NUMBER() OVER (PARTITION BY awaiting ORDER BY delegated_to_me DESC, "
+        "laned AS (SELECT evaluated.*, (awaiting OR quiet) AS held FROM evaluated), "
+        "ranked AS (SELECT laned.*, "
+        "COUNT(*) OVER (PARTITION BY held) AS lane_total, "
+        "SUM(quiet AND NOT awaiting) OVER (PARTITION BY held) AS quiet_total, "
+        "ROW_NUMBER() OVER (PARTITION BY held ORDER BY delegated_to_me DESC, "
         "priority_rank DESC, created_at ASC, id ASC) AS claim_rank, "
-        "ROW_NUMBER() OVER (PARTITION BY awaiting ORDER BY id ASC) AS id_rank "
-        "FROM evaluated) "
+        "ROW_NUMBER() OVER (PARTITION BY held "
+        "ORDER BY awaiting DESC, CASE WHEN awaiting THEN id END, "
+        "delegated_to_me DESC, priority_rank DESC, created_at ASC, id ASC) "
+        "AS held_rank "
+        "FROM laned) "
         "SELECT * FROM ranked "
-        "WHERE CASE WHEN awaiting THEN id_rank <= ? ELSE claim_rank <= ? END",
+        "WHERE CASE WHEN held THEN held_rank <= ? ELSE claim_rank <= ? END",
         [
             *candidate_params,
             int(actor["id"]),
             *awaiting_params,
+            *quiet_params,
             *where_params,
             held_limit,
             ready_limit,
         ],
     ).fetchall()
-    ready = sorted((row for row in rows if not row["awaiting"]), key=_claim_rank)
-    held = sorted((row for row in rows if row["awaiting"]), key=_id_rank)
+    ready = sorted((row for row in rows if not row["held"]), key=_claim_rank)
+    held = sorted((row for row in rows if row["held"]), key=_held_rank)
     return {
         "ready": ready,
         "ready_total": int(ready[0]["lane_total"]) if ready else 0,
         "held": held,
         "held_total": int(held[0]["lane_total"]) if held else 0,
+        "quiet_total": int(held[0]["quiet_total"]) if held else 0,
     }
 
 
@@ -713,8 +773,8 @@ def _claim_rank(row: sqlite3.Row) -> int:
     return int(row["claim_rank"])
 
 
-def _id_rank(row: sqlite3.Row) -> int:
-    return int(row["id_rank"])
+def _held_rank(row: sqlite3.Row) -> int:
+    return int(row["held_rank"])
 
 
 def _ready_lane(
@@ -951,9 +1011,9 @@ def build_not_offered(
     now: datetime | None = None,
     limit: int = READY_LIMIT,
 ) -> dict:
-    """The issues rule 6 alone keeps out of this actor's ready lane: every other
-    ready rule holds, visibility included, but the work awaits an answer. Each
-    row says why. Read-only; the caller owns the snapshot (the desk's).
+    """The issues rule 6 or 7 alone keeps out of this actor's ready lane: every
+    other ready rule holds, visibility included, but the work awaits an answer
+    or has gone quiet. Each row says why. Read-only; the caller owns the snapshot (the desk's).
 
     ``limit`` is validated as the ready lane's is (from 1 to
     ``MAX_READY_LIMIT``): before H3 a limit of 0 or below was passed to SQL as
@@ -975,25 +1035,33 @@ def _not_offered_lane(
 ) -> dict:
     rows = evaluated["held"]
     total = evaluated["held_total"]
-    settlements = _latest_settlements(conn, [int(row["id"]) for row in rows])
+    settlements = _latest_settlements(
+        conn, [int(row["id"]) for row in rows if row["awaiting"]]
+    )
     me = int(actor["id"])
     items = []
     for row in rows:
-        settled = settlements[int(row["id"])]
-        mine = settled["actor_id"] == me
         key = None
         if row["project_key"] is not None and row["project_seq"] is not None:
             key = f"{row['project_key']}-{row['project_seq']}"
-        items.append(
+        item: dict = {
+            "kind": "not_offered",
+            "issue": {
+                "id": int(row["id"]),
+                "key": key,
+                "title": row["title"],
+                "status": row["status"],
+                "priority": row["priority"],
+            },
+        }
+        items.append(item)
+        if not row["awaiting"]:
+            item["reason"] = GONE_QUIET
+            continue
+        settled = settlements[int(row["id"])]
+        mine = settled["actor_id"] == me
+        item.update(
             {
-                "kind": "not_offered",
-                "issue": {
-                    "id": int(row["id"]),
-                    "key": key,
-                    "title": row["title"],
-                    "status": row["status"],
-                    "priority": row["priority"],
-                },
                 "reason": (
                     COMPLETED_BY_YOU
                     if settled["verb"] == "claim_completed"
@@ -1005,13 +1073,16 @@ def _not_offered_lane(
                 "settled_at": settled["created_at"] if mine else None,
             }
         )
-    return {
+    lane = {
         "items": items,
         "total": total,
         "limit": limit,
         "clipped": total > len(items),
         "meaning": NOT_OFFERED_MEANING,
     }
+    if evaluated["quiet_total"]:
+        lane["quiet_total"] = evaluated["quiet_total"]
+    return lane
 
 
 def _latest_settlements(
