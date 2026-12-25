@@ -14,7 +14,7 @@ import pytest
 from athena import config
 from athena.core import db
 from athena.mcp import hooks
-from tests.support import add_user, as_user, bearer, bootstrap, make_app, onboard_agent
+from support import add_user, as_user, bearer, bootstrap, make_app, onboard_agent
 
 ADMIN = as_user(1)
 
