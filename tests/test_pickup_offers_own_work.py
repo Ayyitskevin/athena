@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 import pytest
 
-from athena.aegis import work_progress
+from athena.aegis import ready_queue, work_progress
 from athena.core import db
 from support import (
     PASSWORD,
@@ -98,6 +98,15 @@ def test_a_person_who_is_an_administrator_still_sees_all_of_it(board):
     client, _, made, _ = board
     atom = ok(client.get("/issues", params={"q": "is:ready"}, headers=ADMIN))
     assert {row["id"] for row in atom["issues"]} == set(made.values())
+
+
+def test_an_actor_without_the_agent_mark_is_read_as_a_person(board):
+    """Callers inside the process build an actor from an id and a role alone."""
+    *_, made, db_file = board
+    conn = db.connect(db_file)
+    lane = ready_queue.build_ready(conn, actor={"id": 1, "role": "admin"})
+    conn.close()
+    assert lane["total"] == len(made)
 
 
 def test_the_operators_page_counts_untouched_work_and_links_to_all_of_it(board):

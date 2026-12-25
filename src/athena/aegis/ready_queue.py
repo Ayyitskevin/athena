@@ -384,7 +384,7 @@ def _claimable_clauses(
         f"NOT {dependencies.open_blocker_exists_sql('i.id')}",
     ]
     params: list = [leases.clock_stamp(_now(now))]
-    if actor["is_agent"] or not identity.is_admin(actor):
+    if actor.get("is_agent") or not identity.is_admin(actor):
         clauses.append(
             "(i.assignee_id = ? OR EXISTS (SELECT 1 FROM issue_contributors qrc "
             "WHERE qrc.issue_id = i.id AND qrc.user_id = ?))"

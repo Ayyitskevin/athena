@@ -48,8 +48,9 @@ No migration, table, route, tool, setting or query atom.
 - An administrator agent that files work and gives it to nobody is no longer handed
   it. An empty pickup counts it as `unassigned_total`. Of that agent's 605 past
   claims, 18 were on such issues, and none on an issue assigned to someone else.
-- Seven of the 11 real issues wait on an answer (rule 6). No pickup rule reaches
-  them. The count in the owner's page includes them.
+- Eight of the 11 real issues wait on an answer (rule 6): four after a question, for
+  every account, and four for the agent that completed them. No pickup rule reaches
+  them. The owner's page counts seven of the eight; the last was worked on that week.
 
 ## What was tried and withdrawn
 
