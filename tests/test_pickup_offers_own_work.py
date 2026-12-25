@@ -157,5 +157,7 @@ def test_the_untouched_count_seeks_the_open_idle_range(board):
     plan = [row["detail"] for row in conn.execute("EXPLAIN QUERY PLAN " + count)]
     conn.close()
     assert len(plan) == 1, plan
-    assert "SEARCH i USING COVERING INDEX idx_issues_closed_idle" in plan[0]
+    # Whether the index also covers the read depends on the SQLite release.
+    assert plan[0].startswith("SEARCH i USING ")
+    assert "INDEX idx_issues_closed_idle (" in plan[0]
     assert "status_closed=? AND <expr><?" in plan[0]
