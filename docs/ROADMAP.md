@@ -20,8 +20,10 @@ What is not yet known is whether Athena earns its size.
   ([`evals/measured/`](../evals/measured/README.md)). Its two observed
   advantages came under failure: a pushed question was answered within a
   minute, and a dying agent could not go on holding three issues.
-- **Nobody has used it for real work.** The pilot kit is ready
-  ([plans/PILOT.md](plans/PILOT.md)) and the pilot has not started.
+- **There is real use, and it has not been read.** On 2026-12-24 a live board held
+  812 issues, 474 of them from December, and 1,165 past claims
+  ([PICKUP_SCOPE_SPEC](plans/PICKUP_SCOPE_SPEC.md)). The pilot's report
+  ([plans/PILOT.md](plans/PILOT.md)) has not been run on it.
 - **It is smaller than it was, and held there:** 368 routes, 108 MCP tools, 76
   tables and 70,125 lines of Python code, under a budget of 74,500 that the
   gate enforces (425, 126, 76 and about 75,000 before the cut of 2026-12-09).
@@ -30,7 +32,7 @@ What is not yet known is whether Athena earns its size.
   was tagged on 2026-12-10, and nothing went to PyPI
   ([evidence](RELEASE_READINESS.md)).
 
-The evidence for the first three lines is in the
+The evidence for the first and third lines is in the
 [third review](plans/reports/repo-review-2026-12-08.md).
 
 ## What "the best for agents" means here
@@ -45,7 +47,7 @@ until the owner sets them.
 | Cost of a week, against the folder | 1.35 times (1.4 on the messier week) | 1.1 times or less, or a measured win that pays for it |
 | Tool calls in a week: seats, operator | 88 and 57; folder 64 and 21 | Seats within a tenth of the folder's; the operator's halved |
 | What a session reads before its first call | Seat 33,856 bytes; operator 39,074; conductor 47,853 | Never up; down by every tool the runs show unused |
-| A win the folder cannot match | None measured | One or more of enforcement, scale and memory ([PROOF_SPEC](plans/PROOF_SPEC.md)) |
+| A win the folder cannot match | None measured | One or more of enforcement, scale and memory ([BOARD_SPEC](plans/BOARD_SPEC.md)) |
 
 | For an agent working on Athena | Today | Target |
 |---|---|---|
@@ -63,14 +65,12 @@ One specification is worked at a time. Each states its measure before its
 runs, closes with something removed, and stays inside the size budget, which
 is the owner's to raise.
 
-1. **The pilot, on real work.** The owner's, on `v0.1.0a1`
-   ([plans/PILOT.md](plans/PILOT.md)). No feature is built until it reports.
-   It outranks every simulation below.
-2. **Proof.** Five experiments that Athena can lose, against the folder: the
-   messier week restated, a workload nobody tuned on, an agent that breaks the
-   rules, a fleet of six with crashes, and work that spans three weeks
-   ([plans/PROOF_SPEC.md](plans/PROOF_SPEC.md)). They build no feature and run
-   beside the pilot.
+1. **Read the real board** ([plans/BOARD_SPEC.md](plans/BOARD_SPEC.md)): where its
+   issues waited, which failures happened and how often, and which tools nobody
+   called. No feature is built until it reports. It outranks every simulation.
+2. **Then one change and at most one paid experiment,** both chosen by those
+   numbers against lines written beforehand. The experiment comes from
+   [plans/PROOF_SPEC.md](plans/PROOF_SPEC.md), which is paused.
 3. **The contract, typed to the end.** Behaviour-preserving, so it may run
    beside 1 and 2. The work context and each surface's rows get the model the
    desk has; MCP tool schemas and the reference tables are generated from

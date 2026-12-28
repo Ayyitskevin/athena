@@ -1,11 +1,11 @@
 # Proof: the experiments that could show Athena's case
 
-Date: 2026-12-10. Tree to measure: the `v0.1.0a1` tag. Status: **written, not started.**
-It starts on the owner's word, because the runs spend money (see
-[What it costs](#what-it-costs)).
+Date: 2026-12-10. Tree to measure: the `v0.1.0a1` tag. Status: **paused, never
+started** (2026-12-28). [BOARD_SPEC](BOARD_SPEC.md) is the active specification: it
+reads the real board first, then runs at most one experiment from this page. It
+also says which of the sample sizes below are too small to show a win.
 
-This is the one active specification ([AGENTS.md](../../AGENTS.md), "Records,
-review and evidence"). It builds no feature. It answers the question the
+This page builds no feature. It answers the question the
 [third review](reports/repo-review-2026-12-08.md) left open: on anything an
 operator can see, does Athena beat a shared folder? Requirement IDs begin `V`.
 
