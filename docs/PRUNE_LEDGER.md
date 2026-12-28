@@ -84,7 +84,7 @@ python scripts/prune_evidence.py <database> --markdown
 python scripts/prune_evidence.py <database> --log <athena-serve log>   # what was called
 ```
 
-Read-only (`immutable=1`), so it is safe against a running deployment. Run it
+Read-only, so it is safe against a running deployment. Run it
 against the canonical dogfood database first. The two scripted stories remain
 useful as a historical baseline or when no deployment exists:
 

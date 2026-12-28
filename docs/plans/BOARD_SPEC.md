@@ -1,8 +1,8 @@
 # The board first: read real use, then pay for one experiment
 
-Date: 2026-12-28. Status: **proposed, not started.** The owner's merge of this page
-makes it the one active specification ([AGENTS.md](../../AGENTS.md), "Records, review
-and evidence"). It pauses [PROOF_SPEC](PROOF_SPEC.md), which never started and stays as
+Date: 2026-12-28. Status: **active**, by the owner's merge of #549. BR1's report is
+built; the board has not been read. This is the one active specification
+([AGENTS.md](../../AGENTS.md), "Records, review and evidence"). It pauses [PROOF_SPEC](PROOF_SPEC.md), which never started and stays as
 the list its one experiment is chosen from. Requirement IDs begin `BR`.
 
 ## Why not run PROOF_SPEC as written
@@ -57,13 +57,30 @@ needs no migration and no new event.
 | Share of claims whose run reported usage, and cost per completed issue | `usage_reported` | Below half, no cost claim is made from the board |
 | Tools nobody called, by profile | the request log, if it was kept | What BR4 removes |
 
-Issues are reported by month filed, because `close_status` changed how December's were
-closed. The thresholds are proposals until the owner sets them; they are not changed
-after the numbers are seen.
+Run it on a backup copy:
+
+    python scripts/prune_evidence.py <copy.db> --board --log <serve.log>
+
+A `*` marks a number that crosses its line. The thresholds are proposals until the owner
+sets them; they are not changed after the numbers are seen.
+
+**Which column decides** (2026-12-28, written before the board was read). Issues are
+reported by the month they were filed, and the columns do not mean the same thing:
+
+- *Questions:* the `all` column. The old issues still open are where the known waits are.
+- *Completions left open, and failures:* the `2026-12` column. Before `close_status`
+  (2026-11-26) a completion could not close its issue, so earlier ones look left open
+  when the work was finished. Lapses and stalled claims were first recorded on
+  2026-11-22 and 2026-11-24, so earlier zeros mean "not recorded".
+
+**How a wait is counted.** One still open counts as unanswered so far (a Kaplan-Meier
+estimate), because leaving it out would make the waits look short. Any other account's
+comment, status change, assignment or claim is an answer, as in the ready rule, and the
+report says how many came from a person.
 
 What it cannot show: whether a folder would have done worse. A guard also hides what it
-prevents, because the count of refusals is in the log and not the database. So a rare failure means
-"not worth paying to simulate now", never "the guard is useless".
+prevents, because the count of refusals is in the log and not the database. So a rare
+failure means "not worth paying to simulate now", never "the guard is useless".
 
 ### BR2. Build one thing
 
@@ -102,6 +119,5 @@ of 102 fallen?
 
 ## What the owner decides
 
-1. Whether this replaces PROOF_SPEC as the active specification.
-2. Whether BR1 may be run on the board, and what of its output may be committed.
-3. BR3's spending cap.
+1. Whether to run BR1 on the board, and what of its output may be committed.
+2. BR3's spending cap.

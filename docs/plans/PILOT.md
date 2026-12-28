@@ -54,7 +54,10 @@ Run the report against the pilot's database and its log:
 
     python scripts/prune_evidence.py ~/athena-pilot/athena.db --log ~/athena-pilot/serve.log
 
-It lists, per subsystem, what was written and when, and from the log every tool
+Run it again with `--board` for where work waited and what failed, in counts and
+durations that name nobody ([`BOARD_SPEC.md`](BOARD_SPEC.md)).
+
+The first lists, per subsystem, what was written and when, and from the log every tool
 called (how often, how often refused, by how many accounts) and each profile's
 tools nobody called. Bring
 it and the `pilot` issues to the next session. The decisions it feeds:
