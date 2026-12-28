@@ -10,8 +10,8 @@ against the dogfood deployment, rather than written by hand from memory.
     python scripts/prune_evidence.py /path/to/athena.db
     python scripts/prune_evidence.py /path/to/athena.db --markdown   # ledger table
 
-Read-only: the database is opened in immutable mode, so pointing this at a live
-deployment cannot disturb it.
+Read-only: pointing this at a live deployment cannot disturb it, and what the
+server wrote last is read too (see `_connect`).
 
 **What this measures, and what it cannot.** Two kinds of evidence are collected:
 row counts for the tables a subsystem owns, and the most recent activity event
@@ -41,12 +41,24 @@ called. The same caution applies: a tool nobody called in a fortnight is a
 candidate, not a verdict.
 
     python scripts/prune_evidence.py /path/to/athena.db --log serve.log
+
+**The board report** (`--board`) asks a different question of the same database:
+where did the work wait, and what went wrong. It prints counts and durations by the
+month an issue was filed, and no title, name, comment, path or project, so its
+output can be shared where the database cannot. `docs/plans/BOARD_SPEC.md` says what
+each number decides; a `*` marks one that crosses its line.
+
+    python scripts/prune_evidence.py /path/to/athena.db --board --log serve.log
 """
 
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from datetime import datetime
+import json
 import re
 import sqlite3
 import sys
@@ -329,9 +341,17 @@ SUBSYSTEMS: tuple[Subsystem, ...] = (
 
 
 def _connect(path: Path) -> sqlite3.Connection:
-    """Open read-only. `immutable=1` also promises we will not even take a lock, so
-    this is safe to point at a running deployment."""
-    conn = sqlite3.connect(f"file:{path}?immutable=1", uri=True)
+    """Open read-only, without missing what a running server wrote last.
+
+    While a server has a connection open, its newest commits can be in the `-wal`
+    file beside the database, and `immutable=1` ignores that file: the report would
+    be out of date and not say so. So a database with commits waiting there is opened as an ordinary reader,
+    which never blocks the server's writes. Any other is opened immutable, which
+    takes no lock and writes nothing beside it."""
+    wal = path.with_name(path.name + "-wal")
+    pending = wal.is_file() and wal.stat().st_size > 0
+    mode = "mode=ro" if pending else "immutable=1"
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?{mode}", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -463,6 +483,455 @@ def _print_markdown(findings: list[Finding], path: Path) -> None:
         print(
             f"| **{sub.name}** | {surface} | {finding.evidence} | {last} | _(unset)_ |"
         )
+
+
+# --- the board report (--board) -------------------------------------------------
+
+#: The rules below are Athena's own, restated because this script runs without
+#: Athena installed. tests/test_board_report.py holds each to the original.
+ANSWER_VERBS = ("commented", "changed_status", "assigned", "unassigned", "claimed")
+AUTOMATION_EMAIL = "automation@athena.system"
+USAGE_MARKER = "reported_usage_v1 "
+COMPLETION_MARKER = "; reported_completion_v1 "
+#: Failures the trail records as an event on the issue.
+FAILURE_VERBS = {
+    "lease_lapsed": "claim lapsed",
+    "no_progress": "renewed with no progress",
+    "holder_budget_exhausted": "ran out of budget",
+    "overrode_blocked_issue_close": "blocked close overridden",
+}
+REOPENED = "reopened after done"
+DENIED = "approval denied"
+UNANSWERED = "run control never answered"
+FAILURES = (*FAILURE_VERBS.values(), REOPENED, DENIED, UNANSWERED)
+
+#: The lines docs/plans/BOARD_SPEC.md drew before the board was read.
+MEDIAN_WAIT_LINE = 24.0  # hours: a median wait over this
+LATE_AFTER = 7 * 24.0  # hours: an answer later than this is late
+LATE_LINE = 0.25  # this share late, or more
+FAILURE_LINE = 1.0  # per 100 claims, or more
+USAGE_LINE = 0.5  # below this share of claims, no cost is stated
+
+#: A completion its own completer closes within this many hours was closed with
+#: it, not left open for anyone: closing is a second event of the same step.
+CLOSED_WITH_IT = 1 / 60
+
+#: How many months the report shows beside the total.
+MONTHS_SHOWN = 5
+BOARD_TABLES = (
+    "activity",
+    "approval_requests",
+    "issue_claim_handoffs",
+    "issue_lifecycle_facts",
+    "issues",
+    "run_controls",
+    "users",
+)
+_GENERATION = re.compile(r"generation ([0-9a-f]{32})")
+_CURRENCY = re.compile(r"[A-Z]{3}")
+
+
+class BoardUnreadable(Exception):
+    """This database cannot answer the board report's questions."""
+
+
+@dataclass
+class Waits:
+    """Work handed to someone else, and how long each handover waited.
+
+    A wait still open, or one its own author ended by taking the work back or
+    closing it, says only that no answer had come by then. Leaving those out would
+    make the waits look shorter than they are, so they stay in the estimate as
+    what they are: the Kaplan-Meier estimate of the share still unanswered."""
+
+    answered: list[float] = field(default_factory=list)
+    withdrawn: list[float] = field(default_factory=list)
+    open: list[float] = field(default_factory=list)
+    by_person: int = 0
+
+    @property
+    def total(self) -> int:
+        return len(self.answered) + len(self.withdrawn) + len(self.open)
+
+    def _steps(self) -> Iterable[tuple[float, float]]:
+        """(hours, share still unanswered from then on), at each answer's time."""
+        ended = sorted([*self.answered, *self.withdrawn, *self.open])
+        share = 1.0
+        for hours, answers in sorted(Counter(self.answered).items()):
+            at_risk = len(ended) - bisect_left(ended, hours)
+            share *= 1 - answers / at_risk
+            yield hours, share
+
+    def unanswered_after(self, hours: float) -> float | None:
+        """The share still unanswered at ``hours``, or None when nothing was
+        watched that long and it cannot be said."""
+        share = 1.0
+        for at, left in self._steps():
+            if at > hours:
+                break
+            share = left
+        watched = max([*self.answered, *self.withdrawn, *self.open], default=0.0)
+        return share if share == 0 or watched >= hours else None
+
+    def answered_within(self, quantile: float) -> float | None:
+        """Hours by which ``quantile`` of them had an answer; None if never."""
+        for at, left in self._steps():
+            if left <= 1 - quantile + 1e-9:
+                return at
+        return None
+
+    @property
+    def slow(self) -> bool:
+        share = self.unanswered_after(MEDIAN_WAIT_LINE)
+        return share is not None and share > 0.5
+
+    @property
+    def late(self) -> bool:
+        share = self.unanswered_after(LATE_AFTER)
+        return share is not None and share >= LATE_LINE
+
+
+@dataclass
+class Board:
+    """One column of the report: the issues filed in one month, or all of them."""
+
+    issues: int = 0
+    done: int = 0
+    open: int = 0
+    claims: int = 0
+    claims_with_usage: int = 0
+    person_acts: int = 0
+    questions: Waits = field(default_factory=Waits)
+    completions: Waits = field(default_factory=Waits)
+    failures: Counter = field(default_factory=Counter)
+
+    def per_hundred_claims(self, failure: str) -> float | None:
+        return 100 * self.failures[failure] / self.claims if self.claims else None
+
+
+@dataclass
+class BoardReport:
+    as_of: str
+    total: Board
+    months: dict[str, Board]
+    costs: dict[str, float]
+
+
+def _hours(start: str, end: str) -> float:
+    gap = datetime.fromisoformat(end) - datetime.fromisoformat(start)
+    return max(0.0, gap.total_seconds() / 3600)
+
+
+def _reported_usage(event: sqlite3.Row) -> tuple[str | None, dict] | None:
+    """The run and the usage a native event reports, or None when it reports none."""
+    marker = USAGE_MARKER if event["verb"] == "usage_reported" else COMPLETION_MARKER
+    _head, found, payload = event["detail"].partition(marker)
+    if not found:
+        return None
+    try:
+        raw = json.loads(payload)
+    except ValueError:
+        return None
+    usage = raw.get("usage") if isinstance(raw, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    run = raw.get("run_id") if event["verb"] == "usage_reported" else event["run_id"]
+    return run, usage
+
+
+def _read_waits(
+    events: list[sqlite3.Row],
+    boards: tuple[Board, ...],
+    *,
+    questions: set[int],
+    closed_by: dict[int, bool],
+    people: set[int],
+    automation: set[int],
+    as_of: str,
+) -> None:
+    """Follow one issue's events, oldest first, from each handover to its end.
+
+    A question (a claim yielded for input) and a completion that leaves the issue
+    open both hand it to someone else. Another account's act in ANSWER_VERBS answers either, which is
+    the rule that offers the work again. Automation never answers."""
+    waiting: tuple[sqlite3.Row, bool] | None = None
+
+    def end(kind: str, stamp: str, person: bool = False) -> None:
+        nonlocal waiting
+        assert waiting is not None
+        start, is_question = waiting
+        for board in boards:
+            waits = board.questions if is_question else board.completions
+            getattr(waits, kind).append(_hours(start["created_at"], stamp))
+            waits.by_person += int(person)
+        waiting = None
+
+    done = False
+    for event in events:
+        verb, actor = event["verb"], event["actor_id"]
+        if waiting is not None:
+            other = actor != waiting[0]["actor_id"] and actor not in automation
+            if other and verb in ANSWER_VERBS:
+                end("answered", event["created_at"], person=actor in people)
+            elif closed_by.get(event["id"]) is True:
+                start, is_question = waiting
+                gap = _hours(start["created_at"], event["created_at"])
+                if is_question or gap > CLOSED_WITH_IT:
+                    end("withdrawn", event["created_at"])
+                else:
+                    waiting = None
+            elif verb in ("claimed", "claim_completed", "claim_yielded", "archived"):
+                end("withdrawn", event["created_at"])
+        done = closed_by.get(event["id"], done)
+        if event["id"] in questions:
+            waiting = (event, True)
+        elif verb == "claim_completed" and not done:
+            waiting = (event, False)
+    if waiting is not None:
+        end("open", as_of)
+
+
+def read_board(conn: sqlite3.Connection) -> BoardReport:
+    """Measure the board. Only native events count: an imported row is another
+    deployment's history."""
+    present = _existing_tables(conn)
+    missing = [name for name in BOARD_TABLES if name not in present]
+    fields = {row["name"] for row in conn.execute("PRAGMA table_info(issues)")}
+    if "status_closed" not in fields:
+        missing.append("issues.status_closed")
+    if missing:
+        raise BoardUnreadable(
+            f"this database has no {', '.join(missing)}. It is older than this "
+            "script: run athena-doctor --migrate on a copy, then read the copy"
+        )
+    as_of = conn.execute(
+        "SELECT MAX(created_at) FROM activity WHERE imported_at IS NULL"
+    ).fetchone()[0]
+    if as_of is None:
+        raise BoardUnreadable("this database has no recorded work of its own")
+    users = conn.execute("SELECT id, email, is_agent FROM users").fetchall()
+    people = {row["id"] for row in users if not row["is_agent"]}
+    automation = {
+        row["id"]
+        for row in users
+        if row["is_agent"] and row["email"] == AUTOMATION_EMAIL
+    }
+    questions = {
+        row[0]
+        for row in conn.execute(
+            "SELECT yield_event_id FROM issue_claim_handoffs WHERE reason = 'needs_input'"
+        )
+    }
+    reversals = {
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM activity WHERE reverses_event_id IS NOT NULL"
+        )
+    }
+    closed_by: dict[int, bool] = {}
+    reopened: set[int] = set()
+    for row in conn.execute(
+        "SELECT event_id, before_category, after_category FROM issue_lifecycle_facts"
+    ):
+        closed_by[row["event_id"]] = row["after_category"] == "done"
+        if (
+            row["before_category"] == "done"
+            and row["after_category"] != "done"
+            and row["event_id"] not in reversals
+        ):
+            reopened.add(row["event_id"])
+
+    total, months = Board(), defaultdict(Board)
+    columns: dict[int, tuple[Board, ...]] = {}
+    for row in conn.execute(
+        "SELECT id, status_closed, created_at, archived_at FROM issues"
+    ):
+        columns[row["id"]] = (total, months[row["created_at"][:7]])
+        finished = bool(row["status_closed"])
+        for board in columns[row["id"]]:
+            board.issues += 1
+            board.done += int(finished)
+            board.open += int(not finished and row["archived_at"] is None)
+
+    trails: dict[int, list[sqlite3.Row]] = defaultdict(list)
+    runs_with_usage: set[tuple[int, str]] = set()
+    generations_with_usage: set[str] = set()
+    costs: dict[str, float] = defaultdict(float)
+    for event in conn.execute(
+        "SELECT id, actor_id, verb, target_kind, target_id, detail, created_at, run_id "
+        "FROM activity WHERE imported_at IS NULL "
+        "AND (target_kind = 'issue' OR verb = 'usage_reported') ORDER BY id"
+    ):
+        if event["target_kind"] == "issue" and event["target_id"] in columns:
+            trails[event["target_id"]].append(event)
+        if event["verb"] not in ("usage_reported", "claim_completed"):
+            continue
+        reported = _reported_usage(event)
+        if reported is None:
+            continue
+        run, usage = reported
+        if run:
+            runs_with_usage.add((event["actor_id"], run))
+        generation = _GENERATION.match(event["detail"])
+        if generation:
+            generations_with_usage.add(generation[1])
+        cost, currency = usage.get("estimated_cost"), str(usage.get("currency"))
+        if isinstance(cost, (int, float)) and _CURRENCY.fullmatch(currency):
+            costs[currency] += cost
+
+    for issue_id, events in trails.items():
+        boards = columns[issue_id]
+        for event in events:
+            generation = _GENERATION.match(event["detail"])
+            claimed = event["verb"] == "claimed"
+            metered = claimed and (
+                (event["actor_id"], event["run_id"]) in runs_with_usage
+                or (generation is not None and generation[1] in generations_with_usage)
+            )
+            failure = FAILURE_VERBS.get(event["verb"])
+            if event["id"] in reopened:
+                failure = REOPENED
+            for board in boards:
+                board.claims += int(claimed)
+                board.claims_with_usage += int(metered)
+                board.person_acts += int(event["actor_id"] in people)
+                if failure:
+                    board.failures[failure] += 1
+        _read_waits(
+            events,
+            boards,
+            questions=questions,
+            closed_by=closed_by,
+            people=people,
+            automation=automation,
+            as_of=as_of,
+        )
+
+    # Neither row is always about an issue, so each is counted in its own month.
+    for failure, query, params in (
+        (
+            DENIED,
+            "SELECT created_at FROM approval_requests WHERE state = 'rejected'",
+            (),
+        ),
+        (
+            UNANSWERED,
+            "SELECT created_at FROM run_controls "
+            "WHERE settled_at IS NULL AND expires_at <= ?",
+            (as_of,),
+        ),
+    ):
+        for row in conn.execute(query, params):
+            total.failures[failure] += 1
+            months[row["created_at"][:7]].failures[failure] += 1
+    return BoardReport(as_of, total, dict(sorted(months.items())), dict(costs))
+
+
+def _duration(hours: float | None) -> str:
+    if hours is None:
+        return "not reached"
+    if hours < 1:
+        return f"{round(hours * 60)}m"
+    if hours < 48:
+        return f"{hours:.1f}h"
+    return f"{hours / 24:.1f}d"
+
+
+def _wait_rows(
+    name: str, pick: Callable[[Board], Waits]
+) -> list[tuple[str, Callable[[Board], str]]]:
+    def cell(text: Callable[[Waits], str]) -> Callable[[Board], str]:
+        return lambda board: text(pick(board)) if pick(board).total else "-"
+
+    def late(waits: Waits) -> str:
+        share = waits.unanswered_after(LATE_AFTER)
+        return (
+            "too early" if share is None else f"{share:.0%}{'*' if waits.late else ''}"
+        )
+
+    return [
+        (name, lambda board: str(pick(board).total)),
+        (
+            "  answered (by a person)",
+            cell(lambda w: f"{len(w.answered)} ({w.by_person})"),
+        ),
+        ("  taken back or closed unanswered", cell(lambda w: str(len(w.withdrawn)))),
+        ("  still waiting", cell(lambda w: str(len(w.open)))),
+        (
+            "  half answered within",
+            cell(lambda w: _duration(w.answered_within(0.5)) + ("*" if w.slow else "")),
+        ),
+        (
+            "  9 in 10 answered within",
+            cell(lambda w: _duration(w.answered_within(0.9))),
+        ),
+        ("  unanswered after 7 days", cell(late)),
+    ]
+
+
+def _failure_cell(failure: str) -> Callable[[Board], str]:
+    def cell(board: Board) -> str:
+        count, rate = board.failures[failure], board.per_hundred_claims(failure)
+        if rate is None:
+            return str(count) if count else "-"
+        return f"{count} ({rate:.1f}){'*' if rate >= FAILURE_LINE else ''}"
+
+    return cell
+
+
+def print_board(report: BoardReport) -> None:
+    """The report: counts and durations, and nothing that names anything."""
+    shown = list(report.months)[-MONTHS_SHOWN:]
+    boards = [*(report.months[month] for month in shown), report.total]
+    rows: list[tuple[str, Callable[[Board], str]]] = [
+        ("issues filed", lambda b: str(b.issues)),
+        ("  still open", lambda b: str(b.open)),
+        ("claims", lambda b: str(b.claims)),
+        *_wait_rows("questions asked", lambda b: b.questions),
+        *_wait_rows("completions left open", lambda b: b.completions),
+        *((f"failed: {name}", _failure_cell(name)) for name in FAILURES),
+        (
+            "a person's acts per finished issue",
+            lambda b: f"{b.person_acts / b.done:.1f}" if b.done else "-",
+        ),
+        (
+            "claims whose run reported usage",
+            lambda b: f"{b.claims_with_usage / b.claims:.0%}" if b.claims else "-",
+        ),
+    ]
+    print(f"Board report as of {report.as_of} UTC, by the month each issue was filed\n")
+    table = [["", *shown, "all"], *([name, *map(cell, boards)] for name, cell in rows)]
+    widths = [max(len(line[n]) for line in table) for n in range(len(table[0]))]
+    for line in table:
+        cells = [
+            text.rjust(width) for text, width in zip(line[1:], widths[1:], strict=True)
+        ]
+        print("  ".join([line[0].ljust(widths[0]), *cells]).rstrip())
+    earlier = len(report.months) - len(shown)
+    if earlier:
+        print(f"\n{earlier} earlier months are in `all` only.")
+
+    total = report.total
+    metered = total.claims_with_usage / total.claims if total.claims else 0.0
+    print()
+    if metered < USAGE_LINE or not total.done or not report.costs:
+        print("Cost: not stated. Too few claims reported what they used.")
+    else:
+        stated = ", ".join(
+            f"{currency} {cost / total.done:.2f}"
+            for currency, cost in sorted(report.costs.items())
+        )
+        print(f"Cost: {stated} reported per finished issue.")
+    print(
+        f"""
+* crosses a line in docs/plans/BOARD_SPEC.md: half unanswered after
+  {MEDIAN_WAIT_LINE:.0f} hours, {LATE_LINE:.0%} or more unanswered after 7 days, or a failure in {FAILURE_LINE:.0f} claim
+  in 100 or more (failures print as: count (per 100 claims)).
+A wait still open counts as unanswered so far, so the waits are not only those
+that ended. Denied approvals and unanswered controls are counted in the month
+they were made. A lapse is counted when Athena recorded it. A failure a guard
+prevented is not here: refusals are only in the request log (--log)."""
+    )
 
 
 #: One request line (athena/request_log.py), wherever the logger's prefix ends.
@@ -603,10 +1072,16 @@ def main(argv: list[str] | None = None) -> int:
         description="Collect usage evidence for docs/PRUNE_LEDGER.md (read-only).",
     )
     parser.add_argument("database", type=Path, help="path to an Athena SQLite database")
-    parser.add_argument(
+    shape = parser.add_mutually_exclusive_group()
+    shape.add_argument(
         "--markdown",
         action="store_true",
         help="emit the ledger's evidence table instead of a plain report",
+    )
+    shape.add_argument(
+        "--board",
+        action="store_true",
+        help="report where work waited and what failed, in counts and durations only",
     )
     parser.add_argument(
         "--log",
@@ -626,13 +1101,19 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     conn = _connect(args.database)
     try:
-        findings = collect(conn)
-        if args.markdown:
-            _print_markdown(findings, args.database)
+        if args.board:
+            print_board(read_board(conn))
+        elif args.markdown:
+            _print_markdown(collect(conn), args.database)
         else:
-            _print_plain(findings, args.database)
+            _print_plain(collect(conn), args.database)
         if args.log:
-            print_log_evidence(read_logs(args.log), _profiles(), conn)
+            # The board report names nobody, so its log section has no names either.
+            names = None if args.board else conn
+            print_log_evidence(read_logs(args.log), _profiles(), names)
+    except BoardUnreadable as unreadable:
+        print(f"prune_evidence: {unreadable}", file=sys.stderr)
+        return 1
     finally:
         conn.close()
     return 0
