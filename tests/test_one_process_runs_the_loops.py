@@ -268,6 +268,9 @@ def test_a_start_that_binds_runs_the_loops(tmp_path, probes, monkeypatch):
         seen.append((server.started, app.state.background.state))
 
     monkeypatch.setattr(uvicorn.Server, "main_loop", serve_nothing)
+    # The bind also starts the agent document's build, in a thread this server
+    # is gone before the end of; test_agent_openapi.py covers that build.
+    monkeypatch.setattr(app.state.agent_openapi, "start", lambda: None)
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
