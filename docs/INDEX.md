@@ -100,7 +100,7 @@ directory listed below with its rule — and every link resolves;
 | Path | One line |
 |---|---|
 | [decisions/](decisions/) | Dated decision records with their accepting sources; [its README](decisions/README.md) indexes every record. |
-| [plans/](plans/) | What is planned and what was: the pilot (`PILOT.md`) and the build-brief template are live; `reports/` holds each push's dated report, the newest being the third review and its ranked list; `archive/` holds the 14 finished specifications and guides, kept for the record and not to be worked from; listed as a directory, not file by file. |
+| [plans/](plans/) | What is planned and what was: the active specification (`BOARD_SPEC.md`), the pilot (`PILOT.md`) and the build-brief template are live; `reports/` holds each push's dated report, the newest being the third review and its ranked list; `archive/` holds the 14 finished specifications and guides, kept for the record and not to be worked from; listed as a directory, not file by file. |
 | [research/](research/) | Roadmap research notes feeding future work; listed as a directory, not file by file. |
 | [evidence-convention/](evidence-convention/) | The inert evidence-manifest schema and its fictional examples and samples, read by EVIDENCE_MANIFEST.md and DOCUMENTARY_READER.md; listed as a directory, not file by file. |
 | [assets/](assets/) | Images used by the docs (the operator-loop diagram); listed as a directory, not file by file. |
