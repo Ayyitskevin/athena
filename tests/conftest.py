@@ -192,6 +192,40 @@ def the_system_clock_between_tests():
         )
 
 
+def _athena_threads() -> set[threading.Thread]:
+    """The running threads whose work is a function of Athena's own."""
+    return {
+        thread
+        for thread in threading.enumerate()
+        if (
+            getattr(getattr(thread, "_target", None), "__module__", None) or ""
+        ).startswith("athena")
+    }
+
+
+@pytest.fixture(autouse=True)
+def no_athena_thread_outlives_its_test():
+    """A test ends the background work it started.
+
+    A thread left running does its work during the next test in the worker, and
+    whatever watches that test credits it with the lines: the test map (G7) then
+    names a different innocent test on every recording, and no regenerated map
+    can match the next one. Join the thread, or replace what starts it when the
+    test is about something else."""
+    before = _athena_threads()
+    yield
+    left = _athena_threads() - before
+    if left:
+        names = ", ".join(sorted(thread.name for thread in left))
+        for thread in left:
+            thread.join(timeout=60)
+        pytest.fail(
+            f"this test left Athena's own thread running ({names}): join it, or "
+            "replace what starts it",
+            pytrace=False,
+        )
+
+
 @pytest.fixture
 def clock():
     """The app's one clock, held still at the current second and moved by hand
