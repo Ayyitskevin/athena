@@ -628,6 +628,7 @@ class SeatTest(unittest.TestCase):
 
         real_client = httpx.Client
         with (
+            self.assertNoLogs("httpx", level="INFO"),
             patch.object(seat, "AthenaClient", AthenaClient),
             patch.object(
                 httpx,
@@ -637,7 +638,8 @@ class SeatTest(unittest.TestCase):
                 ),
             ),
         ):
-            out, _, _ = self.call("my_desk", thread=OLD, run="seat-example")
+            out, err, _ = self.call("my_desk", thread=OLD, run="seat-example")
+        self.assertEqual(err, "")
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0].url.path, "/desk")
         self.assertEqual(requests[0].headers.get("X-Athena-Run"), "seat-example")
@@ -662,4 +664,24 @@ class SeatTest(unittest.TestCase):
         _, err, _ = self.call("--request-move", LEAD["seat"], expected=2)
         self.assertIn(pending.name, err)
         self.assertEqual(pending.read_bytes(), b"{")
+        self.api.assert_not_called()
+
+    def test_damaged_object_cannot_be_replaced_as_an_expired_request(self):
+        self.request()
+        pending = next(self.root.glob("pending-*.json"))
+        good = json.loads(pending.read_bytes())
+        for malformed in (
+            {},
+            good | {"seat": "wrong"},
+            good | {"before": "not-a-digest"},
+            good | {"target": True},
+            good | {"issued": False},
+            good | {"extra": 1},
+        ):
+            with self.subTest(fields=list(malformed)):
+                raw = json.dumps(malformed).encode()
+                pending.write_bytes(raw)
+                _, err, _ = self.call("--request-move", LEAD["seat"], expected=2)
+                self.assertIn(pending.name, err)
+                self.assertEqual(pending.read_bytes(), raw)
         self.api.assert_not_called()

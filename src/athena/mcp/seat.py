@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import stat
@@ -135,26 +136,32 @@ def ticket_path(directory, row):
     return directory / f"pending-{row['seat']}.json"
 
 
-def valid(ticket, row, registry: Registry) -> bool:
+def current(ticket: dict, registry: Registry) -> bool:
     now = time.time()
     return (
-        isinstance(ticket, dict)
-        and ticket.get("seat") == row["seat"]
-        and ticket.get("before") == registry.fingerprint
-        and isinstance(ticket.get("target"), str)
-        and THREAD.fullmatch(ticket["target"]) is not None
+        ticket["before"] == registry.fingerprint
         and ticket["target"] not in registry.seats
-        and type(ticket.get("issued")) is int
         and now - LIFETIME < ticket["issued"] <= now
     )
 
 
-def pending_request(path: Path, data: bytes) -> dict:
+def pending_request(path: Path, data: bytes, slug: str) -> dict:
     try:
         ticket = json.loads(data, object_pairs_hook=unique)
     except (ValueError, RecursionError, Hold):
         ticket = None
-    if not isinstance(ticket, dict):
+    # Only a well-formed request may be replaced when its time or binding changes.
+    if (
+        not isinstance(ticket, dict)
+        or ticket.keys() != {"seat", "before", "target", "issued"}
+        or ticket["seat"] != slug
+        or not isinstance(ticket["before"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", ticket["before"])
+        or not isinstance(ticket["target"], str)
+        or not THREAD.fullmatch(ticket["target"])
+        or type(ticket["issued"]) is not int
+        or ticket["issued"] < 0
+    ):
         raise Hold(
             f"Damaged transfer request. Ask the operator to inspect {path.name}."
         )
@@ -173,8 +180,8 @@ def request(directory: Path, thread: str, slug: str, registry: Registry) -> int:
     if path.exists() or path.is_symlink():
         private(path)
         existing = path.read_bytes()
-    ticket = pending_request(path, existing) if existing is not None else {}
-    if existing and valid(ticket, row, registry):
+    ticket = pending_request(path, existing, slug) if existing is not None else None
+    if existing is not None and ticket is not None and current(ticket, registry):
         if ticket["target"] != thread:
             raise Hold(
                 "Another conversation has a pending request. Wait for it to expire."
@@ -274,8 +281,8 @@ def find_request(directory: Path, code: str, registry: Registry):
             private(path)
             data = path.read_bytes()
             if digest(data)[:16] == code:
-                ticket = pending_request(path, data)
-                if valid(ticket, row, registry):
+                ticket = pending_request(path, data, row["seat"])
+                if current(ticket, registry):
                     return old, row, ticket, path
     raise Hold("Request missing, expired or changed. Request a new transfer.")
 
@@ -353,6 +360,10 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    # FastMCP sets up logging. Keep the private board origin out of HTTPX INFO lines.
+    http_log = logging.getLogger("httpx")
+    level = http_log.level
+    http_log.setLevel(max(level, logging.WARNING))
     try:
         return run()
     except Hold as error:
@@ -364,6 +375,8 @@ def main() -> int:
             "Athena seat operation failed. Check configuration and enrollment status.",
             file=sys.stderr,
         )
+    finally:
+        http_log.setLevel(level)
     return 2
 
 
