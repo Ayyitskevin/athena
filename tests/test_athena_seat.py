@@ -678,10 +678,9 @@ class SeatTest(unittest.TestCase):
             good | {"issued": False},
             good | {"extra": 1},
         ):
-            with self.subTest(fields=list(malformed)):
-                raw = json.dumps(malformed).encode()
-                pending.write_bytes(raw)
-                _, err, _ = self.call("--request-move", LEAD["seat"], expected=2)
-                self.assertIn(pending.name, err)
-                self.assertEqual(pending.read_bytes(), raw)
+            raw = json.dumps(malformed).encode()
+            pending.write_bytes(raw)
+            _, err, _ = self.call("--request-move", LEAD["seat"], expected=2)
+            self.assertIn(pending.name, err)
+            self.assertEqual(pending.read_bytes(), raw)
         self.api.assert_not_called()
