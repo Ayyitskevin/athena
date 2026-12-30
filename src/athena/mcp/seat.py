@@ -20,6 +20,8 @@ try:
     import httpx
     from athena.core.fleet_seat_commands import SLUG_PATTERN
     from athena.mcp.client import AthenaClient
+    from athena.mcp.results import answer_text
+    from mcp.server.fastmcp.exceptions import ToolError
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 except ImportError:
@@ -147,6 +149,18 @@ def valid(ticket, row, registry: Registry) -> bool:
     )
 
 
+def pending_request(path: Path, data: bytes) -> dict:
+    try:
+        ticket = json.loads(data, object_pairs_hook=unique)
+    except (ValueError, RecursionError, Hold):
+        ticket = None
+    if not isinstance(ticket, dict):
+        raise Hold(
+            f"Damaged transfer request. Ask the operator to inspect {path.name}."
+        )
+    return ticket
+
+
 def request(directory: Path, thread: str, slug: str, registry: Registry) -> int:
     seats = registry.seats
     if thread in seats:
@@ -159,7 +173,7 @@ def request(directory: Path, thread: str, slug: str, registry: Registry) -> int:
     if path.exists() or path.is_symlink():
         private(path)
         existing = path.read_bytes()
-    ticket = json.loads(existing, object_pairs_hook=unique) if existing else {}
+    ticket = pending_request(path, existing) if existing is not None else {}
     if existing and valid(ticket, row, registry):
         if ticket["target"] != thread:
             raise Hold(
@@ -189,7 +203,14 @@ def request(directory: Path, thread: str, slug: str, registry: Registry) -> int:
     return 0
 
 
-def checked_desk(directory: Path, row: dict, url: str):
+def checked_desk(
+    directory: Path,
+    row: dict,
+    url: str,
+    *,
+    run_id: str | None = None,
+    display: bool = False,
+):
     # Use the existing credential only after enrollment or operator confirmation.
     path = directory / (row["seat"] + ".token")
     private(path)
@@ -203,8 +224,24 @@ def checked_desk(directory: Path, row: dict, url: str):
             timeout=10,
             trust_env=False,
         ) as client:
-            desk = AthenaClient(client=client).my_desk(lean=True, group="issue")
-    except (httpx.HTTPError, RuntimeError, ValueError):
+            api = AthenaClient(client=client, run_id=run_id)
+            if display:
+                # Apply the same summaries, response limit and continuations as the
+                # installed tool. Verify the identity from that very same read.
+                from athena.mcp.server import PROFILES, build_server
+
+                server = build_server(
+                    api,
+                    profile=PROFILES[row["profile"]],
+                    scopes=frozenset({"read", "issue:write"}),
+                )
+                answer = asyncio.run(server.call_tool("my_desk", {}))
+                if not isinstance(answer, tuple):
+                    raise Hold("Athena did not return a structured desk.")
+                desk = answer[1]
+            else:
+                desk = api.my_desk(lean=True, group="issue")
+    except (httpx.HTTPError, RuntimeError, ValueError, ToolError):
         raise Hold(
             "Could not verify the Athena desk. Check the service and seat wiring."
         ) from None
@@ -237,7 +274,7 @@ def find_request(directory: Path, code: str, registry: Registry):
             private(path)
             data = path.read_bytes()
             if digest(data)[:16] == code:
-                ticket = json.loads(data, object_pairs_hook=unique)
+                ticket = pending_request(path, data)
                 if valid(ticket, row, registry):
                     return old, row, ticket, path
     raise Hold("Request missing, expired or changed. Request a new transfer.")
@@ -401,17 +438,20 @@ def dispatch(directory, args):
     values = json.loads(args.arguments)
     if not isinstance(values, dict):
         raise Hold("Tool arguments must be a JSON object.")
-    desk, token = checked_desk(directory, entry, registry.url)
-    if args.tool == "my_desk" and not values:
-        print(json.dumps(desk))
-        return 0
     # Give the server a stable default run without publishing the thread ID.
+    run_id = os.environ.get("ATHENA_RUN_ID") or "seat-" + digest(thread.encode())[:24]
+    display = args.tool == "my_desk" and not values
+    desk, token = checked_desk(
+        directory, entry, registry.url, run_id=run_id, display=display
+    )
+    if display:
+        print(answer_text(desk))
+        return 0
     env = {
         "ATHENA_BASE_URL": registry.url,
         "ATHENA_TOKEN": token,
         "ATHENA_MCP_PROFILE": entry["profile"],
-        "ATHENA_RUN_ID": os.environ.get("ATHENA_RUN_ID")
-        or "seat-" + digest(thread.encode())[:24],
+        "ATHENA_RUN_ID": run_id,
     }
     params = StdioServerParameters(
         command=str(Path(sys.executable).with_name("athena-mcp")), env=env
@@ -421,7 +461,8 @@ def dispatch(directory, args):
         return asyncio.run(call_mcp(params, args.tool, values))
     except (OSError, ExceptionGroup):
         raise Hold(
-            "Athena MCP communication failed. Check the installed athena-mcp."
+            "Athena MCP communication failed. A write may have completed. "
+            "Check the target before retrying and verify the installed athena-mcp."
         ) from None
 
 

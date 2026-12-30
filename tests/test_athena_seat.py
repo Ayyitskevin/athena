@@ -570,3 +570,96 @@ class SeatTest(unittest.TestCase):
             _, err, _ = self.call(thread=OLD, expected=2)
         self.assertIn("athena[mcp]", err)
         self.api.assert_not_called()
+
+    def test_default_desk_keeps_mcp_budget_and_a_way_to_read_omitted_rows(self):
+        from athena.mcp.server import DEFAULT_RESPONSE_BUDGET
+
+        self.wired()
+        rows = [
+            {
+                "issue": {"id": n, "title": "t" * 240, "body": "body" * 500},
+                "runbook": {"suggested_spaces": [{"name": "x" * 100}] * 7},
+            }
+            for n in range(20)
+        ]
+        self.api.return_value.my_desk.return_value = {
+            "identity": self.identity,
+            "work": {
+                "delegations": {
+                    "items": rows,
+                    "limit": 20,
+                    "has_more": False,
+                    "next_offset": None,
+                }
+            },
+        }
+        out, _, _ = self.call(thread=OLD)
+        self.assertLessEqual(len(out.strip()), DEFAULT_RESPONSE_BUDGET)
+        shown = json.loads(out)
+        self.assertEqual(shown["identity"], self.identity)
+        lane = shown["work"]["delegations"]
+        self.assertTrue(lane["has_more"])
+        self.assertGreater(len(lane["items"]), 0)
+        self.assertTrue(all("body" not in item["issue"] for item in lane["items"]))
+        self.assertEqual(
+            shown["_truncated"]["work.delegations.items"]["next"],
+            {
+                "tool": "list_my_delegated_work",
+                "arguments": {"offset": len(lane["items"])},
+            },
+        )
+        self.api.return_value.my_desk.assert_called_once_with(lean=True, group="issue")
+
+    def test_desk_reports_the_operator_message_for_this_run_in_one_read(self):
+        import httpx
+        from athena.mcp.client import AthenaClient
+
+        self.wired()
+        requests = []
+
+        def desk(request):
+            requests.append(request)
+            headers = {}
+            if request.headers.get("X-Athena-Run") == "seat-example":
+                headers["X-Athena-Asked"] = "run_control=13; kind=pause; total=1"
+            return httpx.Response(
+                200, json={"identity": self.identity}, headers=headers
+            )
+
+        real_client = httpx.Client
+        with (
+            patch.object(seat, "AthenaClient", AthenaClient),
+            patch.object(
+                httpx,
+                "Client",
+                side_effect=lambda **kw: real_client(
+                    transport=httpx.MockTransport(desk), **kw
+                ),
+            ),
+        ):
+            out, _, _ = self.call("my_desk", thread=OLD, run="seat-example")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0].url.path, "/desk")
+        self.assertEqual(requests[0].headers.get("X-Athena-Run"), "seat-example")
+        self.assertEqual(
+            json.loads(out)["_asked"]["run_control"], {"id": 13, "kind": "pause"}
+        )
+
+    def test_interrupted_write_warns_to_check_the_result_before_retrying(self):
+        self.wired()
+        self.stdio.side_effect = ExceptionGroup(
+            "lost reply", [OSError("server-private-value")]
+        )
+        _, err, _ = self.call("create_issue", "{}", thread=OLD, expected=2)
+        self.assertIn("may have completed", err)
+        self.assertIn("before retrying", err)
+        self.stdio.assert_called_once()
+
+    def test_damaged_pending_request_is_named_and_preserved(self):
+        self.request()
+        pending = next(self.root.glob("pending-*.json"))
+        pending.write_text("{")
+        _, err, _ = self.call("--request-move", LEAD["seat"], expected=2)
+        self.assertIn(pending.name, err)
+        self.assertEqual(pending.read_bytes(), b"{")
+        self.api.assert_not_called()

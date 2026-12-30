@@ -688,6 +688,8 @@ Use `athena-seat my_desk`, `athena-seat list-tools` or
 `athena-seat TOOL '{"key":"value"}'` for board work. Each call verifies
 the desk before forwarding a tool. Set `ATHENA_RUN_ID` for a work slice.
 Otherwise the client uses a stable digest of the conversation ID.
+If communication fails after a call, check the target before retrying.
+A write can succeed even when its reply never arrives.
 
 To replace a conversation, finish outstanding work in the old one first.
 
