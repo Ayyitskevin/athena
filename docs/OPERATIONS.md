@@ -57,6 +57,7 @@ image's `PATH`; run them through `docker compose exec athena`, as
 |---|---|---|
 | `athena-serve` | Starts Athena after its deployment preflight. | [Deploy Preflight](#deploy-preflight), [Startup Refusals](#startup-refusals) |
 | `athena-doctor` | Checks a database, a deployment or a recovery bundle; `--migrate` applies pending migrations. | [Deploy Preflight](#deploy-preflight), [Upgrade](#upgrade) |
+| `athena-seat` | Uses an enrolled Codex conversation or transfers its binding with operator confirmation. | [Conversation seats](#conversation-seats) |
 | `athena-seat-doctor` | Checks one agent's wiring against a running Athena. | [Deploy Preflight](#deploy-preflight) |
 | `athena-backup`, `athena-restore` | Take and restore a database snapshot or a matched recovery bundle. | [Backup and Restore](BACKUP_AND_RESTORE.md#backup-and-restore) |
 | `athena-token` | Mints a token for an account, on the host. | [Admin Token Bootstrap](#admin-token-bootstrap) |
@@ -654,6 +655,55 @@ narrower token silently breaks the seat, a wider one is authority nobody
 reviewed. Run it after onboarding an agent, after any token rotation, and
 after a deploy move; [`AGENT_BOOT.md`](AGENT_BOOT.md) names it as the
 wire-first proof a seat must pass before its rules file adopts the boot block.
+
+### Conversation seats
+
+On a trusted POSIX workstation, install Athena with the `[mcp]` extra in
+a virtual environment. Use its `athena-seat` command for Codex conversations
+that share one OS account. The command uses the adjacent `athena-mcp`.
+It guards against accidental seat mix-ups. Anyone with that OS account can
+read the files or supply the conversation ID, so give mutually untrusted
+agents separate OS accounts.
+
+The operator first declares the seat in Athena and checks it with
+`athena-seat-doctor`. Use a dedicated, active agent with exactly `read` and
+`issue:write` scopes. Keep these files outside the repository in
+`~/.local/share/athena-seat-clients/openai/` (directory mode 0700, regular
+files mode 0600, all owned by the user). The examples are fictional.
+
+- `client.json` contains the trusted server origin and every shared account
+  ID to exclude, for example
+  `{"base_url":"https://board.example","shared_account_ids":[77]}`.
+  Use an empty list only if there are no shared accounts. Use HTTPS or a
+  trusted local or private network. Neither tool arguments nor
+  `ATHENA_BASE_URL` select the server.
+- `threads.json` maps each enrolled `CODEX_THREAD_ID` to its unique seat
+  slug, numeric account ID and tool profile (`seat` or `conductor`), for example
+  `{"11111111-1111-4111-8111-111111111111":{"seat":"builder","id":21,"profile":"seat"}}`.
+- `builder.token` holds the corresponding scoped token. Keep one file per
+  slug. Never paste tokens or private enrollment files into chat or Git.
+
+Run `athena-seat --status` inside the conversation for an offline check.
+Use `athena-seat my_desk`, `athena-seat list-tools` or
+`athena-seat TOOL '{"key":"value"}'` for board work. Each call verifies
+the desk before forwarding a tool. Set `ATHENA_RUN_ID` for a work slice.
+Otherwise the client uses a stable digest of the conversation ID.
+
+To replace a conversation, finish outstanding work in the old one first.
+
+1. In the new conversation run `athena-seat --request-move builder`.
+   This creates a local request valid for ten minutes. It grants no access.
+2. In your own interactive terminal outside Codex, check the code against
+   the intended recipient, run the printed `athena-seat --approve-move CODE`
+   command and confirm the seat and ID. Cancel with Ctrl-C if unsure.
+3. In the new conversation check `athena-seat my_desk` and confirm identity,
+   run and claims before continuing. If the request expired or the settings
+   changed, inspect the configuration and request a new code.
+
+A move replaces one conversation across projects and saves the previous
+mapping privately. It does not revoke tokens, stop running processes, or
+transfer issue leases. To correct a move, request another transfer. Restoring
+the whole backup can overwrite later changes to other seats.
 
 ## Startup Refusals
 
